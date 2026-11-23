@@ -103,6 +103,12 @@ public abstract class Expression extends ASTElement
 			{
 				return ec.getConstantValue(name);
 			}
+
+			@Override
+			public String getConstantError(String name)
+			{
+				return ec.getConstantError(name);
+			}
 		}));
 	}
 

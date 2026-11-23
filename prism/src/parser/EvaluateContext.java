@@ -127,6 +127,15 @@ public abstract class EvaluateContext
 	}
 
 	/**
+	 * Return the reason why the value for a constant (by name) could not be computed,
+	 * if known (e.g. an error evaluating its definition); null otherwise.
+	 */
+	public String getConstantError(String name)
+	{
+		return constantValues == null ? null : constantValues.getError(name);
+	}
+
+	/**
 	 * Return the value for a variable (by name or index); null if unknown.
 	 */
 	public abstract Object getVarValue(String name, int index);

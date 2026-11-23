@@ -82,7 +82,7 @@ public class ExpressionConstant extends Expression
 		// Extract constant value from the evaluation context
 		Object res = ec.getConstantValue(name);
 		if (res == null) {
-			throw new PrismLangException("Could not evaluate constant", this);
+			throw new PrismLangException(couldNotEvaluateMessage(ec.getConstantError(name)), this);
 		}
 		// And cast it to the right type/mode if needed
 		return getType().castValueTo(res, ec.getEvaluationMode());
@@ -147,6 +147,17 @@ public class ExpressionConstant extends Expression
 		} else if (!name.equals(other.name))
 			return false;
 		return true;
+	}
+
+	// Static utility methods
+
+	/**
+	 * The error message for a constant whose value is not available,
+	 * including the reason why it could not be computed, if known (else null).
+	 */
+	public static String couldNotEvaluateMessage(String reason)
+	{
+		return "Could not evaluate constant" + (reason == null ? "" : " (" + reason + ")");
 	}
 }
 
