@@ -76,6 +76,10 @@ Assignments to multiple variables are concatenated with `&`, as in the last case
 If a variable is not mentioned in an update, its value is assumed to remain unchanged,
 i.e., `(x'=x+1)` above is equivalent to `(x'=x+1)&(y'=y)`.
 
+The new value of a variable must lie within its range.
+An update that gives a value outside the range, in some reachable state, is an error.
+This is why the command above uses `max(x-1,0)`, and why its guard includes `x<3`, since `x` has range `[0..3]`.
+
 Thanks to its guard, the command above is enabled whenever `y=0` and `x<3`.
 It therefore defines the behaviour for three of the states in the Markov chain shown above:
 `(0,0)`, `(1,0)` and `(2,0)`. For simple Markov chain models like the above,

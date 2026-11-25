@@ -92,6 +92,8 @@ public interface Choice<Value>
 	/**
 	 * Compute the target for the ith transition, based on a current state,
 	 * returning the result as a new State object copied from the existing one.
+	 * If {@code varList} is non-null, it gives the variables' ranges, and a value
+	 * outside a variable's range is an error (an exception is thrown).
 	 */
 	public State computeTarget(int i, State currentState, VarList varList) throws PrismLangException;
 	
@@ -99,6 +101,8 @@ public interface Choice<Value>
 	 * Compute the target for the ith transition, based on a current state.
 	 * Apply changes in variables to a provided copy of the State object.
 	 * (i.e. currentState and newState should be equal when passed in.) 
+	 * If {@code varList} is non-null, it gives the variables' ranges, and a value
+	 * outside a variable's range is an error (an exception is thrown).
 	 */
 	public void computeTarget(int i, State currentState, State newState, VarList varList) throws PrismLangException;
 	
@@ -120,12 +124,4 @@ public interface Choice<Value>
 	public int getIndexByProbabilitySum(Value x);
 	
 	public void checkValid(ModelType modelType) throws PrismException;
-	
-	/**
-	 * Check whether the transitions in this choice (from a particular state)
-	 * would cause any errors, mainly variable overflows.
-	 * Variable ranges are specified in the passed in VarList.
-	 * Throws an exception if such an error occurs.
-	 */
-	public void checkForErrors(State currentState, VarList varList) throws PrismException;
 }

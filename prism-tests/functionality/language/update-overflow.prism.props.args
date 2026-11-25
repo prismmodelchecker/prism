@@ -1,0 +1,13 @@
+-ex -const CASE=1
+-m -const CASE=1
+-s -const CASE=1
+-h -const CASE=1
+-ex -const CASE=2
+-m -const CASE=2
+-s -const CASE=2
+-h -const CASE=2
+-ex -const CASE=3
+-m -const CASE=3
+-s -const CASE=3
+-h -const CASE=3
+-ex -exact -const CASE=1

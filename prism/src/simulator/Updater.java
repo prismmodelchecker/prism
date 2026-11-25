@@ -41,6 +41,7 @@ import parser.FactoredUpdate;
 import parser.State;
 import parser.VarList;
 import parser.ast.Command;
+import parser.ast.DeclarationInt;
 import parser.ast.Expression;
 import parser.ast.Module;
 import parser.ast.ModulesFile;
@@ -296,9 +297,6 @@ public class Updater<Value> extends PrismComponent
 		// (not needed currently)
 		//transitionList.checkValid(modelType);
 		
-		// Check for errors (e.g. overflows) in the computed transitions
-		//transitionList.checkForErrors(state, varList);
-		
 		//System.out.println(transitionList);
 	}
 	
@@ -507,6 +505,21 @@ public class Updater<Value> extends PrismComponent
 			int high = unif.range.getHigh().evaluateInt(ecBounds);
 			if (low > high) {
 				throw new PrismLangException("Empty range [" + low + ".." + high + "] in unif in state " + state.toString(modulesFile), unif.distr);
+			}
+			// Values outside the range of the variable are an error, reported (as for other assignments)
+			// when the target of the outcome is computed. There may be very many values,
+			// so do not enumerate them: just use one that is outside the range
+			int v = unif.assignment.getVarIndex();
+			if (varList != null && varList.getDeclarationType(v) instanceof DeclarationInt) {
+				int vlow = varList.getLow(v), vhigh = varList.getHigh(v);
+				if (low < vlow || high > vhigh) {
+					int bad = low < vlow ? low : Math.max(low, vhigh + 1);
+					List<ExpressionAssignment> list = new ArrayList<>(prefix.size() + 1);
+					list.addAll(prefix);
+					list.add(unif.assignmentFor(bad));
+					out.accept(prob, list);
+					return;
+				}
 			}
 			// (the number of values may not fit in an int)
 			long count = (long) high - low + 1;

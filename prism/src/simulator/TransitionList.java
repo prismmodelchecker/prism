@@ -338,19 +338,6 @@ public class TransitionList<Value>
 		}
 	}
 	
-	/**
-	 * Check whether the available transitions (from a particular state)
-	 * would cause any errors, mainly variable overflows.
-	 * Variable ranges are specified in the passed in VarList.
-	 * Throws an exception if such an error occurs.
-	 */
-	public void checkForErrors(State currentState, VarList varList) throws PrismException
-	{
-		for (Choice<Value> ch : choices) {
-			ch.checkForErrors(currentState, varList);
-		}
-	}
-	
 	@Override
 	public String toString()
 	{

@@ -1,0 +1,12 @@
+// Unbounded integer variables (int) are not checked against a range
+// (they used to be checked against the dummy range [0..1]), in model construction
+// and in the simulator.
+
+dtmc
+
+module M
+	x : int init 0;
+
+	[] x=0 -> 0.5:(x'=2) + 0.5:(x'=-3);
+	[] x!=0 -> true;
+endmodule

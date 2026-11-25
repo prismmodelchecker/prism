@@ -26,6 +26,7 @@
 
 package simulator;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
@@ -41,6 +42,7 @@ import parser.EvaluateContextState;
 import parser.EvaluateContextStateAndNextState;
 import parser.FactoredUpdate;
 import parser.ast.ExpressionAssignment;
+import parser.ast.DeclarationInt;
 import prism.Evaluator;
 import prism.ModelType;
 import prism.PrismException;
@@ -288,12 +290,53 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 			EvaluateContextStateAndNextState ec = new EvaluateContextStateAndNextState(currentState, newState);
 			ec.setEvaluationMode(evalMode);
 			FactoredUpdate.applyAssignments(updates.get(i), primedReads, currentState, newState, ec);
+			if (varList != null) {
+				for (ExpressionAssignment a : updates.get(i)) {
+					checkInRange(a, newState.varValues[a.getVarIndex()], currentState, varList);
+				}
+			}
 			return;
 		}
 		EvaluateContext ec = new EvaluateContextState(currentState);
 		ec.setEvaluationMode(evalMode);
 		for (ExpressionAssignment a : updates.get(i)) {
-			newState.setValue(a.getVarIndex(), a.getVarType().castValueTo(a.getValue().evaluate(ec)));
+			Object value = a.getVarType().castValueTo(a.getValue().evaluate(ec));
+			if (varList != null) {
+				checkInRange(a, value, currentState, varList);
+			}
+			newState.setValue(a.getVarIndex(), value);
+		}
+	}
+
+	/**
+	 * Check that the value given to a variable by assignment {@code a} is within the variable's range
+	 * (for integer variables declared with a range, the only ones with a bounded range),
+	 * throwing an exception if not. Unbounded integers ({@code int}) are not checked.
+	 * The check is done as each successor is computed, rather than for all transitions in advance,
+	 * so it costs no extra successor computations, and the error can name the assignment and state.
+	 */
+	private static void checkInRange(ExpressionAssignment a, Object value, State currentState, VarList varList) throws PrismLangException
+	{
+		int index = a.getVarIndex();
+		if (varList.getDeclarationType(index) instanceof DeclarationInt) {
+			int low = varList.getLow(index);
+			int high = varList.getHigh(index);
+			boolean inRange;
+			if (value instanceof Integer) {
+				int v = (Integer) value;
+				inRange = low <= v && v <= high;
+			} else {
+				// e.g., BigInteger in exact mode
+				BigInteger v = value instanceof BigInteger ? (BigInteger) value : BigInteger.valueOf(((Number) value).longValue());
+				inRange = v.compareTo(BigInteger.valueOf(low)) >= 0 && v.compareTo(BigInteger.valueOf(high)) <= 0;
+			}
+			if (!inRange) {
+				List<String> varNames = new ArrayList<>();
+				for (int j = 0; j < varList.getNumVars(); j++) {
+					varNames.add(varList.getName(j));
+				}
+				throw new PrismLangException("Value " + value + " of variable " + a.getVarName() + " is out of range [" + low + ".." + high + "] in state " + currentState.toString(varNames), a);
+			}
 		}
 	}
 
@@ -330,24 +373,6 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	{
 		// Currently nothing to do here:
 		// Checks for bad probabilities/rates done earlier.
-	}
-	
-	@Override
-	public void checkForErrors(State currentState, VarList varList) throws PrismException
-	{
-		int i, n;
-		n = size();
-		for (i = 0; i < n; i++) {
-			// If values refer to primed variables, compute the new state first
-			State newState = primedReads == null ? null : computeTarget(i, currentState, varList);
-			for (ExpressionAssignment a : updates.get(i)) {
-				int index = a.getVarIndex();
-				Object val = newState == null ? a.getValue().evaluate(currentState) : newState.varValues[index];
-				int valNew = varList.encodeToInt(index, val);
-				if (valNew < varList.getLow(index) || valNew > varList.getHigh(index))
-					throw new PrismLangException("Value of variable " + a.getVarName() + " overflows", a.getValue());
-			}
-		}
 	}
 	
 	@Override
