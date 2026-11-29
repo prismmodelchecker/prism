@@ -37,6 +37,7 @@ import parser.ast.RelOp;
 
 /**
  * Engine-agnostic utilities for parsing and validating multi-objective model checking queries.
+ * Used by both the symbolic and explicit engines.
  */
 public class MultiObjModelCheckerUtils
 {

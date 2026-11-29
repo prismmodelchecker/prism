@@ -1,0 +1,17 @@
+// Interval iteration is not supported for multi-objective queries, so it gives an error
+// (rather than ordinary value iteration).
+
+mdp
+
+module m
+	s : [0..2] init 0;
+
+	[a] s=0 -> 0.5:(s'=1) + 0.5:(s'=2);
+	[b] s=0 -> (s'=2);
+	[c] s>0 -> true;
+endmodule
+
+rewards "r"
+	[a] true : 1;
+	[b] true : 2;
+endrewards

@@ -41,9 +41,9 @@ import automata.DA;
  * <p>Type parameters:
  * <ul>
  *   <li>{@code R} — per-reward-objective reward structure
- *       (e.g. {@code JDDNode} for the symbolic engine)
+ *       ({@code JDDNode} for the symbolic engine; {@code Rewards<Double>} for the explicit engine)
  *   <li>{@code T} — per-probability-objective accepting-EC target set
- *       (e.g. {@code JDDNode} for the symbolic engine)
+ *       ({@code JDDNode} for the symbolic engine; {@code BitSet} for the explicit engine)
  * </ul>
  *
  * <p>The instance is populated in two phases:

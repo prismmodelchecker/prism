@@ -1,0 +1,21 @@
+// Multi-objective queries compute a value from a single state, so a model with several initial
+// states (or a filter over several states) gives an error, rather than one state's value for all.
+
+mdp
+
+module m
+	s : [0..3];
+
+	[a] s=0 -> 0.5:(s'=1) + 0.5:(s'=2);
+	[b] s=0 -> (s'=3);
+	[c] s=1 -> (s'=1);
+	[d] s=2 -> (s'=2);
+	[e] s=3 -> (s'=3);
+endmodule
+
+init s=0 | s=3 endinit
+
+rewards "r"
+	[a] true : 1;
+	[b] true : 2;
+endrewards

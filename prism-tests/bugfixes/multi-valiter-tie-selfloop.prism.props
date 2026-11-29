@@ -1,0 +1,5 @@
+// RESULT: 0.1
+multi(R{"c1"}min=? [ C ], R{"c2"}<=1 [ C ]);
+
+// RESULT: 0.1+1.2e-6
+multi(R{"c1"}min=? [ C ], R{"c2"}<=0 [ C ]);

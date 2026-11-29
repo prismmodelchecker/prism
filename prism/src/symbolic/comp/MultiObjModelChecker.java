@@ -684,7 +684,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		try {
 			// Check for unsupported options
 			if (engine != Prism.SPARSE) {
-				throw new PrismNotSupportedException("Currently only sparse engine supports multi-objective properties");
+				throw new PrismNotSupportedException("Multi-objective properties are not supported by the MTBDD engine; use the sparse or explicit engine");
 			}
 			if (method == Prism.MDP_MULTI_LP && instance.moQuery.numberOfNumerical() > 1) {
 				throw new PrismNotSupportedException("Pareto curve generation is not currently supported using linear programming");

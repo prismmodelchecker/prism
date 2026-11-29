@@ -1,1 +1,3 @@
 -paretoepsilon 10e-5
+-ex -paretoepsilon 10e-5
+-ex -gs -paretoepsilon 10e-5

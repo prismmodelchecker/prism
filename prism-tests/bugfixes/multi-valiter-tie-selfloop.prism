@@ -1,0 +1,24 @@
+// Multi-objective value iteration must not keep switching between two choices whose
+// weighted values are nearly, but not exactly, tied. From s=0, [a] goes straight to
+// s=1, with total cost 0.1 for c1 and 1 for c2; [b] loops back with probability 0.3,
+// with total cost 0.1+1.2e-6 for c1 and 0 for c2. Minimising c1 alone, [b] is worse by
+// 1.2e-6. If the tie-break counted that as a tie (and took [b], better for c2),
+// the value at s=0 would drop, putting [b] outside the tie, then [a] would be picked,
+// and so on: the value iteration would alternate forever and never converge.
+mdp
+
+module m
+	s : [0..1] init 0;
+	[a] s=0 -> (s'=1);
+	[b] s=0 -> 0.7:(s'=1) + 0.3:true;
+	[done] s=1 -> true;
+endmodule
+
+rewards "c1"
+	[a] true : 0.1;
+	[b] true : 0.07000084;
+endrewards
+
+rewards "c2"
+	[a] true : 1;
+endrewards

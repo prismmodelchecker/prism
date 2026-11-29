@@ -1,0 +1,5 @@
+// RESULT: Error:single state
+multi(R{"r"}max=? [ C ], R{"r"}<=1.5 [ C ]);
+
+// RESULT: Error:single state
+filter(max, multi(R{"r"}max=? [ C ], R{"r"}<=1.5 [ C ]), true);

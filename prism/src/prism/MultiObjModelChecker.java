@@ -38,7 +38,7 @@ import java.util.List;
  * {@link WeightedObjectiveSolver} to solve a single weighted-sum MDP objective.
  *
  * <p>See {@code symbolic.comp.MultiObjModelChecker} for the symbolic (sparse) engine
- * implementation.
+ * implementation and {@code explicit.MultiObjModelChecker} for the explicit engine.
  */
 public abstract class MultiObjModelChecker extends PrismComponent
 {
