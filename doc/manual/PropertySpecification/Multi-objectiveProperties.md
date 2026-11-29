@@ -89,7 +89,8 @@ The default is "Value iteration". You can change this in the GUI using the optio
 
 There are some restrictions
 
-- Multi-objective queries are implemented in the sparse engine only. If the hybrid engine is selected, PRISM switches to the sparse engine automatically; the MTBDD and explicit engines are not supported.
+- Multi-objective queries are implemented in the sparse engine. If the hybrid engine is selected, PRISM switches to the sparse engine automatically; the MTBDD engine is not supported.
+- The explicit engine also supports multi-objective queries, for MDPs, but not time-bounded objectives.
 - Linear programming does not support time-bounded objectives or Pareto queries; use value iteration for these.
 - Values are only computed from a single initial state.
 - Fairness and interval iteration are not supported.

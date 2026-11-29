@@ -118,6 +118,17 @@ several other options are available for induced model export:
 ## Strategy types
 
 PRISM generates several types of strategies. The simplest are *memoryless deterministic* strategies, which pick a single action in each state, as in the examples above. For some query types (e.g., step-bounded properties, or LTL-based properties), *finite-memory* strategies are generated, where an additional memory value is used. For these, induced models or Dot files are most useful since they will also show how the memory values are updated as the strategy is executed. Note that, in these cases, the state indices of the strategy will correspond to the product model constructed during model checking, not the original model. The product model can be exported using the `-exportprodtrans` and `-exportprodstates` switches.
+For [multi-objective queries](../PropertySpecification/Multi-objectiveProperties.md) on MDPs,
+strategies are generated only with linear programming (`-lp`). They are *randomised*: they pick actions with some probability (e.g., `0.75:a+0.25:c`).
+Where an optimal strategy has to stay in some part of the model forever, but only with some probability,
+it also has finite memory: its memory changes from `0` to `stay` when it decides to stay there.
+For queries with `P` objectives, the strategy's states are those of the original model, and its memory
+also includes the state of an automaton for each `P` objective, e.g., `(1,0,stay_1)`.
+There may then be several ways to stay forever, named after the objectives they satisfy
+(e.g., `stay_1_3` for the 1st and 3rd objectives of the query).
+The memory is updated from the action taken and the state reached, so such a strategy cannot be generated
+(and PRISM says so) if the choice made to stay cannot be told apart in this way from the choices made otherwise,
+e.g., in a model whose actions are unlabelled.
 
 ## Checking strategies
 
@@ -137,12 +148,15 @@ for a query such as `Pmax=? [ F "goal" ]`, the strategy should achieve the optim
 for a bound such as `P>=0.5 [ F "goal" ]`, it should be a witness if the property holds and a counterexample if not.
 Subformulas nested inside the property's operators are checked on the original model, not under the strategy.
 For POMDPs, whose results are approximate, the strategy's value should be no better than the computed bound.
+For a multi-objective query on an MDP, such as `multi(R{"a"}max=? [ C ], R{"b"}<=5 [ C ])`,
+each objective is checked separately under the strategy:
+the numerical objective, if any, should have the optimal value, and the others should meet their bounds.
 The outcome is shown after the usual test result as `Testing result: strategy PASS`
 (or `FAIL`, `UNSUPPORTED` or `SKIPPED`, with an explanation).
 Strategies that cannot be generated or applied, e.g., where an action labels several choices in a state,
 are reported as unsupported.
 Properties are skipped if they are not a single `P`, `R`, ... operator (possibly compared with a constant),
-or use a filter other than `state`, or are multi-objective queries.
+or use a filter other than `state`, or are Pareto queries or unsatisfiable multi-objective queries.
 Where a strategy leaves a reachable state's choice undefined for an unknown reason,
 the first choice is used (strategy export would report an error), and a warning is shown.
 As with `-exportstrat`, generating strategies may mean that PRISM switches to the explicit engine,
