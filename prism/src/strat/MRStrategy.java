@@ -51,6 +51,14 @@ public class MRStrategy<Value> extends StrategyExplicit<Value>
 	}
 
 	/**
+	 * Get the probability of selecting choice index i in state s
+	 */
+	public Value getChoiceProbability(int s, int i)
+	{
+		return choiceProbs.get(s).get(i);
+	}
+
+	/**
 	 * Set the reason why the choice in state s is undefined
 	 * (i.e., if no choice probabilities are set for it).
 	 * If not set, the reason is UNKNOWN.

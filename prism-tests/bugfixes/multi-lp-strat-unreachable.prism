@@ -1,0 +1,30 @@
+// Explicit multi-objective LP strategy where some states are never visited
+// (zero flow in the LP solution): the unique optimal strategy mixes a and c in
+// state 0, so state 2 (reached only via b) is unreachable under it. Exporting
+// the strategy as an induced model of the whole state space (reach=false)
+// needs such states to be marked unreachable, not left undefined for an
+// unknown reason (which gives an error).
+
+mdp
+
+module M
+	s : [0..4] init 0;
+	[a] s=0 -> 0.5:(s'=1) + 0.5:(s'=4);
+	[b] s=0 -> (s'=2);
+	[c] s=0 -> 0.25:(s'=1) + 0.75:(s'=3);
+	[x] s=2 -> (s'=3);
+	[y] s=2 -> (s'=4);
+	[] s=1|s=3|s=4 -> true;
+endmodule
+
+rewards "g"
+	[a] true : 2;
+	[c] true : 4;
+	[x] true : 5;
+endrewards
+
+rewards "c"
+	[a] true : 1;
+	[c] true : 3;
+	[b] true : 10;
+endrewards

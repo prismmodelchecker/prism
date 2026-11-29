@@ -1,0 +1,1 @@
+-ex -lp -exportstrat multi-lp-strat-unreachable.prism.props.strat.tra:type=induced,reach=false,precision=6

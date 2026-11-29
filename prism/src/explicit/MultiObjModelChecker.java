@@ -58,6 +58,11 @@ import prism.PrismSettings;
 import prism.TileList;
 import solver.LPSolver;
 import solver.LpSolveSolver;
+import strat.FMStrategySwitching;
+import strat.MDStrategyArray;
+import strat.MRStrategy;
+import strat.StrategyInfo.UndefinedReason;
+import strat.StrategyMemory;
 
 /**
  * Multi-objective model checking for the explicit engine.
@@ -69,6 +74,12 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 {
 	/** The parent model checker providing access to settings, log, and single-objective solvers. */
 	private final ProbModelChecker mc;
+
+	/**
+	 * In strategies extracted from an LP solution, choice probabilities below this fraction
+	 * of a state's total flow are taken to be LP solver noise, and dropped.
+	 */
+	private static final double LP_STRAT_THRESHOLD = 1e-10;
 
 	/** In value iteration, the weighted values of two choices are tied if they differ by
 	 * at most this fraction of the convergence threshold */
@@ -152,10 +163,6 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			}
 		}
 
-		if (mc.getGenStrat()) {
-			throw new PrismNotSupportedException("Currently, explicit engine does not support strategy generation for multi-objective queries");
-		}
-
 		// LP path: solve the entire query as a single occupancy-measure LP
 		if (settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_LP) {
 			if (numNumerical >= 2) {
@@ -164,7 +171,10 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			return checkMultiObjectiveLP((MDP<Double>) ndModel, initState, instance, removed);
 		}
 
-		// Value iteration path
+		// Value iteration path (no strategy generation)
+		if (mc.getGenStrat()) {
+			throw new PrismNotSupportedException("Currently, explicit engine supports strategy generation for multi-objective queries only with linear programming (-lp)");
+		}
 		Object result = checkMultiObjectiveValIter(ndModel, initState, instance, removed);
 		if (result instanceof TileList) {
 			List<Expression> exprs = new ArrayList<>(expr.getNumOperands());
@@ -380,6 +390,96 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 					return false;
 				}
 				throw e;
+			}
+
+			// Extract and store a strategy from the LP solution if requested.
+			// For each state s with LP variables, the randomised choice probability for
+			// choice ch is y(s,ch) / total(s), where total(s) is the total flow through s
+			// (occupancy measure normalised). For zero-reward EC states, the extra "stay"
+			// variable z(s) also contributes to the total: it is the flow that stays in the
+			// EC forever from s. Staying forever with a probability below 1 needs memory:
+			// with probability z(s) / total(s), the strategy takes a "commit" choice (one that
+			// has zero reward and stays in the EC), after which it stays in the EC forever
+			// (see StayCommitMemory). Without such flow, the strategy is memoryless.
+			// Probabilities below a small fraction of the total flow (LP solver noise)
+			// are dropped and the rest renormalised.
+			if (mc.getGenStrat()) {
+				MRStrategy<Double> mrStrat = new MRStrategy<>(mdp);
+				// Choices after committing (none: unreachable), and commit choices
+				int[] stayChoices = new int[n];
+				Arrays.fill(stayChoices, UndefinedReason.UNREACHABLE.getCode());
+				Map<Integer, Integer> commitChoices = new HashMap<>();
+				for (int s = 0; s < n; s++) {
+					int numChoices = mdp.getNumChoices(s);
+					// Stay choices (taken after committing), picked as MDPModelChecker.addZeroRewardStayChoices
+					// does for single objectives: the first zero-reward choice (here, for all objectives,
+					// and among those still available) staying in the EC
+					if (zeroEcForState[s] != null) {
+						for (int ch = 0; ch < numChoices; ch++) {
+							if (isStayChoice(mdp, rewards, available, zeroEcForState, s, ch)) {
+								stayChoices[s] = ch;
+								break;
+							}
+						}
+					}
+					double total = 0.0;
+					for (int ch = 0; ch < numChoices; ch++) {
+						int vi = actionVar[s][ch];
+						if (vi >= 0) total += soln[vi];
+					}
+					double stayFlow = extraVar[s] >= 0 ? soln[extraVar[s]] : 0.0;
+					total += stayFlow;
+					if (total <= 0.0) {
+						// Zero expected visits: unreachable under the strategy
+						mrStrat.setUndefinedReason(s, UndefinedReason.UNREACHABLE);
+						continue;
+					}
+					double[] flow = new double[numChoices];
+					for (int ch = 0; ch < numChoices; ch++) {
+						int vi = actionVar[s][ch];
+						flow[ch] = vi >= 0 ? soln[vi] : 0.0;
+					}
+					// Commit choice: preferably a stay choice not otherwise used here
+					// (so that the strategy's memory can tell when it has been taken)
+					if (stayFlow > LP_STRAT_THRESHOLD * total) {
+						int commitChoice = -1;
+						for (int ch = 0; ch < numChoices; ch++) {
+							if (isStayChoice(mdp, rewards, available, zeroEcForState, s, ch)) {
+								if (commitChoice == -1 || !(flow[ch] > LP_STRAT_THRESHOLD * total)) {
+									commitChoice = ch;
+								}
+								if (!(flow[ch] > LP_STRAT_THRESHOLD * total)) {
+									break;
+								}
+							}
+						}
+						if (commitChoice == -1) {
+							throw new PrismException("Internal error: no choice to stay in end component in LP strategy extraction");
+						}
+						flow[commitChoice] += stayFlow;
+						commitChoices.put(s, commitChoice);
+					}
+					double kept = 0.0;
+					for (int ch = 0; ch < numChoices; ch++) {
+						if (flow[ch] > LP_STRAT_THRESHOLD * total) {
+							kept += flow[ch];
+						}
+					}
+					for (int ch = 0; ch < numChoices; ch++) {
+						if (flow[ch] > LP_STRAT_THRESHOLD * total) {
+							mrStrat.setChoiceProbability(s, ch, flow[ch] / kept);
+						}
+					}
+				}
+				StayCommitMemory memory = commitChoices.isEmpty() ? null : new StayCommitMemory(mdp, commitChoices);
+				if (memory == null) {
+					mc.result.setStrategy(mrStrat);
+				} else if (memory.isAmbiguous(mdp, mrStrat, stayChoices)) {
+					throw new PrismNotSupportedException("Currently, explicit engine cannot generate a strategy for this multi-objective query "
+							+ "(it needs to stay in an end component with some probability, but the choices to do so are also used to leave it)");
+				} else {
+					mc.result.setStrategy(new FMStrategySwitching<>(mdp, memory, Arrays.asList(mrStrat, new MDStrategyArray<>(mdp, stayChoices))));
+				}
 			}
 
 			if (numNumerical == 0) {
@@ -629,6 +729,23 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			}
 		});
 		return ecForState;
+	}
+
+	/**
+	 * Is choice {@code ch} of state {@code s} (in a zero-reward end component) one that stays
+	 * in that end component: available, with zero reward for all objectives, and all successors in it?
+	 */
+	private static boolean isStayChoice(MDP<Double> mdp, List<Rewards<Double>> rewards, BiPredicate<Integer, Integer> available, BitSet[] zeroEcForState, int s, int ch)
+	{
+		return available.test(s, ch) && mdp.allSuccessorsInSet(s, ch, zeroEcForState[s]) && hasZeroRewards(rewards, s, ch);
+	}
+
+	/**
+	 * Do all objectives have zero reward (state and transition) for choice {@code ch} of state {@code s}?
+	 */
+	private static boolean hasZeroRewards(List<Rewards<Double>> rewards, int s, int ch)
+	{
+		return hasZeroRewards(rewards, i -> true, s, ch);
 	}
 
 	/**
@@ -944,5 +1061,111 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		double[] result = new double[dim];
 		for (int i = 0; i < dim; i++) result[i] = psoln[i][initState];
 		return result;
+	}
+
+	/**
+	 * Memory for a strategy that commits to staying in an end component forever:
+	 * the memory is 0 until a "commit" choice is taken, then 1 ("stay") forever.
+	 * Memory updates are based only on the action taken and the successor state:
+	 * the memory changes to 1 if they match those of a commit choice.
+	 * So, no other choice taken before committing should match them (see {@link #isAmbiguous}).
+	 * This is needed, e.g., for multi-objective total rewards, where an optimal strategy
+	 * may need to stay forever in a zero-reward end component with some probability
+	 * (strictly between 0 and 1).
+	 */
+	private static class StayCommitMemory implements StrategyMemory
+	{
+		// Commit choices, as (state, choice) pairs
+		private Map<Integer, Integer> commitChoices;
+		// For each action, the successor states of commit choices with that action
+		private Map<Object, BitSet> commitTargets = new HashMap<>();
+
+		public StayCommitMemory(MDP<Double> mdp, Map<Integer, Integer> commitChoices)
+		{
+			this.commitChoices = commitChoices;
+			for (Map.Entry<Integer, Integer> e : commitChoices.entrySet()) {
+				int s = e.getKey(), ch = e.getValue();
+				BitSet targets = commitTargets.computeIfAbsent(mdp.getAction(s, ch), a -> new BitSet());
+				mdp.getSuccessors(s, ch).forEachRemaining((int t) -> targets.set(t));
+			}
+		}
+
+		/**
+		 * Could a choice taken before committing (by strategy {@code before}), other than a commit choice,
+		 * be mistaken for a commit choice (i.e., have the same action as one, and a successor of one
+		 * with that action), in a way that matters? It does not matter if the successor is one from which
+		 * the strategy behaves the same before and after committing (e.g., an absorbing state).
+		 * {@code stayChoices} gives the choices after committing (negative if none).
+		 */
+		public boolean isAmbiguous(MDP<Double> mdp, MRStrategy<Double> before, int[] stayChoices)
+		{
+			int n = mdp.getNumStates();
+			// States from which the strategy is the same before and after committing:
+			// before committing, it picks the stay choice with probability 1, and its
+			// successors are such states too (computed as a greatest fixpoint)
+			BitSet same = new BitSet(n);
+			for (int s = 0; s < n; s++) {
+				int ch = stayChoices[s];
+				if (ch >= 0 && before.getChoiceProbability(s, ch) == 1.0) {
+					same.set(s);
+				}
+			}
+			boolean changed = true;
+			while (changed) {
+				changed = false;
+				for (int s = same.nextSetBit(0); s >= 0; s = same.nextSetBit(s + 1)) {
+					if (!mdp.allSuccessorsInSet(s, stayChoices[s], same)) {
+						same.clear(s);
+						changed = true;
+					}
+				}
+			}
+			for (int s = 0; s < n; s++) {
+				Integer commitChoice = commitChoices.get(s);
+				int numChoices = mdp.getNumChoices(s);
+				for (int ch = 0; ch < numChoices; ch++) {
+					if ((commitChoice != null && commitChoice == ch) || !(before.getChoiceProbability(s, ch) > 0.0)) {
+						continue;
+					}
+					BitSet targets = commitTargets.get(mdp.getAction(s, ch));
+					if (targets != null) {
+						BitSet targetsThatMatter = (BitSet) targets.clone();
+						targetsThatMatter.andNot(same);
+						if (mdp.someSuccessorsInSet(s, ch, targetsThatMatter)) {
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		}
+
+		@Override
+		public int size()
+		{
+			return 2;
+		}
+
+		@Override
+		public int initial(int sInit)
+		{
+			return 0;
+		}
+
+		@Override
+		public int update(int m, Object action, int sNext)
+		{
+			if (m == 1) {
+				return 1;
+			}
+			BitSet targets = commitTargets.get(action);
+			return targets != null && targets.get(sNext) ? 1 : 0;
+		}
+
+		@Override
+		public String toString(int m)
+		{
+			return m == 1 ? "stay" : "0";
+		}
 	}
 }
