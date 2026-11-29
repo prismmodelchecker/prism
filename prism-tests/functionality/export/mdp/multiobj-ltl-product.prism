@@ -1,0 +1,25 @@
+// Export of the product built for a multi-objective query with two P objectives
+// (one automaton for each, one after the other), from ../../verify/mdps/multi-general/ltl-loops-reward.prism.
+
+mdp
+
+module m
+	s : [0..4] init 0;
+
+	[go] s=0 -> 0.5:(s'=1) + 0.5:(s'=3);
+	[stay] s=1 -> true;
+	[move] s=1 -> (s'=2);
+	[stay] s=2 -> true;
+	[move] s=2 -> (s'=1);
+	[work] s=2 -> (s'=4);
+	[stay] s=3 -> true;
+	[back] s=3 -> (s'=1);
+	[done] s=4 -> true;
+endmodule
+
+label "a" = s=1 | s=3;
+label "b" = s=2;
+
+rewards "r"
+	[work] true : 1;
+endrewards

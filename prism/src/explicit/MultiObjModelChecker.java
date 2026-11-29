@@ -145,6 +145,8 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 				}
 			}
 			ndModel = constructProductForProbObjectives((MDP<Double>) ndModel, statesOfInterest, moQuery, products, acceptance);
+		} else if (mc.getExportProductTrans() || mc.getExportProductStates()) {
+			mainLog.printWarning("No product to export, since the multi-objective query has no P objectives.");
 		}
 
 		// Retrieve one reward structure per reward objective (lifted to the product, if any)
@@ -1013,6 +1015,13 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			currentInit.set(current.getFirstInitialState());
 			mainLog.println("Product has " + current.infoString());
 		}
+		// Exports, if requested: the product's states start with the automata states, last one first,
+		// named after the P objectives' positions in the query if there are several
+		List<String> daVars = new ArrayList<>();
+		for (int j = moQuery.numProbObjectives() - 1; j >= 0; j--) {
+			daVars.add(moQuery.numProbObjectives() == 1 ? "_da" : "_da" + (moQuery.getOrigPositionProb(j) + 1));
+		}
+		mc.doProductExports(current, mdp, daVars);
 		return current;
 	}
 

@@ -30,6 +30,7 @@ package explicit;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -2149,21 +2150,35 @@ public class StateModelChecker extends PrismComponent
 	 */
 	public void doProductExports(Product<?> product) throws PrismException
 	{
+		doProductExports(product.getProductModel(), product.getOriginalModel(), Collections.singletonList("_da"));
+	}
+
+	/**
+	 * Do any exports after the construction of a product of a model with one or more automata
+	 * (e.g., one after another), if requested.
+	 * @param productModel The product model
+	 * @param originalModel The model (without any automata)
+	 * @param daVars Names for the automaton states, in the order they come in product states (before the model's variables)
+	 */
+	public void doProductExports(Model<?> productModel, Model<?> originalModel, List<String> daVars) throws PrismException
+	{
 		if (getExportProductTrans()) {
 			mainLog.println("\nExporting product transition matrix to file \"" + getExportProductTransFilename() + "\"...");
 			int precision = settings.getInteger(PrismSettings.PRISM_EXPORT_MODEL_PRECISION);
-			product.getProductModel().exportToPrismExplicitTra(getExportProductTransFilename(), precision);
+			productModel.exportToPrismExplicitTra(getExportProductTransFilename(), precision);
 		}
 		if (getExportProductStates()) {
 			mainLog.println("\nExporting product state space to file \"" + getExportProductStatesFilename() + "\"...");
 			PrismFileLog out = new PrismFileLog(getExportProductStatesFilename());
-			VarList newVarList = (VarList) getVarList(product.getOriginalModel()).clone();
-			String daVar = "_da";
-			while (newVarList.exists(daVar)) {
-				daVar = "_" + daVar;
+			VarList newVarList = (VarList) getVarList(originalModel).clone();
+			for (int i = daVars.size() - 1; i >= 0; i--) {
+				String daVar = daVars.get(i);
+				while (newVarList.exists(daVar)) {
+					daVar = "_" + daVar;
+				}
+				newVarList.addVarAtStart(new Declaration(daVar, new DeclarationIntUnbounded()), 1);
 			}
-			newVarList.addVarAtStart(new Declaration(daVar, new DeclarationIntUnbounded()), 1);
-			product.getProductModel().exportStates(newVarList, out, new ModelExportOptions());
+			productModel.exportStates(newVarList, out, new ModelExportOptions());
 			out.close();
 		}
 	}

@@ -1,0 +1,2 @@
+-ex -exportprodtrans multiobj-ltl-product.prism.props.tra -exportprodstates multiobj-ltl-product.prism.props.sta
+-ex -lp -exportprodtrans multiobj-ltl-product.prism.props.tra -exportprodstates multiobj-ltl-product.prism.props.sta
