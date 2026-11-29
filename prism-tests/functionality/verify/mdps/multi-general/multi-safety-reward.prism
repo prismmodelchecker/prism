@@ -1,0 +1,30 @@
+// Multi-objective: maximise a total reward subject to safety (G) constraints,
+// for 1, 2 and 3 P objectives (replacing the much larger consensus_multi3/4/5).
+// In the initial state, actions a, b and c each give reward 3, but violate
+// c1=0, c2=0 or c3=0 (respectively) with probability 1/2; action safe gives reward 1.
+// With P>=0.9 for c_i=0, the probability x_i of picking the action that risks it is at most 0.2.
+// - one constraint (c1): pick b (or c), reward 3;
+// - two constraints (c1, c2): pick c, reward 3;
+// - three constraints: x_a = x_b = x_c = 0.2 and safe with 0.4, reward 3*0.6 + 0.4 = 2.2.
+
+mdp
+
+module m
+	s : [0..1] init 0; // 0: start, 1: finished
+	c1 : [0..1] init 0;
+	c2 : [0..1] init 0;
+	c3 : [0..1] init 0;
+
+	[a] s=0 -> 0.5:(s'=1)&(c1'=1) + 0.5:(s'=1);
+	[b] s=0 -> 0.5:(s'=1)&(c2'=1) + 0.5:(s'=1);
+	[c] s=0 -> 0.5:(s'=1)&(c3'=1) + 0.5:(s'=1);
+	[safe] s=0 -> (s'=1);
+	[done] s=1 -> true;
+endmodule
+
+rewards
+	[a] true : 3;
+	[b] true : 3;
+	[c] true : 3;
+	[safe] true : 1;
+endrewards

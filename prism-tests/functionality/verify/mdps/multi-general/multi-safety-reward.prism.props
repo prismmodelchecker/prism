@@ -1,0 +1,19 @@
+// RESULT: 3
+multi(Rmax=? [ C ], P>=0.9 [ G c1=0 ]);
+
+// RESULT: 3
+multi(Rmax=? [ C ], P>=0.9 [ G c1=0 ], P>=0.9 [ G c2=0 ]);
+
+// RESULT: 2.2
+multi(Rmax=? [ C ], P>=0.9 [ G c1=0 ], P>=0.9 [ G c2=0 ], P>=0.9 [ G c3=0 ]);
+
+// RESULT: true
+multi(R>=2.2 [ C ], P>=0.9 [ G c1=0 ], P>=0.9 [ G c2=0 ], P>=0.9 [ G c3=0 ]);
+
+// RESULT: false
+multi(R>=2.3 [ C ], P>=0.9 [ G c1=0 ], P>=0.9 [ G c2=0 ], P>=0.9 [ G c3=0 ]);
+
+// With reward at least 2.2, the risky actions have total probability at least 0.6,
+// so x_a is at least 0.2, and P(G c1=0) is at most 0.9
+// RESULT: 0.9
+multi(Pmax=? [ G c1=0 ], R>=2.2 [ C ], P>=0.9 [ G c2=0 ], P>=0.9 [ G c3=0 ]);
