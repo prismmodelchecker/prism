@@ -412,7 +412,7 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 	@Override
 	public int getNumLabels()
 	{
-		return labelList.size();	
+		return getLabelList().size();
 	}
 
 	@Override
@@ -424,19 +424,29 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 	@Override
 	public List<String> getLabelNames()
 	{
-		return labelNames;
+		return labelNames != null ? labelNames : getLabelList().getLabelNames();
 	}
 	
 	@Override
 	public String getLabelName(int i) throws PrismException
 	{
-		return labelList.getLabelName(i);
+		return getLabelList().getLabelName(i);
 	}
 	
 	@Override
 	public int getLabelIndex(String label)
 	{
-		return labelList.getLabelIndex(label);
+		return getLabelList().getLabelIndex(label);
+	}
+
+	/**
+	 * Get the model's labels: once constants are known (see {@link #initialise()}),
+	 * those of the processed model; before that, those of the original one
+	 * (which have the same names, so can be used for model info).
+	 */
+	private LabelList getLabelList()
+	{
+		return labelList != null ? labelList : originalModulesFile.getLabelList();
 	}
 	
 	@Override
