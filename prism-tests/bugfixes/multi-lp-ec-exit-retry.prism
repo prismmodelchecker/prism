@@ -1,0 +1,23 @@
+// Multi-objective LP must keep the flow of an action that leaves a zero-reward end
+// component only with some probability. From s=0, which can stay forever with zero
+// reward, [try] earns reward 1 in each objective and exits with probability 0.5,
+// otherwise returning to s=0. Trying until exiting earns 2 in expectation; an LP
+// that dropped the flow returning to s=0 would report 1 instead.
+
+mdp
+
+module m
+	s : [0..1] init 0;
+
+	[stay] s=0 -> (s'=0);
+	[try] s=0 -> 0.5:(s'=0) + 0.5:(s'=1);
+	[done] s=1 -> (s'=1);
+endmodule
+
+rewards "gain"
+	[try] true : 1;
+endrewards
+
+rewards "cost"
+	[try] true : 1;
+endrewards

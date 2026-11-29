@@ -1,0 +1,44 @@
+// Multi-objective LP: lpsolve wrongly reports "Model is primal UNBOUNDED" (or a numeric
+// failure) for these LPs, with a few thousand variables, unless the variables for staying
+// forever in an end component are given their (redundant) upper bound of 1.
+// Grid robot: moves east or north, fast (energy 3, slips sideways with probability 0.05)
+// or slow (energy 1, no move with probability 0.3); hazard walls are absorbing.
+// Without the bound, N=40 would fail for the R objective.
+mdp
+
+const int N;
+formula hazard = (x=floor(N/2) & y>2 & y<N-2) | (y=floor(N/2) & x>2 & x<N-2 & x!=floor(N/2));
+formula goal = x=N-1 & y=N-1;
+
+module robot
+	x : [0..N-1] init 0;
+	y : [0..N-1] init 0;
+	f : bool init false;
+	[fe] !hazard & !goal & x<N-1 -> 0.95:(x'=x+1) + 0.05:(y'=min(y+1,N-1));
+	[se] !hazard & !goal & x<N-1 -> 0.7:(x'=x+1) + 0.3:true;
+	[fn] !hazard & !goal & y<N-1 -> 0.95:(y'=y+1) + 0.05:(x'=min(x+1,N-1));
+	[sn] !hazard & !goal & y<N-1 -> 0.7:(y'=y+1) + 0.3:true;
+	[fin] goal & !f -> (f'=true);
+	[done] hazard | (goal & f) -> true;
+endmodule
+
+label "goal" = goal;
+
+// 1 on reaching the goal (so its maximum is that of P[ F "goal" ])
+rewards "g"
+	[fin] true : 1;
+endrewards
+
+rewards "time"
+	[fe] true : 1;
+	[se] true : 1;
+	[fn] true : 1;
+	[sn] true : 1;
+endrewards
+
+rewards "energy"
+	[fe] true : 3;
+	[se] true : 1;
+	[fn] true : 3;
+	[sn] true : 1;
+endrewards

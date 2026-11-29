@@ -29,6 +29,7 @@ package explicit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,8 @@ import prism.PrismException;
 import prism.PrismNotSupportedException;
 import prism.PrismSettings;
 import prism.TileList;
+import solver.LPSolver;
+import solver.LpSolveSolver;
 
 /**
  * Multi-objective model checking for the explicit engine.
@@ -153,8 +156,12 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			throw new PrismNotSupportedException("Currently, explicit engine does not support strategy generation for multi-objective queries");
 		}
 
+		// LP path: solve the entire query as a single occupancy-measure LP
 		if (settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_LP) {
-			throw new PrismNotSupportedException("Currently, explicit engine does not support linear programming for multi-objective queries; use -valiter or -gs");
+			if (numNumerical >= 2) {
+				throw new PrismNotSupportedException("Pareto curve computation is not supported with linear programming for the explicit engine; use -valiter");
+			}
+			return checkMultiObjectiveLP((MDP<Double>) ndModel, initState, instance, removed);
 		}
 
 		// Value iteration path
@@ -210,6 +217,198 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	}
 
 	/**
+	 * Solve a multi-objective R[C] achievability or single-numerical query as a single
+	 * occupancy-measure LP. Variables y(s,ch) represent the expected number of times
+	 * action ch is taken at state s under the optimal policy.
+	 *
+	 * <p>Strategies may also stay forever in an end component where all objectives have zero
+	 * reward: each state s in one gets an extra "stay" variable y_stay(s) (coefficient 0 in
+	 * objective/constraints), which absorbs the flow reaching s. For each state s:
+	 * sum_ch y(s,ch) + y_stay(s) = [s = initState] + sum_{s',ch'} y(s',ch') * P(s',ch',s).
+	 *
+	 * <p>Only choices that are still available are used: those not removed by
+	 * {@link #removeInfiniteRewardChoicesForMin} and not inside a MEC that is positive under
+	 * an originally-maximising objective (such MECs must be unreachable, as for value
+	 * iteration). This means that, in any remaining end component, looping forever is
+	 * never better than staying in a zero-reward one, so the LP is bounded.
+	 *
+	 * @param removed Choices to leave out, per state (null entries for none), as found by
+	 *                {@link #removeInfiniteRewardChoicesForMin}
+	 */
+	@SuppressWarnings("unchecked")
+	private Object checkMultiObjectiveLP(MDP<Double> mdp, int initState,
+	                                      MultiObjQueryInstance<Rewards<Double>, BitSet> instance, BitSet[] removed)
+	        throws PrismException
+	{
+		MultiObjQuery moQuery = instance.moQuery;
+		List<Rewards<Double>> rewards = instance.rewards;
+		int n = mdp.getNumStates();
+		int dim = moQuery.numRewardObjectives();
+		int numNumerical = moQuery.numberOfNumerical();
+
+		for (int i = 0; i < dim; i++) {
+			if (moQuery.getRewardStepBound(i) != -1) {
+				throw new PrismNotSupportedException("Step-bounded R[C<=k] objectives are not yet supported for multi-objective LP model checking with the explicit engine");
+			}
+		}
+
+		// Find index of the numerical objective (R_MAX after makeAllRewardUp); -1 for achievability
+		int numObjIdx = -1;
+		for (int i = 0; i < dim; i++) {
+			if (moQuery.getRewardOperator(i) == Operator.R_MAX) { numObjIdx = i; break; }
+		}
+
+		// Available choices, and the end components where all objectives have zero reward
+		BitSet[] positiveMecForState = findUnreachablePositiveMecsForMax(mdp, initState, rewards, moQuery, dim);
+		BiPredicate<Integer, Integer> available = availableChoices(mdp, positiveMecForState, removed);
+		BitSet[] zeroEcForState = zeroRewardEcForState(mdp, rewards, i -> true, available);
+
+		// Assign LP variable indices: one per available choice, plus one extra "stay"
+		// variable for each state in a zero-reward end component.
+		// actionVar[s][ch] = LP variable index for (s,ch), or -1 if (s,ch) is not available.
+		// extraVar[s] = LP variable index for the extra "stay" var of a zero-reward EC state, or -1.
+		int[][] actionVar = new int[n][];
+		int[] extraVar = new int[n]; Arrays.fill(extraVar, -1);
+		int numVars = 0;
+		for (int s = 0; s < n; s++) {
+			int numChoices = mdp.getNumChoices(s);
+			actionVar[s] = new int[numChoices];
+			for (int ch = 0; ch < numChoices; ch++) {
+				actionVar[s][ch] = available.test(s, ch) ? numVars++ : -1;
+			}
+			if (zeroEcForState[s] != null) {
+				extraVar[s] = numVars++;
+			}
+		}
+
+		LPSolver lp = new LpSolveSolver(numVars);
+		mainLog.println("Starting LP for multi-objective model checking ("
+				+ numVars + " vars, " + (numNumerical == 0 ? "achievability" : "numerical") + ")...");
+		try {
+			// Add LP variables in index order with their objective coefficients.
+			// Extra variables (for zero-reward EC "stay" actions) have zero coefficient.
+			double[] objCoeffs = new double[numVars];
+			if (numObjIdx >= 0) {
+				for (int s = 0; s < n; s++) {
+					for (int ch = 0; ch < mdp.getNumChoices(s); ch++) {
+						int vi = actionVar[s][ch];
+						if (vi >= 0) {
+							objCoeffs[vi] = rewards.get(numObjIdx).getStateReward(s)
+							              + rewards.get(numObjIdx).getTransitionReward(s, ch);
+						}
+					}
+				}
+			}
+			// The "stay" variables are probabilities (of staying forever from s, together summing to 1),
+			// so are bounded by 1. The bound is redundant, but without it lpsolve sometimes wrongly
+			// reports the LP as unbounded (seen for a grid model with a few thousand variables).
+			double[] upper = new double[numVars];
+			Arrays.fill(upper, Double.POSITIVE_INFINITY);
+			for (int s = 0; s < n; s++) {
+				if (extraVar[s] >= 0) upper[extraVar[s]] = 1.0;
+			}
+			for (int v = 0; v < numVars; v++) {
+				lp.addVar(0.0, upper[v], objCoeffs[v]);
+			}
+
+			// Build flow conservation constraints using a sparse accumulator per state.
+			// flowRow[s] maps LP variable index → net coefficient for state s's constraint.
+			// Memory is O(transitions), not O(states × vars) as a dense matrix would be.
+			//
+			// Outflow from s: +1 per LP variable at s (put, since each vi is distinct here).
+			// Inflow to t from (s,ch): merge -p for vi = actionVar[s][ch], using Double::sum
+			// to correctly accumulate when the same vi contributes multiple times (e.g.
+			// a state s with a self-loop uses merge for both outflow and inflow).
+			@SuppressWarnings("unchecked")
+			HashMap<Integer, Double>[] flowRow = new HashMap[n];
+			for (int s = 0; s < n; s++) {
+				flowRow[s] = new HashMap<>();
+				for (int ch = 0; ch < mdp.getNumChoices(s); ch++) {
+					int vi = actionVar[s][ch];
+					if (vi >= 0) flowRow[s].put(vi, 1.0); // outflow; vi distinct per state
+				}
+				if (extraVar[s] >= 0) flowRow[s].put(extraVar[s], 1.0);
+			}
+			for (int s = 0; s < n; s++) {
+				for (int ch = 0; ch < mdp.getNumChoices(s); ch++) {
+					int vi = actionVar[s][ch];
+					if (vi < 0) continue; // not available, no LP variable
+					Iterator<Map.Entry<Integer, Double>> it = mdp.getTransitionsIterator(s, ch);
+					while (it.hasNext()) {
+						Map.Entry<Integer, Double> e = it.next();
+						flowRow[e.getKey()].merge(vi, -e.getValue(), Double::sum);
+					}
+				}
+			}
+
+			// Submit flow conservation equality constraints
+			double[] cBuf = new double[numVars]; int[] vBuf = new int[numVars];
+			for (int s = 0; s < n; s++) {
+				int count = 0;
+				for (Map.Entry<Integer, Double> e : flowRow[s].entrySet()) {
+					if (e.getValue() != 0.0) { vBuf[count] = e.getKey(); cBuf[count++] = e.getValue(); }
+				}
+				if (count == 0 && s != initState) continue; // no flow in or out
+				lp.addConstraint(count, cBuf, vBuf, '=', (s == initState) ? 1.0 : 0.0);
+			}
+
+			// Submit reward lower-bound constraints for each bounded (R_GE) objective.
+			// Only regular action variables (not extra "stay" variables) contribute reward.
+			for (int i = 0; i < dim; i++) {
+				if (moQuery.getRewardOperator(i) == Operator.R_MAX) continue; // numerical, not a constraint
+				double bound = moQuery.getRewardBound(i);
+				int count = 0;
+				for (int s = 0; s < n; s++) {
+					for (int ch = 0; ch < mdp.getNumChoices(s); ch++) {
+						int vi = actionVar[s][ch];
+						if (vi < 0) continue;
+						double r = rewards.get(i).getStateReward(s) + rewards.get(i).getTransitionReward(s, ch);
+						if (r != 0.0) { cBuf[count] = r; vBuf[count] = vi; count++; }
+					}
+				}
+				lp.addConstraint(count, cBuf, vBuf, '>', bound);
+			}
+
+			// Solve (always maximise: objective=0 for achievability, numerical reward for numerical)
+			double[] soln;
+			try {
+				soln = lp.solve(true);
+			} catch (PrismException e) {
+				String msg = e.getMessage();
+				if (numNumerical == 0 && msg != null && msg.toLowerCase().contains("infeasible")) {
+					mainLog.println("LP infeasible; result is false.");
+					return false;
+				}
+				throw e;
+			}
+
+			if (numNumerical == 0) {
+				mainLog.println("LP feasible; result is true.");
+				return true;
+			}
+
+			// Compute objective value from LP solution
+			double objVal = 0.0;
+			for (int s = 0; s < n; s++) {
+				for (int ch = 0; ch < mdp.getNumChoices(s); ch++) {
+					int vi = actionVar[s][ch];
+					if (vi < 0) continue;
+					double r = rewards.get(numObjIdx).getStateReward(s)
+					         + rewards.get(numObjIdx).getTransitionReward(s, ch);
+					if (r != 0.0) objVal += r * soln[vi];
+				}
+			}
+			// Undo negation if the objective was originally a minimisation
+			if (moQuery.isRewardNegated(numObjIdx)) objVal = -objVal;
+			mainLog.println("LP solved; result is " + objVal + ".");
+			return objVal;
+
+		} finally {
+			lp.dispose();
+		}
+	}
+
+	/**
 	 * Build a negated copy of a reward structure (all values multiplied by -1).
 	 * Used to convert minimising objectives to maximising before running the solver.
 	 */
@@ -243,7 +442,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 *
 	 * <p>As in the symbolic engine, such MECs must not be reachable from the initial state
 	 * (see {@link #findUnreachablePositiveMecsForMax}), and their MEC-internal actions are then
-	 * removed from those available to value iteration. This has to be done by
+	 * removed from those available to value iteration and the LP. This has to be done by
 	 * removing the actions outright, not by penalising them in the weighted-sum reward: for
 	 * memoryless policies, a single (state, choice) pair cannot distinguish "used once,
 	 * necessarily, while passing through" from "used to loop forever", so a reward penalty on
@@ -401,6 +600,17 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	}
 
 	/**
+	 * The choices that may be used: those not inside a MEC that is positive under a maximising
+	 * objective (staying in it would give an infinite reward; {@code positiveMecForState} gives the MEC
+	 * of each state in one, or null), and not removed by {@link #removeInfiniteRewardChoicesForMin}.
+	 */
+	private static BiPredicate<Integer, Integer> availableChoices(NondetModel<Double> model, BitSet[] positiveMecForState, BitSet[] removed)
+	{
+		return (s, ch) -> !(positiveMecForState[s] != null && model.allSuccessorsInSet(s, ch, positiveMecForState[s]))
+				&& (removed[s] == null || !removed[s].get(ch));
+	}
+
+	/**
 	 * For each state in an end component, of {@code model} restricted to the choices that are
 	 * {@code available} and have zero reward for all objectives in {@code objectives}, that
 	 * (maximal) end component; {@code null} for other states.
@@ -530,9 +740,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		// the MEC as free.
 		BitSet[] positiveMecForState = findUnreachablePositiveMecsForMax(mdp, initState, rewards, instance.moQuery, dim);
 		// (as a predicate over the model's own choice indices, which the rewards use too)
-		BiPredicate<Integer, Integer> choiceAvailable = (s, ch) ->
-				!(positiveMecForState[s] != null && mdp.allSuccessorsInSet(s, ch, positiveMecForState[s]))
-				&& (removed[s] == null || !removed[s].get(ch));
+		BiPredicate<Integer, Integer> choiceAvailable = availableChoices(mdp, positiveMecForState, removed);
 
 		boolean useGS = settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_GAUSSSEIDEL;
 

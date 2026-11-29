@@ -1,0 +1,14 @@
+// RESULT: 2
+multi(R{"gain"}max=? [ C ], R{"cost"}<=5 [ C ]);
+
+// RESULT: 1.5
+multi(R{"gain"}max=? [ C ], R{"cost"}<=1.5 [ C ]);
+
+// RESULT: true
+multi(R{"gain"}>=1.9 [ C ], R{"cost"}<=5 [ C ]);
+
+// RESULT: false
+multi(R{"gain"}>=2 [ C ], R{"cost"}<=1.9 [ C ]);
+
+// RESULT: 0
+multi(R{"cost"}min=? [ C ], R{"gain"}>=0 [ C ]);

@@ -1,0 +1,4 @@
+-ex -lp -const N=40
+-ex -lp -const N=50
+-ex -const N=40
+-ex -const N=50
