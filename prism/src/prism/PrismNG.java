@@ -99,6 +99,9 @@ public class PrismNG
 	/** Number of the current (or last) client run, in server mode */
 	private static volatile int runNumber = 0;
 
+	/** Has the current run reached a timeout (-timeout)? */
+	private static volatile boolean timedOut = false;
+
 	/** The server's socket */
 	private static ServerSocket serverSocket = null;
 
@@ -120,6 +123,20 @@ public class PrismNG
 	public static int getRunNumber()
 	{
 		return runNumber;
+	}
+
+	/**
+	 * Note that a timeout (-timeout) was reached in the server, for the run numbered {@code run}.
+	 * The run cannot be stopped, but its exit status will be 1.
+	 * Returns false (and does nothing) if that run has already finished.
+	 */
+	public static boolean notifyTimeout(int run)
+	{
+		if (run != runNumber) {
+			return false;
+		}
+		timedOut = true;
+		return true;
 	}
 
 	/**
@@ -334,6 +351,7 @@ public class PrismNG
 		switchableIn.setTarget(clientIn);
 		clientEnv = env;
 		runNumber++;
+		timedOut = false;
 		int status = 0;
 		try {
 			Prism.setWorkingDirectory(dir);
@@ -347,6 +365,9 @@ public class PrismNG
 			e.printStackTrace(err);
 			status = 1;
 		} finally {
+			if (timedOut && status == 0) {
+				status = 1;
+			}
 			out.flush();
 			err.flush();
 			switchableOut.resetTarget();

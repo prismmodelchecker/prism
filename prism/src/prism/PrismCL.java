@@ -1085,14 +1085,14 @@ public class PrismCL implements PrismModelListener
 			@Override
 			public void run()
 			{
-				// In the server, ignore the timeout if its run has finished
-				if (PrismNG.isServerMode() && PrismNG.getRunNumber() != runNumber) {
+				// In the server (prism -ng), the run cannot be stopped from this thread,
+				// and exiting would stop the server too, so we just report the timeout,
+				// and the run's exit status will be 1 (unless the run has already finished)
+				if (PrismNG.isServerMode() && !PrismNG.notifyTimeout(runNumber)) {
 					return;
 				}
 				mainLog.println("\nError: Timeout (after " + timeout + " seconds).");
 				mainLog.flush();
-				// In the server (prism -ng), the run cannot be stopped from this thread,
-				// and exiting would stop the server too, so we just report the timeout
 				if (!PrismNG.isServerMode()) {
 					System.exit(1);
 				}
