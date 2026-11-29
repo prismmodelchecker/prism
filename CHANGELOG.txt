@@ -1,7 +1,7 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to 9ace5e0a)
+Latest changes (up to 36cc54ec)
 -----------------------------------------------------------------------------
 
 * Strategy improvements
@@ -9,15 +9,23 @@ Latest changes (up to 9ace5e0a)
 
 * User manual rewritten and moved into the source repository
 
+* Improvements to Nailgun mode (prism -ng, ngprism)
+  - rewritten to work on recent JDKs, including 24+
+  - port can be selected (prism -ng:port=<n>, prism-auto --ngport <n>)
+  - prism-auto uses a free port in case of clashes
+
 * Other improvements
   - better import of models with rational values
   - faster model checking of imported POMDPs
+  - command-line runs exit about 1 second faster
+  - various small parser fixes, especially in LTL formulas
 
 * Various bugfixes
 
 * Development and code-level changes:
   - API improvements: load/check strategy-induced models
   - -test:strat switch for check strategy generation
+  - finite-memory strategies refactoring
   - Claude Code project instructions and skills
 
 -----------------------------------------------------------------------------
