@@ -110,9 +110,15 @@ public class PrismFileLog extends PrismPrintStreamLog
 	 * If this is currently not the case, this method will {@code close()}
 	 * the current log and open a new equivalent one using native code.
 	 * Throw a PRISM exception if there is a problem opening the file for writing.
+	 * In the PRISM server ({@code prism -ng}), a log to standard output is left as it is,
+	 * so that it is still redirected to the client.
 	 */
 	public void useNative() throws PrismException
 	{
+		// In the server, native code writing to stdout would bypass the redirection
+		if (stdout && PrismNG.isServerMode()) {
+			return;
+		}
 		if (!nativeCode) {
 			close();
 			createLogStream(filename, true, true);
