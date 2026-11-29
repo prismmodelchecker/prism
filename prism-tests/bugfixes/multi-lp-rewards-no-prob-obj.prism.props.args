@@ -2,4 +2,4 @@
 -valiter
 -ex
 -ex -gs
--ex -lp
+-ex -lp -test:strat

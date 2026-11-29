@@ -1,4 +1,4 @@
 -lp
 -valiter
 -ex
--ex -lp
+-ex -lp -test:strat

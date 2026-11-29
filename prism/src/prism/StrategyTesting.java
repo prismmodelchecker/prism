@@ -26,11 +26,13 @@
 
 package prism;
 
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
 import explicit.AppliedStrategyExplicit;
 import parser.State;
+import parser.Values;
 import parser.ast.Expression;
 import parser.ast.ExpressionFilter;
 import parser.ast.ExpressionBinaryOp;
@@ -40,6 +42,7 @@ import parser.ast.ExpressionStrategy;
 import parser.ast.ExpressionUnaryOp;
 import parser.ast.PropertiesFile;
 import parser.ast.Property;
+import parser.ast.RelOp;
 import parser.type.TypeBool;
 import strat.Strategy;
 import strat.StrategyExportOptions;
@@ -55,6 +58,8 @@ import strat.UndefinedChoicePolicy;
  * the strategy should achieve the optimal value; for a bound, it should be a witness if the
  * property holds and a counterexample if not. For POMDPs, where the model checking result
  * is only an approximation, the strategy's value should be no better than it.
+ * For multi-objective queries (on MDPs, not Pareto queries), each objective is checked
+ * separately: the numerical one, if any, should be optimal, and the others met.
  */
 public class StrategyTesting
 {
@@ -136,7 +141,7 @@ public class StrategyTesting
 			return new TestResult(Outcome.SKIPPED, "filters other than \"state\" not supported");
 		}
 		if (isMultiObjective(expr)) {
-			return new TestResult(Outcome.SKIPPED, "multi-objective queries not yet supported");
+			return doTestStrategyMultiObjective(prism, propertiesFile, expr, filterState, res);
 		}
 		// A single strategy is generated, so the property should have a single top-level operator
 		if (!isSingleOperator(expr)) {
@@ -226,6 +231,116 @@ public class StrategyTesting
 		}
 		if (!ok) {
 			return new TestResult(Outcome.FAIL, (pomdp ? "strategy better than bound " : "wrong result ") + strUnder);
+		}
+		return new TestResult(Outcome.PASS, "");
+	}
+
+	/**
+	 * Test the strategy for a multi-objective query (on an MDP, not a Pareto query):
+	 * under the strategy, the numerical objective (if any) should have the optimal value,
+	 * and the other objectives should meet their bounds. Each objective is checked separately,
+	 * as a numerical (=?) query, on the model induced by the strategy.
+	 */
+	private static TestResult doTestStrategyMultiObjective(Prism prism, PropertiesFile propertiesFile, Expression expr, Expression filterState, Result res) throws PrismException
+	{
+		ModelType modelType = prism.getModelType();
+		if (modelType != ModelType.MDP) {
+			return new TestResult(Outcome.UNSUPPORTED, "multi-objective queries only supported for MDPs");
+		}
+		if (filterState != null) {
+			return new TestResult(Outcome.UNSUPPORTED, "multi-objective query with a filter");
+		}
+		if (prism.getBuiltModelExplicit().getNumInitialStates() != 1) {
+			return new TestResult(Outcome.UNSUPPORTED, "multi-objective query for multiple initial states");
+		}
+		if (expr instanceof ExpressionStrategy) {
+			expr = ((ExpressionStrategy) expr).getOperand(0);
+		}
+		ExpressionFunc exprMulti = (ExpressionFunc) expr;
+		Values constantValues = prism.createModelCheckerExplicit(propertiesFile).getConstantValues();
+		int numObjs = exprMulti.getNumOperands();
+		List<ExpressionQuant> objectives = new ArrayList<>(numObjs);
+		List<OpRelOpBound> opInfos = new ArrayList<>(numObjs);
+		int numNumerical = 0;
+		for (int k = 0; k < numObjs; k++) {
+			if (!(exprMulti.getOperand(k) instanceof ExpressionQuant)) {
+				return new TestResult(Outcome.UNSUPPORTED, "multi-objective query with an objective that is not P or R");
+			}
+			ExpressionQuant obj = (ExpressionQuant) exprMulti.getOperand(k);
+			OpRelOpBound opInfo = obj.getRelopBoundInfo(constantValues);
+			numNumerical += opInfo.isNumeric() ? 1 : 0;
+			objectives.add(obj);
+			opInfos.add(opInfo);
+		}
+		if (numNumerical > 1) {
+			return new TestResult(Outcome.SKIPPED, "Pareto queries not supported");
+		}
+		Object resOrig = res.getResult();
+		if (Boolean.FALSE.equals(resOrig)) {
+			return new TestResult(Outcome.SKIPPED, "query not satisfiable, so no strategy to test");
+		}
+		if (resOrig instanceof Double && (Double.isNaN((Double) resOrig) || Double.isInfinite((Double) resOrig))) {
+			return new TestResult(Outcome.SKIPPED, "no finite optimal value, so no strategy to test");
+		}
+		if (!(resOrig instanceof Double || resOrig instanceof Boolean)) {
+			return new TestResult(Outcome.UNSUPPORTED, "results of type " + resOrig.getClass().getSimpleName() + " not supported");
+		}
+		Strategy<?> strat = res.getStrategy();
+		if (strat == null) {
+			return new TestResult(Outcome.SKIPPED, "no strategy generated");
+		}
+
+		prism.getMainLog().printSeparator();
+		prism.getMainLog().println("\nStrategy test: " + exprMulti);
+
+		// Check each objective, as a numerical query, under the strategy (as for single objectives, above)
+		StrategyExportOptions options = AppliedStrategyExplicit.defaultOptions();
+		options.setUndefinedChoiceResolution(UndefinedReason.UNKNOWN, UndefinedChoicePolicy.Resolution.FIRST);
+		List<Result> resStrats = new ArrayList<>(numObjs);
+		prism.applyStrategy(strat, options);
+		try {
+			warnUndefined(prism, (AppliedStrategyExplicit<?>) prism.getAppliedStrategy());
+			for (int k = 0; k < numObjs; k++) {
+				ExpressionQuant objNum = (ExpressionQuant) objectives.get(k).deepCopy();
+				if (!opInfos.get(k).isNumeric()) {
+					objNum.setRelOp(RelOp.EQ);
+					objNum.setBound(null);
+				}
+				resStrats.add(prism.modelCheckUnderAppliedStrategy(propertiesFile, new Property(objNum), true));
+			}
+		} finally {
+			prism.unapplyStrategy();
+		}
+		// Repeat the model checking result, so that the last one in the log is the property's own
+		prism.getMainLog().printSeparator();
+		prism.getMainLog().println("\nResult: " + res.getResultAndAccuracy());
+
+		// Compare results
+		for (int k = 0; k < numObjs; k++) {
+			Result resStrat = resStrats.get(k);
+			OpRelOpBound opInfo = opInfos.get(k);
+			String objStr = "objective " + (k + 1) + " (" + objectives.get(k) + ")";
+			if (!(resStrat.getResult() instanceof Double)) {
+				return new TestResult(Outcome.FAIL, "wrong result type for " + objStr + " under the strategy: " + resStrat.getResult());
+			}
+			double vUnder = (Double) resStrat.getResult();
+			Accuracy accUnder = ResultTesting.getTestingAccuracy(resStrat.getAccuracy());
+			double underLow = Double.isFinite(vUnder) ? accUnder.getResultLowerBound(vUnder, true) : vUnder;
+			double underHigh = Double.isFinite(vUnder) ? accUnder.getResultUpperBound(vUnder, true) : vUnder;
+			if (opInfo.isNumeric()) {
+				double vOrig = (Double) resOrig;
+				Accuracy accOrig = ResultTesting.getTestingAccuracy(res.getAccuracy());
+				double origLow = accOrig.getResultLowerBound(vOrig, true);
+				double origHigh = accOrig.getResultUpperBound(vOrig, true);
+				if (!(underLow <= origHigh && origLow <= underHigh)) {
+					return new TestResult(Outcome.FAIL, "wrong value for " + objStr + " under the strategy: " + resStrat.getResultAndAccuracy() + ", model checking: " + res.getResultAndAccuracy());
+				}
+			} else {
+				// The bound should be met, up to the accuracy of the value
+				if (Double.isNaN(vUnder) || !(opInfo.apply(underLow) || opInfo.apply(underHigh))) {
+					return new TestResult(Outcome.FAIL, objStr + " not met under the strategy: " + resStrat.getResultAndAccuracy());
+				}
+			}
 		}
 		return new TestResult(Outcome.PASS, "");
 	}
