@@ -90,7 +90,7 @@ etc/scripts/prism-auto -t -m ../prism-tests/<subdir> -p ./bin/prism \
 
 - **`-m`/`--matching` is required alongside `-t`/`--test`.** Without it, `prism-auto` cross-tests every model against every properties file in a directory, producing spurious failures (e.g. "Undeclared label") from nonsensical file pairings that look like real regressions but aren't.
 - **`-p ./bin/prism` is required.** `prism-auto` defaults to whatever `prism` is on `PATH`, so without it you may silently test a different install rather than your local build. (`etc/scripts/prism-test` is a shorthand for `prism-auto -m -t`, but it also relies on `PATH` for both `prism-auto` and `prism`, so still pass `-p ./bin/prism` to it.)
-- **Use `--nailgun`** for any run of more than a handful of tests. It reuses one persistent JVM (`bin/ngprism`) across the whole run instead of starting a fresh one per invocation, which is far faster. It requires **JDK 23 or earlier**: for Java ≥ 19, `prism-auto` starts Nailgun with `-Djava.security.manager=allow`, which JDK 24 removed (JEP 486), so Nailgun mode cannot start under JDK 24+. Check with `java -version` and switch to an older JDK (e.g. 21) if needed.
+- **Use `--nailgun`** for any run of more than a handful of tests. It reuses one persistent JVM (`bin/ngprism`) across the whole run instead of starting a fresh one per invocation, which is far faster. Each `prism-auto` run starts its own server (`prism -ng:port=<n>`) on a free port (even if `NAILGUN_PORT` is set), passed to `ngprism` via `NAILGUN_PORT`, so parallel runs don't clash; `--ngport` picks the port instead.
 
 ## Architecture
 

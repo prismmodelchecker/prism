@@ -37,7 +37,6 @@ def prismJarStashDir = file("local-libs")
 def customJars = [
     "jhoafparser-1.1.1.jar",
     "epsgraphics-1.0.0.jar",
-    "nailgun-server-0.9.2-SNAPSHOT.jar",
     "pepa.jar"
 ]
 
@@ -80,7 +79,6 @@ dependencies {
     implementation 'org.apache.logging.log4j:log4j-api:2.24.0'
     implementation 'org.apache.logging.log4j:log4j-core:2.24.0'
     
-    //implementation("com.martiansoftware:nailgun-server:0.9.1")
 
     // JUnit: for simplicity, don't put in separate test group for now
     implementation 'org.junit.platform:junit-platform-console-standalone:1.7.2'

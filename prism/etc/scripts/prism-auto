@@ -11,7 +11,7 @@
 
 # Run "prism-auto -h" for details of further options.
 
-import os,sys,re,subprocess,signal,tempfile,functools,logging,time,platform,csv
+import os,sys,re,subprocess,signal,tempfile,functools,logging,time,platform,csv,socket
 from shlex import quote
 from optparse import OptionParser
 from threading import Timer
@@ -1112,14 +1112,10 @@ def restartNailGunServer():
     print("Stopping existing nailgun server, if it's running...")
     sys.stdout.flush()
     subprocess.Popen([options.ngprism, "stop"]).wait()
-    # For Java version >=19, running Nailgun needs a workaround
-    javaVersion = getJavaVersion()
-    if javaVersion is not None and javaVersion >= 19:
-        os.environ['PRISM_JAVA_PARAMS'] = '-Djava.security.manager=allow'
     # Start the server and make sure it is running
-    print("Starting nailgun server...")
+    print("Starting nailgun server on port " + options.ngport + "...")
     sys.stdout.flush()
-    os.system(options.prismExec + " -ng &")
+    os.system(options.prismExec + " -ng:port=" + quote(options.ngport) + " &")
     print("Checking nailgun server is running...")
     exitCode = 1
     tries = 0
@@ -1129,19 +1125,11 @@ def restartNailGunServer():
         tries = tries + 1
         exitCode = subprocess.Popen([options.ngprism, "-version"]).wait()
         
-# Get the (major) version of Java used to run PRISM, return as an integer (or None if failed)
-def getJavaVersion():
-    try:
-        # Get the output of "prism -javaversion", extract version as regexp
-        result = subprocess.run([options.prismExec, '-javaversion'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        javaVersionMajor = None
-        if result.returncode == 0:
-            javaVersionString = re.search(r'"(\d+)', result.stderr)
-            if javaVersionString:
-                javaVersionMajor = int(javaVersionString.group(1))
-        return javaVersionMajor
-    except FileNotFoundError: # prismExec call fails
-        return None
+# Find a free port on the local host (for the nailgun server)
+def findFreePort():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
 
 #==================================================================================================
 # Main program
@@ -1185,6 +1173,7 @@ parser.add_option("-w", "--show-warnings", action="store_true", dest="showWarnin
 parser.add_option("--errors-only", action="store_true", dest="errorsOnly", default=False, help="Only show errors when in test mode")
 parser.add_option("--nailgun", action="store_true", dest="nailgun", default=False, help="Run PRISM in Nailgun mode")
 parser.add_option("--ngprism", dest="ngprism", metavar="FILE", default=None, help="Specify the location of ngprism (for Nailgun mode) [default: derive from --prog setting]")
+parser.add_option("--ngport", dest="ngport", metavar="N", default=None, help="Port for the nailgun server (for Nailgun mode) [default: a free port]")
 parser.add_option("--test-all", action="store_true", dest="testAll", default=False, help="In test mode, don't stop after an error")
 parser.add_option("--no-renaming", action="store_true", dest="noRenaming", default=False, help="Don't rename files to be exported")
 parser.add_option("--debug", action="store_true", dest="debug", default=False, help="Enable debug mode: display debugging info")
@@ -1242,8 +1231,13 @@ if options.nailgun:
         base = 'ngprism'
         options.ngprism = os.path.join(dir, base)
         print("Derived executable for nailgun server: " + options.ngprism)
+    # Choose the port for the server (a free one, unless given), and pass it to ngprism
+    # via NAILGUN_PORT; an existing NAILGUN_PORT is ignored, so parallel runs don't clash
+    if options.ngport is None:
+        options.ngport = str(findFreePort())
+    os.environ['NAILGUN_PORT'] = options.ngport
     if options.echo or options.echoFull:
-        print(options.prismExec + " -ng &")
+        print(options.prismExec + " -ng:port=" + options.ngport + " &")
     else:
         restartNailGunServer();
 

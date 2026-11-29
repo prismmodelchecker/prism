@@ -77,7 +77,11 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="javastack"></a>`-javastack <x>`: Set the Java stack size \[default: 4m\]
 - <a id="javaparams"></a>`-javaparams <x>`: Pass additional command-line arguments to Java
 - <a id="timeout"></a>`-timeout <n>`: Exit after a time-out of \<n\> seconds if not already terminated
-- <a id="ng"></a>`-ng`: Run PRISM in Nailgun server mode; subsequent calls are then made via "ngprism"
+- <a id="ng"></a>`-ng[:<options>]`: Run PRISM as a server, for later calls via "ngprism"
+
+  If provided, \<options\> is a comma-separated list of options taken from:
+
+  - `port` (=\<n\>): Port to listen on \[default: NAILGUN\_PORT, else 2113\]
 
 <a id="imports"></a>
 ## Imports

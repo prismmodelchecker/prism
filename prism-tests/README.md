@@ -24,10 +24,9 @@ Alternatively, pass a directory, which is searched recursively for tests.
 For anything beyond a handful of tests, pass the `--nailgun` option
 (e.g. `prism-test <dir> --nailgun`) to run PRISM via a persistent JVM (`bin/ngprism`)
 instead of starting a fresh one for every test - much faster for a
-suite made up of many small invocations. This needs a Java version
-below 25: the Nailgun compatibility workaround used for Java >=19 relies on
-`-Djava.security.manager=allow`, and that property was removed in JDK 24,
-so Nailgun mode cannot start under JDK 24+.
+suite made up of many small invocations. Each run of `prism-auto` starts
+its own server, on a free port (or the one given by `--ngport`), so several
+can run at once.
 
 Current test sets are:
 

@@ -32,7 +32,6 @@ import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -259,10 +258,6 @@ public class PrismCL implements PrismModelListener
 				mainLog.println(st);
 			}
 			errorAndExit(e.getMessage() + ".\nTip: Try using the -cuddmaxmem switch to increase the memory available to CUDD");
-		} catch (com.martiansoftware.nailgun.NGExitException e) {
-			// we don't want to catch the nailgun exception below,
-			// so we catch it and rethrow
-			throw e;
 		} catch (Exception|StackOverflowError e) {
 			// We catch Exceptions/stack overflows here ourself to ensure that we actually exit
 			// In the presence of thread pools (e.g., in the JAS library when using -exact),
@@ -1085,13 +1080,22 @@ public class PrismCL implements PrismModelListener
 	/** Set a timeout, exit program if timeout is reached */
 	private void setTimeout(final int timeout)
 	{
+		final int runNumber = PrismNG.getRunNumber();
 		common.Timeout.setTimeout(timeout, new Runnable() {
 			@Override
 			public void run()
 			{
+				// In the server, ignore the timeout if its run has finished
+				if (PrismNG.isServerMode() && PrismNG.getRunNumber() != runNumber) {
+					return;
+				}
 				mainLog.println("\nError: Timeout (after " + timeout + " seconds).");
 				mainLog.flush();
-				System.exit(1);
+				// In the server (prism -ng), the run cannot be stopped from this thread,
+				// and exiting would stop the server too, so we just report the timeout
+				if (!PrismNG.isServerMode()) {
+					System.exit(1);
+				}
 			}
 		});
 	}
@@ -1244,8 +1248,8 @@ public class PrismCL implements PrismModelListener
 			if (t < 0) errorAndExit("Negative timeout value \"" + t + "\" for -" + sw + " switch");
 			if (t > 0) setTimeout(t);
 		}, "<n>", "Exit after a time-out of <n> seconds if not already terminated");
-		registry.addSwitch("ng", new FlagSwitch(() -> {}),  // handled in main() before go()
-			"", "Run PRISM in Nailgun server mode; subsequent calls are then made via \"ngprism\"");
+		registry.addSwitch("ng", new OptionsOnlySwitch(serverOptions(new int[1]), parse -> {}),  // handled in main() before go()
+			"[:<options>]", "Run PRISM as a server, for later calls via \"ngprism\"");
 
 		// Hidden general switches
 		registry.addSwitch("keywords", new FlagSwitch(() -> { printListOfKeywords(); exit(); }));
@@ -2508,7 +2512,7 @@ public class PrismCL implements PrismModelListener
 		prism.closeDown(false);
 		mainLog.println("\nError: " + s + ".");
 		mainLog.flush();
-		System.exit(1);
+		PrismNG.exit(1);
 	}
 
 	/**
@@ -2517,7 +2521,7 @@ public class PrismCL implements PrismModelListener
 	private void exit()
 	{
 		prism.closeDown(true);
-		System.exit(0);
+		PrismNG.exit(0);
 	}
 
 	/**
@@ -2526,7 +2530,7 @@ public class PrismCL implements PrismModelListener
 	private void exit(int i)
 	{
 		prism.closeDown(true);
-		System.exit(i);
+		PrismNG.exit(i);
 	}
 
 	// main method
@@ -2534,18 +2538,42 @@ public class PrismCL implements PrismModelListener
 	public static void main(String[] args)
 	{
 		// Normal operation: just run PrismCL
-		if (!(args.length > 0 && "-ng".equals(args[0]))) {
+		if (!(args.length > 0 && ("-ng".equals(args[0]) || args[0].startsWith("-ng:")))) {
 			new PrismCL().go(args);
 		}
-		// Nailgun server mode (-ng switch)
+		// Server mode (-ng switch, with options -ng:port=<n>)
 		else {
+			if (PrismNG.isServerMode()) {
+				System.err.println("Error: The -ng switch cannot be used via ngprism.");
+				PrismNG.exit(1);
+			}
 			try {
-				System.out.println("Starting PRISM-Nailgun server...");
-				com.martiansoftware.nailgun.NGServer.main(new String[0]);
-			} catch (NumberFormatException | UnknownHostException e) {
-				System.out.println("Failed to launch Nailgun server: " + e);
+				int[] port = { -1 };
+				if (args[0].startsWith("-ng:")) {
+					serverOptions(port).parse(args[0].substring(4), "ng");
+				}
+				if (args.length > 1) {
+					throw new PrismException("Unexpected argument \"" + args[1] + "\" after -ng");
+				}
+				if (port[0] == -1) {
+					port[0] = PrismNG.getDefaultPort();
+				}
+				PrismNG.runServer(port[0]);
+			} catch (PrismException | IOException e) {
+				System.err.println("Error: Failed to start PRISM server: " + e.getMessage() + ".");
+				System.exit(1);
 			}
 		}
+	}
+
+	/**
+	 * Options for the -ng switch; the port is stored in {@code port[0]}.
+	 */
+	private static OptionParser serverOptions(int[] port)
+	{
+		return new OptionParser()
+				.integer("port", "<n>", p -> p > 0 && p <= 65535,
+						"Port to listen on [default: NAILGUN_PORT, else " + PrismNG.DEFAULT_PORT + "]", p -> port[0] = p);
 	}
 }
 
