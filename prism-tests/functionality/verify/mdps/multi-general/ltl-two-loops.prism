@@ -1,0 +1,19 @@
+// Multi-objective LTL: one end component {1,2}, with a loop at 1 ("a") and one at 2 ("b"),
+// and moves between them. F G "a" and F G "b" can each be satisfied, but not together,
+// so the strategy has to split between them; G F "a" and G F "b" can be satisfied together.
+// F G formulas give Rabin automata, G F ones Buchi automata.
+
+mdp
+
+module m
+	s : [0..2] init 0;
+
+	[go] s=0 -> (s'=1);
+	[stay] s=1 -> true;
+	[move] s=1 -> (s'=2);
+	[stay] s=2 -> true;
+	[move] s=2 -> (s'=1);
+endmodule
+
+label "a" = s=1;
+label "b" = s=2;

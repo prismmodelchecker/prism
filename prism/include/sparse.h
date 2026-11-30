@@ -199,6 +199,36 @@ double *cm_negative_row_sums(CMSparseMatrix *cmsm, bool transpose);
 double *cmsr_negative_row_sums(CMSRSparseMatrix *cmsrsm, bool transpose);
 double *cmsc_negative_row_sums(CMSCSparseMatrix *cmscsm, bool transpose);
 
+// For multi-objective value iteration: the weighted value of staying forever in a target
+// end component at state i, for the best of the "stay options" containing i (each satisfying
+// a set of probabilistic objectives together, given by a 0/1 vector over states and a bitmask
+// over objectives), i.e. the maximum over them of the sum of the weights of their objectives.
+// Sets best to the index of that option, or -1 if i is in none (then the value is 0).
+// Of options with the same value, one satisfying more objectives is preferred (as for choices,
+// where ties are broken by the individual objectives), which matters if some weights are 0.
+
+inline double multi_obj_stay_value(int i, int num_stay, double **stay_vec, int *stay_masks, double *weights, int num_prob, int &best)
+{
+	double val = 0.0;
+	best = -1;
+	for (int o = 0; o < num_stay; o++) {
+		if (stay_vec[o][i] > 0) {
+			double v = 0.0;
+			for (int probi = 0; probi < num_prob; probi++) {
+				if (stay_masks[o] >> probi & 1) {
+					v += weights[probi];
+				}
+			}
+			bool superset = best != -1 && v == val && (stay_masks[o] & stay_masks[best]) == stay_masks[best] && stay_masks[o] != stay_masks[best];
+			if (best == -1 || v > val || superset) {
+				val = v;
+				best = o;
+			}
+		}
+	}
+	return val;
+}
+
 //------------------------------------------------------------------------------
 
 #endif // SPARSE_H

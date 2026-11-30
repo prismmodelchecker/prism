@@ -529,8 +529,6 @@ public class NondetModelChecker extends NonProbModelChecker
 		}
 
 		// Misc
-		// TODO: this is never set (and hasn't been since multi-objective model checking was added),
-		// so conflict handling (checkConflictsInObjectives, NondetMultiReach[Reward]1) is never enabled
 		int conflictformulae = 0;
 
 		// Extract information about the multi-objective query (bounds, formulas, rewards)
@@ -549,6 +547,31 @@ public class NondetModelChecker extends NonProbModelChecker
 			throw e;
 		}
 		
+		// Conflict handling (checkConflictsInObjectives): several P objectives may each be satisfied
+		// by staying in some end component, but not together, so find the sets of objectives
+		// that can be satisfied together, and use them, rather than each objective's targets
+		// alone, to find the ways of staying forever. This is not needed unless at least two
+		// P objectives are not co-safe: an end component in the targets of a co-safe one
+		// satisfies it, whatever else it satisfies (its automaton has reached states from which
+		// every path is accepted). Nor is it done for step-bounded P objectives, whose targets
+		// are just states, so it is done only if there are none.
+		boolean stepBoundedProb = false;
+		int numNotCoSafe = 0;
+		for (int j = 0; j < moQuery.numProbObjectives(); j++) {
+			stepBoundedProb |= moQuery.getProbStepBound(j) != -1;
+			// (the automaton is for the negated formula if the objective is P_MIN/P_LE)
+			Expression ltl = moQuery.getPathFormula(moQuery.getOrigPositionProb(j));
+			if (Operator.isMinOrLe(moQuery.getProbOperator(j))) {
+				ltl = Expression.Not(Expression.Parenth(ltl.deepCopy()));
+			}
+			if (!Expression.isCoSafeLTLSyntactic(ltl, true)) {
+				numNotCoSafe++;
+			}
+		}
+		if (!stepBoundedProb && numNotCoSafe > 1) {
+			conflictformulae = moQuery.numProbObjectives();
+		}
+
 		// For LTL/multi-obj model checking routines
 		LTLModelChecker mcLtl = new LTLModelChecker(prism);
 		MultiObjModelChecker mcMo = new MultiObjModelChecker(prism);
@@ -643,6 +666,8 @@ public class NondetModelChecker extends NonProbModelChecker
 		List<JDDNode> candidateMECs = mcMo.computeCandidateMECs(modelProduct, mcLtl, allStatesNotL, allStatesInK, draDDRowVars, draDDColVars,
 				moQuery);
 		// Then find accepting ECs for each (probabilistic) objective
+		// (with conflict handling, which needs the per-pair BDDs afterwards, so set the count first)
+		instance.conflictCount = conflictformulae;
 		for (int i = 0; i < numObjectives; i++) {
 			if (moQuery.isProbabilityObjective(i)) {
 				mainLog.println("\nFinding accepting end components for " + moQuery.getPathFormula(i).toString() + "...");
@@ -655,7 +680,6 @@ public class NondetModelChecker extends NonProbModelChecker
 		}
 
 		// Check if there are conflicts in objectives
-		instance.conflictCount = conflictformulae;
 		if (instance.hasConflicts()) {
 			mcMo.checkConflictsInObjectives(modelProduct, mcLtl, instance, draDDRowVars, draDDColVars, statesNotL, statesInK);
 		}

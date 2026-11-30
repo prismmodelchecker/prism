@@ -443,8 +443,11 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		List<List<Integer>> tmpmultitargetIDs = new ArrayList<>();
 
 		instance.combinations = new ArrayList<>();
+		long l = System.currentTimeMillis();
 		mcLtl.findMultiConflictAcceptingStates(tmpdra, modelProduct, tmpdraDDRowVars, tmpdraDDColVars, tmptargetDDs, tmpAllStatesNotL, tmpAllStatesInK,
 		                                        instance.combinations, tmpmultitargetIDs);
+		l = System.currentTimeMillis() - l;
+		mainLog.println("Time for finding end components satisfying several objectives (" + instance.combinations.size() + " sets found): " + l / 1000.0 + " seconds.");
 		count = 0;
 		for (int i = 0; i < instance.numObjectives(); i++)
 			if (instance.moQuery.isProbabilityObjective(i)) {
@@ -860,11 +863,33 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		}
 		instance.moQuery.makeAllRewardUp();
 
+		// With conflict handling: the ways of staying in target end components, each satisfying
+		// a set of probability objectives (each objective's own targets, then each combination
+		// of objectives that can be satisfied together), so that a state's value for staying is
+		// that of the best of them, not the sum over all the targets it is in
+		// (not for step-bounded P objectives, as for the conflict handling itself; but
+		// removeNonZeroMecsForMax finds combinations without checking)
+		List<JDDNode> stayOptions = null;
+		List<Integer> stayMasks = null;
+		boolean stepBoundedProb = false;
+		for (int j = 0; j < instance.moQuery.numProbObjectives(); j++) {
+			stepBoundedProb |= instance.moQuery.getProbStepBound(j) != -1;
+		}
+		if (instance.combinations != null && !stepBoundedProb) {
+			stayOptions = new ArrayList<>(instance.targets);
+			stayMasks = new ArrayList<>();
+			for (int i = 0; i < instance.targets.size(); i++) {
+				stayMasks.add(1 << i);
+			}
+			stayOptions.addAll(instance.combinations);
+			stayMasks.addAll(instance.combinationIDs);
+		}
+
 		// Pareto computation or achievability/numerical computation
 		if (numNumericalObjectives >= 2) {
-			return generateParetoCurve(modelProduct, start, labels, instance.rewards, instance.moQuery);
+			return generateParetoCurve(modelProduct, start, labels, stayOptions, stayMasks, instance.rewards, instance.moQuery);
 		} else {
-			return solveAchievabilityOrNumerical(modelProduct, start, labels, instance.rewards, instance.moQuery);
+			return solveAchievabilityOrNumerical(modelProduct, start, labels, stayOptions, stayMasks, instance.rewards, instance.moQuery);
 		}
 	}
 
@@ -884,15 +909,18 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 * @param modelProduct The product MDP to solve
 	 * @param start        BDD for a single initial state
 	 * @param targets      Accepting EC state BDDs, one per probability objective
+	 * @param stayOptions  With conflict handling, the ways of staying in target ECs (else null)
+	 * @param stayMasks    For each of {@code stayOptions}, the probability objectives it satisfies, as a bitmask
 	 * @param rewards      Transition reward DDs, one per reward objective (already negated for R_LE/R_MIN)
 	 * @param moQuery      Canonicalised objective operators/bounds (P_MAX/P_GE, R_MAX/R_GE)
 	 */
 	protected TileList generateParetoCurve(NondetModel modelProduct, final JDDNode start, JDDNode[] targets,
+	                                        List<JDDNode> stayOptions, List<Integer> stayMasks,
 	                                        List<JDDNode> rewards, MultiObjQuery moQuery) throws PrismException
 	{
 		List<Runnable> cleanup = new ArrayList<>();
 		try {
-			WeightedObjectiveSolver singleSolve = buildSparseWeightedSolver(modelProduct, start, targets, rewards, moQuery, cleanup);
+			WeightedObjectiveSolver singleSolve = buildSparseWeightedSolver(modelProduct, start, targets, stayOptions, stayMasks, rewards, moQuery, cleanup);
 			double tolerance = settings.getDouble(PrismSettings.PRISM_PARETO_EPSILON);
 			int maxIters = settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS);
 
@@ -931,16 +959,19 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 * @param modelProduct The product MDP to solve
 	 * @param start        BDD for a single initial state
 	 * @param targets      Accepting EC state BDDs, one per probability objective
+	 * @param stayOptions  With conflict handling, the ways of staying in target ECs (else null)
+	 * @param stayMasks    For each of {@code stayOptions}, the probability objectives it satisfies, as a bitmask
 	 * @param rewards      Transition reward DDs, one per reward objective (already negated for R_LE/R_MIN)
 	 * @param moQuery      Canonicalised objective operators/bounds (P_MAX/P_GE, R_MAX/R_GE)
 	 */
 	protected double solveAchievabilityOrNumerical(NondetModel modelProduct, final JDDNode start, JDDNode[] targets,
+	                                               List<JDDNode> stayOptions, List<Integer> stayMasks,
 	                                               List<JDDNode> rewards, MultiObjQuery moQuery) throws PrismException
 	{
 		List<Runnable> cleanup = new ArrayList<>();
 		double result;
 		try {
-			WeightedObjectiveSolver solver = buildSparseWeightedSolver(modelProduct, start, targets, rewards, moQuery, cleanup);
+			WeightedObjectiveSolver solver = buildSparseWeightedSolver(modelProduct, start, targets, stayOptions, stayMasks, rewards, moQuery, cleanup);
 			int maxIters = settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS);
 			result = runAchievabilityIteration(solver, moQuery, maxIters);
 		} finally {
@@ -970,14 +1001,16 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 * @param modelProduct The product MDP to solve
 	 * @param start BDD for a single initial state
 	 * @param targets BDD target sets for each probability objective
+	 * @param stayOptions With conflict handling, the ways of staying in target ECs (else null)
+	 * @param stayMasks For each of {@code stayOptions}, the probability objectives it satisfies, as a bitmask
 	 * @param rewards Transition-reward BDDs for each reward objective (already negated for R_LE/R_MIN)
 	 * @param moQuery Objective operators and bounds (already canonicalised to R_MAX/R_GE)
 	 * @param cleanup Filled with actions that free the (native) storage the solver uses, to run once it is no longer needed
 	 * @return A configured solver ready for repeated weighted-sum queries
 	 */
 	private WeightedObjectiveSolver buildSparseWeightedSolver(NondetModel modelProduct, final JDDNode start,
-	                                                          JDDNode[] targets, List<JDDNode> rewards,
-	                                                          MultiObjQuery moQuery, List<Runnable> cleanup) throws PrismException
+	                                                          JDDNode[] targets, List<JDDNode> stayOptions, List<Integer> stayMasks,
+	                                                          List<JDDNode> rewards, MultiObjQuery moQuery, List<Runnable> cleanup) throws PrismException
 	{
 		int[] rewardStepBounds = moQuery.getRewardStepBounds();
 		int[] probStepBounds = moQuery.getProbStepBounds();
@@ -1018,6 +1051,13 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			cleanup.add(probDoubleVectors[i]::clear);
 		}
 
+		final DoubleVector[] stayDoubleVectors = stayOptions == null ? null : new DoubleVector[stayOptions.size()];
+		final int[] stayMasksArray = stayMasks == null ? null : stayMasks.stream().mapToInt(Integer::intValue).toArray();
+		for (int i = 0; stayOptions != null && i < stayOptions.size(); i++) {
+			stayDoubleVectors[i] = new DoubleVector(stayOptions.get(i), modelProduct.getAllDDRowVars(), modelProduct.getODD());
+			cleanup.add(stayDoubleVectors[i]::clear);
+		}
+
 		final NDSparseMatrix[] rewSparseMatrices = new NDSparseMatrix[dimReward];
 		for (int i = 0; i < dimReward; i++) {
 			rewSparseMatrices[i] = NDSparseMatrix.BuildSubNDSparseMatrix(a, modelProduct.getODD(), modelProduct.getAllDDRowVars(),
@@ -1037,11 +1077,12 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			if (useGSfinal) {
 				return PrismSparse.NondetMultiObjGS(modelProduct.getODD(), modelProduct.getAllDDRowVars(), modelProduct.getAllDDColVars(),
 				                                    modelProduct.getAllDDNondetVars(), false, start, adversary, trans_matrix,
-				                                    probDoubleVectors, rewSparseMatrices, weights);
+				                                    probDoubleVectors, rewSparseMatrices, weights, stayDoubleVectors, stayMasksArray);
 			} else {
 				return PrismSparse.NondetMultiObj(modelProduct.getODD(), modelProduct.getAllDDRowVars(), modelProduct.getAllDDColVars(),
 				                                  modelProduct.getAllDDNondetVars(), false, start, adversary, trans_matrix, modelProduct.getSynchs(),
-				                                  probDoubleVectors, probStepBounds, rewSparseMatrices, weights, rewardStepBounds);
+				                                  probDoubleVectors, probStepBounds, rewSparseMatrices, weights, rewardStepBounds,
+				                                  stayDoubleVectors, stayMasksArray);
 			}
 		};
 	}

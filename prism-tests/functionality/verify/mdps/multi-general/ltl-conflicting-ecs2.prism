@@ -1,0 +1,23 @@
+// Multi-objective LTL with overlapping end components: the end component {3,4,5} consists of
+// a loop 3<->4 (where "p" holds) and a loop 3<->5 (where "q" holds). Each of F G "p" and F G "q"
+// can be satisfied by staying in one loop, but not together, whereas G F "p" and G F "q" can.
+
+mdp
+
+module M
+	s : [0..5] init 0;
+
+	[a] s=0 -> (s'=1);
+	[b] s=0 -> (s'=3);
+	[c] s=0 -> (s'=2);
+
+	[] s=1 -> (s'=1);
+	[] s=2 -> (s'=2);
+	[p] s=3 -> (s'=4);
+	[p] s=4 -> (s'=3);
+	[q] s=3 -> (s'=5);
+	[q] s=5 -> (s'=3);
+endmodule
+
+label "p" = s=3 | s=4;
+label "q" = s=3 | s=5;

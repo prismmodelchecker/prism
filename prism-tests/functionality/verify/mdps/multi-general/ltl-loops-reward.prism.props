@@ -1,0 +1,17 @@
+// RESULT: 1/2
+multi(Pmax=? [ F G "a" ], P>=0.5 [ G F "b" ]);
+
+// RESULT: 3/10
+multi(Pmax=? [ F G "a" ], P>=0.5 [ G F "b" ], R{"r"}>=0.2 [ C ]);
+
+// RESULT: 1/2
+multi(R{"r"}max=? [ C ], P>=0.5 [ F G "a" ]);
+
+// RESULT: 1/2
+multi(Pmin=? [ F G !"b" ], P>=0.5 [ F G "a" ]);
+
+// RESULT: true
+multi(P>=0.4 [ F G "a" ], P>=0.4 [ G F "b" ], R{"r"}>=0.2 [ C ]);
+
+// RESULT: false
+multi(P>=0.5 [ F G "a" ], P>=0.4 [ G F "b" ], R{"r"}>=0.2 [ C ]);

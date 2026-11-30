@@ -1,0 +1,28 @@
+// Multi-objective LTL with a reward, where strategies need randomisation and memory.
+// From 0, a coin flip leads to 1 or 3. In the end component {1,2}, FG "a" needs to stay at 1
+// eventually and GF "b" to keep visiting 2, so they conflict; 3 is an "a" state with a
+// self-loop, from which 1 can also be reached. The reward is for leaving 2 for 4, which is
+// neither "a" nor "b".
+
+mdp
+
+module m
+	s : [0..4] init 0;
+
+	[go] s=0 -> 0.5:(s'=1) + 0.5:(s'=3);
+	[stay] s=1 -> true;
+	[move] s=1 -> (s'=2);
+	[stay] s=2 -> true;
+	[move] s=2 -> (s'=1);
+	[work] s=2 -> (s'=4);
+	[stay] s=3 -> true;
+	[back] s=3 -> (s'=1);
+	[done] s=4 -> true;
+endmodule
+
+label "a" = s=1 | s=3;
+label "b" = s=2;
+
+rewards "r"
+	[work] true : 1;
+endrewards

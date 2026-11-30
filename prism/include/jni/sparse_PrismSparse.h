@@ -130,18 +130,18 @@ JNIEXPORT jlong JNICALL Java_sparse_PrismSparse_PS_1NondetReachRewardInterval
 /*
  * Class:     sparse_PrismSparse
  * Method:    PS_NondetMultiObj
- * Signature: (JJIJIJIZJJJLjava/util/List;[J[I[J[D[I)[D
+ * Signature: (JJIJIJIZJJJLjava/util/List;[J[I[J[D[I[J[I)[D
  */
 JNIEXPORT jdoubleArray JNICALL Java_sparse_PrismSparse_PS_1NondetMultiObj
-  (JNIEnv *, jclass, jlong, jlong, jint, jlong, jint, jlong, jint, jboolean, jlong, jlong, jlong, jobject, jlongArray, jintArray, jlongArray, jdoubleArray, jintArray);
+  (JNIEnv *, jclass, jlong, jlong, jint, jlong, jint, jlong, jint, jboolean, jlong, jlong, jlong, jobject, jlongArray, jintArray, jlongArray, jdoubleArray, jintArray, jlongArray, jintArray);
 
 /*
  * Class:     sparse_PrismSparse
  * Method:    PS_NondetMultiObjGS
- * Signature: (JJIJIJIZJJJ[J[J[D)[D
+ * Signature: (JJIJIJIZJJJ[J[J[D[J[I)[D
  */
 JNIEXPORT jdoubleArray JNICALL Java_sparse_PrismSparse_PS_1NondetMultiObjGS
-  (JNIEnv *, jclass, jlong, jlong, jint, jlong, jint, jlong, jint, jboolean, jlong, jlong, jlong, jlongArray, jlongArray, jdoubleArray);
+  (JNIEnv *, jclass, jlong, jlong, jint, jlong, jint, jlong, jint, jboolean, jlong, jlong, jlong, jlongArray, jlongArray, jdoubleArray, jlongArray, jintArray);
 
 /*
  * Class:     sparse_PrismSparse

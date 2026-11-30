@@ -30,6 +30,7 @@ package symbolic.comp;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Vector;
 
@@ -1439,7 +1440,12 @@ public class LTLModelChecker extends PrismComponent
 		for (int i = 0; i < dra.length; i++) {
 			List<Integer> ids = new ArrayList<Integer>();
 			ids.add(i);
-			queueElement e = new queueElement(allStatesNotL.get(i), allStatesInK.get(i), targetDDs.get(i), ids, i + 1);
+			// (each Rabin pair has a single K set)
+			List<List<JDDNode>> statesInK = new ArrayList<>();
+			for (JDDNode k : allStatesInK.get(i)) {
+				statesInK.add(new ArrayList<>(Collections.singletonList(k)));
+			}
+			queueElement e = new queueElement(allStatesNotL.get(i), statesInK, targetDDs.get(i), ids, i + 1);
 			queue.add(e);
 		}
 
@@ -1487,7 +1493,7 @@ public class LTLModelChecker extends PrismComponent
 
 		for (int i = e.next; i < dra.length; i++) {
 			List<JDDNode> newStatesNotL = new ArrayList<JDDNode>();
-			List<JDDNode> newStatesInK = new ArrayList<JDDNode>();
+			List<List<JDDNode>> newStatesInK = new ArrayList<>();
 			JDDNode allAcceptingStates = JDD.Constant(0);
 			// compute conjunction of e and next
 			List<JDDNode> nextStatesNotL = allStatesNotL.get(i);
@@ -1515,18 +1521,23 @@ public class LTLModelChecker extends PrismComponent
 					newcandidateStates = JDD.Apply(JDD.TIMES, candidateStates1, newcandidateStates);
 					newcandidateStates = JDD.ThereExists(newcandidateStates, model.getAllDDColVars());
 					candidateStates1 = JDD.ThereExists(newcandidateStates, model.getAllDDNondetVars());
-					JDD.Ref(e.statesInK.get(j));
-					JDD.Ref(nextStatesInK.get(k));
-					JDDNode combinedInK = JDD.And(e.statesInK.get(j), nextStatesInK.get(k));
+					// The combined pair's K sets: those of e's pair, and that of next's pair,
+					// each of which must be visited infinitely often (not their intersection)
+					List<JDDNode> combinedInK = new ArrayList<>(e.statesInK.get(j));
+					combinedInK.add(nextStatesInK.get(k));
 					List<JDDNode> ecs = null;
-					ecs = findMECStates(model, candidateStates1, combinedInK);
+					ecs = findMECStates(model, candidateStates1, null);
 					JDD.Deref(candidateStates1);
 
-					// For each ec, test if it has non-empty intersection with the InK set
+					// For each ec, test if it has non-empty intersection with each of the InK sets
 					if (ecs != null) {
 						boolean valid = false;
 						for (JDDNode set : ecs) {
-							if (JDD.AreIntersecting(set, combinedInK)) {
+							boolean intersectsAll = true;
+							for (JDDNode inK : combinedInK) {
+								intersectsAll &= JDD.AreIntersecting(set, inK);
+							}
+							if (intersectsAll) {
 								allAcceptingStates = JDD.Or(allAcceptingStates, set);
 								valid = true;
 							} else
@@ -1537,11 +1548,12 @@ public class LTLModelChecker extends PrismComponent
 							JDD.Ref(nextStatesNotL.get(k));
 							JDDNode ttt = JDD.And(e.statesNotL.get(j), nextStatesNotL.get(k));
 							newStatesNotL.add(ttt);
-							JDD.Ref(combinedInK);
+							for (JDDNode inK : combinedInK) {
+								JDD.Ref(inK);
+							}
 							newStatesInK.add(combinedInK);
 						}
 					}
-					JDD.Deref(combinedInK);
 				}
 				JDD.Deref(candidateStates);
 			}
@@ -1571,7 +1583,9 @@ public class LTLModelChecker extends PrismComponent
 		if (e.draIDs.size() > 1) {
 			for (int i = 0; i < e.statesNotL.size(); i++) {
 				JDD.Deref(e.statesNotL.get(i));
-				JDD.Deref(e.statesInK.get(i));
+				for (JDDNode inK : e.statesInK.get(i)) {
+					JDD.Deref(inK);
+				}
 			}
 		}
 	}
@@ -1765,13 +1779,14 @@ public class LTLModelChecker extends PrismComponent
 	class queueElement
 	{
 		List<JDDNode> statesNotL;
-		List<JDDNode> statesInK;
+		/** For each Rabin pair (of the conjunction), the K sets to visit infinitely often */
+		List<List<JDDNode>> statesInK;
 		JDDNode targetDD;
 		List<Integer> draIDs;
 		int next;
 		List<queueElement> children;
 
-		public queueElement(List<JDDNode> statesNotL, List<JDDNode> statesInK, JDDNode targetDD, List<Integer> draIDs, int next)
+		public queueElement(List<JDDNode> statesNotL, List<List<JDDNode>> statesInK, JDDNode targetDD, List<Integer> draIDs, int next)
 		{
 			this.statesNotL = statesNotL;
 			this.statesInK = statesInK;

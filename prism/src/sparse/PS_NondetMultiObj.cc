@@ -67,7 +67,9 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
  jintArray _prob_step_bounds, //step bounds for probabilistic operators
  jlongArray  _ndsm_r, //pointer to reward sparse matrix array
  jdoubleArray _weights, //weights of rewards and yes_vec vectors
- jintArray _ndsm_r_step_bounds //step bounds for rewards
+ jintArray _ndsm_r_step_bounds, //step bounds for rewards
+ jlongArray _stay_vec, //pointers to "stay option" vectors (or null)
+ jintArray _stay_masks //bitmasks of probabilistic objectives for stay options (or null)
   )
 {
 	// cast function parameters
@@ -129,6 +131,13 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 	double* weights = env->GetDoubleArrayElements(_weights, 0);
 	int* step_bounds_r = (has_rewards) ? (int*)env->GetIntArrayElements(_ndsm_r_step_bounds, 0) : NULL;
 	int* step_bounds = (has_yes_vec) ? (int*)env->GetIntArrayElements(_prob_step_bounds, 0) : NULL;
+	// Optional "stay options" (see multi_obj_stay_value)
+	bool has_stay = _stay_vec != 0;
+	jsize num_stay = (has_stay) ? env->GetArrayLength(_stay_vec) : 0;
+	jlong *ptr_stay_vec = (has_stay) ? env->GetLongArrayElements(_stay_vec, 0) : NULL;
+	int *stay_masks = (has_stay) ? (int*)env->GetIntArrayElements(_stay_masks, 0) : NULL;
+	double **stay_vec = NULL;
+	int stay_best;
 	
 	// We will ignore one of the rewards and compute its value from the other ones and
 	// from the combined value. We must make sure that this reward has nonzero weight,
@@ -208,6 +217,13 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 #endif
 		}
 		
+		if (has_stay) {
+			stay_vec = new double *[num_stay];
+			for (int o = 0; o < num_stay; o++) {
+				stay_vec[o] = (double *) jlong_to_ptr(ptr_stay_vec[o]);
+			}
+		}
+		
 		kb = n*8.0/1024.0;
 		kbt += kb;
 		
@@ -245,7 +261,9 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 			// combined value initialised to weighted sum of yes vectors (for unbounded probability objectives)
 			// or 0 (for anything else: step-bounded probabilities, or cumulative rewards)
 			soln[i] = 0;
-			for (int probi = 0; probi < lenProb; probi++) {
+			if (has_stay) {
+				soln[i] = multi_obj_stay_value(i, num_stay, stay_vec, stay_masks, weights, lenProb, stay_best);
+			} else for (int probi = 0; probi < lenProb; probi++) {
 				if (step_bounds[probi] == max_iters_local) {
 					soln[i] += weights[probi] * yes_vec[probi][i];
 				}
@@ -464,7 +482,11 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 				
 				double val_yes = 0.0;
 				bool in_target = false;
-				for (int probi = 0; probi < lenProb; probi++) {
+				if (has_stay) {
+					// the best way of staying (each satisfying a set of objectives), if any
+					val_yes = multi_obj_stay_value(i, num_stay, stay_vec, stay_masks, weights, lenProb, stay_best);
+					in_target = stay_best != -1;
+				} else for (int probi = 0; probi < lenProb; probi++) {
 					if (max_iters_local - iters < step_bounds[probi]) {
 						val_yes += weights[probi] * yes_vec[probi][i];
 						if (yes_vec[probi][i] > 0)
@@ -483,6 +505,14 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 						}
 					}
 					soln2[i] = d1;
+				} else if (has_stay) {
+					soln2[i] = val_yes;
+					for (int probi = 0; probi < lenProb; probi++)
+						if (probi != ignoredWeight)
+							psoln2[probi][i] = (stay_masks[stay_best] >> probi & 1) ? 1.0 : 0.0;
+					for (int rewi = 0; rewi < lenRew; rewi++)
+						if (lenProb + rewi != ignoredWeight)
+							psoln2[rewi + lenProb][i] = 0;
 				} else {
 					soln2[i] = 0;
 					for (int probi = 0; probi < lenProb; probi++)
@@ -735,6 +765,9 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 	if (soln2) delete[] soln2;
 	if (soln) delete[] soln;
 	if (yes_vec) delete[] yes_vec;
+	if (stay_vec) delete[] stay_vec;
+	if (ptr_stay_vec) env->ReleaseLongArrayElements(_stay_vec, ptr_stay_vec, JNI_ABORT);
+	if (stay_masks) env->ReleaseIntArrayElements(_stay_masks, (jint*)stay_masks, JNI_ABORT);
 	if (h2_r) delete[] h2_r;
 	if (l2_r) delete[] l2_r;
 	if (k_r) delete[] k_r;

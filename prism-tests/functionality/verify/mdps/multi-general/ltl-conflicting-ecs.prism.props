@@ -1,0 +1,17 @@
+// RESULT: false
+multi(P>=1 [ F G "a" ], P>=1 [ G F "c" ]);
+
+// RESULT: 1/2
+multi(Pmax=? [ F G "a" ], P>=0.5 [ G F "c" ]);
+
+// RESULT: true
+multi(P>=0.5 [ F G "a" ], P>=0.5 [ G F "c" ]);
+
+// An upper bound is checked as a lower bound on the negated formula, P>=0.7 [ G F !"a" ],
+// which overlaps with F G "a" in the same way
+// RESULT: 3/10
+multi(Pmax=? [ F G "a" ], P<=0.3 [ F G "a" ]);
+
+// Pareto curve: the two objectives cannot both be satisfied, so it is the line from (1,0) to (0,1)
+// RESULT: [(1,0),(0,1)]
+multi(Pmax=? [ F G "a" ], Pmax=? [ G F "c" ]);

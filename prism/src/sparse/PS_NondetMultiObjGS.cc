@@ -63,7 +63,9 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
  jlong __jlongpointer _ndsm, //pointer to trans sparse matrix
  jlongArray _yes_vec, //pointer to yes vector array
  jlongArray  _ndsm_r, //pointer to reward sparse matrix array
- jdoubleArray _weights //weights of rewards and yes_vec vectors
+ jdoubleArray _weights, //weights of rewards and yes_vec vectors
+ jlongArray _stay_vec, //pointers to "stay option" vectors (or null)
+ jintArray _stay_masks //bitmasks of probabilistic objectives for stay options (or null)
  )
 {
 	// cast function parameters
@@ -120,6 +122,13 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 	jlong *ptr_ndsm_r = (has_rewards) ? env->GetLongArrayElements(_ndsm_r, 0) : NULL;
 	jlong *ptr_yes_vec = (has_yes_vec) ? env->GetLongArrayElements(_yes_vec, 0) : NULL;
 	double* weights = env->GetDoubleArrayElements(_weights, 0);
+	// Optional "stay options" (see multi_obj_stay_value)
+	bool has_stay = _stay_vec != 0;
+	jsize num_stay = (has_stay) ? env->GetArrayLength(_stay_vec) : 0;
+	jlong *ptr_stay_vec = (has_stay) ? env->GetLongArrayElements(_stay_vec, 0) : NULL;
+	int *stay_masks = (has_stay) ? (int*)env->GetIntArrayElements(_stay_masks, 0) : NULL;
+	double **stay_vec = NULL;
+	int stay_best;
 	
 	// We will ignore one of the rewards and compute its value from the other ones and
 	// from the combined value. We must make sure that this reward has nonzero weight,
@@ -168,6 +177,12 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 		for (int probi = 0; probi < lenProb; probi++) {
 			yes_vec[probi] = (double *) jlong_to_ptr(ptr_yes_vec[probi]);
 		}
+		if (has_stay) {
+			stay_vec = new double *[num_stay];
+			for (int o = 0; o < num_stay; o++) {
+				stay_vec[o] = (double *) jlong_to_ptr(ptr_stay_vec[o]);
+			}
+		}
 		
 		kb = n*8.0/1024.0;
 		kbt += kb;
@@ -194,7 +209,9 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 			// combined value initialised to weighted sum of yes vectors
 			// (for probability objectives) or 0 (for cumulative rewards)
 			soln[i] = 0;
-			for (int probi = 0; probi < lenProb; probi++) {
+			if (has_stay) {
+				soln[i] = multi_obj_stay_value(i, num_stay, stay_vec, stay_masks, weights, lenProb, stay_best);
+			} else for (int probi = 0; probi < lenProb; probi++) {
 				soln[i] += weights[probi] * yes_vec[probi][i];
 			}
 			// individual objectives
@@ -378,7 +395,11 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 				
 				double val_yes = 0.0;
 				bool in_target = false;
-				for (int probi = 0; probi < lenProb; probi++) {
+				if (has_stay) {
+					// the best way of staying (each satisfying a set of objectives), if any
+					val_yes = multi_obj_stay_value(i, num_stay, stay_vec, stay_masks, weights, lenProb, stay_best);
+					in_target = stay_best != -1;
+				} else for (int probi = 0; probi < lenProb; probi++) {
 					if (probi != ignoredWeight && yes_vec[probi]!=NULL) {
 						val_yes += weights[probi] * yes_vec[probi][i];
 						if (yes_vec[probi][i] > 0)
@@ -423,7 +444,9 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 				} else {
 					double tmpval = 0;
 					
-					for (int probi = 0; probi < lenProb; probi++)
+					if (has_stay)
+						tmpval = val_yes;
+					else for (int probi = 0; probi < lenProb; probi++)
 						tmpval += weights[probi] * yes_vec[probi][i];
 					
 					//NB we don't round tmpval to zero, it should not be
@@ -444,17 +467,19 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 					
 					for (int probi = 0; probi < lenProb; probi++) {
 						if (probi != ignoredWeight) {
+							// the objective's value when staying: 1 if the chosen way of staying satisfies it
+							double yes = has_stay ? ((stay_masks[stay_best] >> probi & 1) ? 1.0 : 0.0) : yes_vec[probi][i];
 							switch (term_crit) {
 								case TERM_CRIT_RELATIVE:
-									if (weightedDone && fabs((psoln[probi][i] - yes_vec[probi][i])/yes_vec[probi][i]) > max_diff)
-										max_diff = fabs((psoln[probi][i] -  yes_vec[probi][i])/yes_vec[probi][i]);
+									if (weightedDone && fabs((psoln[probi][i] - yes)/yes) > max_diff)
+										max_diff = fabs((psoln[probi][i] -  yes)/yes);
 									break;
 								case TERM_CRIT_ABSOLUTE:
-									if (weightedDone && fabs(psoln[probi][i] - yes_vec[probi][i]) > max_diff)
-										max_diff = fabs(psoln[probi][i] -  yes_vec[probi][i]);
+									if (weightedDone && fabs(psoln[probi][i] - yes) > max_diff)
+										max_diff = fabs(psoln[probi][i] -  yes);
 									break;
 							}
-							psoln[probi][i] = yes_vec[probi][i];
+							psoln[probi][i] = yes;
 						}
 					}
 					
@@ -546,6 +571,9 @@ JNIEXPORT jdoubleArray __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1Nondet
 	
 	if (soln) delete[] soln;
 	if (yes_vec) delete[] yes_vec; 
+	if (stay_vec) delete[] stay_vec;
+	if (ptr_stay_vec) env->ReleaseLongArrayElements(_stay_vec, ptr_stay_vec, JNI_ABORT);
+	if (stay_masks) env->ReleaseIntArrayElements(_stay_masks, (jint*)stay_masks, JNI_ABORT);
 	if (h2_r) delete[] h2_r;
 	if (l2_r) delete[] l2_r;
 	if (k_r) delete[] k_r;

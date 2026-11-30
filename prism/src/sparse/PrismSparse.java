@@ -280,7 +280,7 @@ public class PrismSparse
 		return new DoubleVector(ptr, (int)(odd.getEOff() + odd.getTOff()));
 	}
 
-	private static native double[] PS_NondetMultiObj(long odd, long rv, int nrv, long cv, int ncv, long ndv, int nndv, boolean min, long start, long ptr_adversary, long ptr_TransSparseMatrix, List<String> synchs, long[] ptr_yes_vec, int[] probStepBounds, long[] ptr_RewSparseMatrix, double[] rewardWeights, int[] rewardStepBounds);
+	private static native double[] PS_NondetMultiObj(long odd, long rv, int nrv, long cv, int ncv, long ndv, int nndv, boolean min, long start, long ptr_adversary, long ptr_TransSparseMatrix, List<String> synchs, long[] ptr_yes_vec, int[] probStepBounds, long[] ptr_RewSparseMatrix, double[] rewardWeights, int[] rewardStepBounds, long[] ptr_stay_vec, int[] stayMasks);
 	/**
 	 * Optimise a weighted sum of probability/reward objectives for an MDP using value iteration.
 	 * Probabilistic objectives are specified by the set of target states to reach,
@@ -302,8 +302,13 @@ public class PrismSparse
 	 * @param rewSparseMatrix Pre-built sparse matrices for the (transition) rewards
 	 * @param rewardWeights The weights
 	 * @param rewardStepBounds Step bounds for reward objectives (-1 for unbounded)
+	 * @param stayVecs If non-null, the ways of staying forever in a target end component, as 0.0/1.0
+	 *                 vectors, each satisfying a set of probabilistic objectives together (all unbounded);
+	 *                 a state's value for staying is then that of the best of those containing it
+	 *                 (otherwise, it is that of all the targets containing it, together)
+	 * @param stayMasks For each of {@code stayVecs}, the probabilistic objectives it satisfies, as a bitmask
 	 */
-	public static double[] NondetMultiObj(ODDNode odd, JDDVars rows, JDDVars cols, JDDVars nondet, boolean min, JDDNode start, NativeIntArray adversary, NDSparseMatrix transSparseMatrix, List<String> synchs, DoubleVector[] yes_vec, int[] probStepBounds, NDSparseMatrix[] rewSparseMatrix, double[] rewardWeights, int[] rewardStepBounds) throws PrismException
+	public static double[] NondetMultiObj(ODDNode odd, JDDVars rows, JDDVars cols, JDDVars nondet, boolean min, JDDNode start, NativeIntArray adversary, NDSparseMatrix transSparseMatrix, List<String> synchs, DoubleVector[] yes_vec, int[] probStepBounds, NDSparseMatrix[] rewSparseMatrix, double[] rewardWeights, int[] rewardStepBounds, DoubleVector[] stayVecs, int[] stayMasks) throws PrismException
 	{
 		checkNumStates(odd);
 		PrismNative.resetModelCheckingInfo();
@@ -321,7 +326,7 @@ public class PrismSparse
 				ptr_yes_vec[i] = (yes_vec[i]!=null) ? yes_vec[i].getPtr() : 0;
 		}
 		
-		double[] ret = PS_NondetMultiObj(odd.ptr(), rows.array(), rows.n(), cols.array(), cols.n(), nondet.array(), nondet.n(), min, start.ptr(), adversary.getPtr(), transSparseMatrix.getPtr(), synchs, ptr_yes_vec, probStepBounds, ptr_ndsp_r, rewardWeights, rewardStepBounds);
+		double[] ret = PS_NondetMultiObj(odd.ptr(), rows.array(), rows.n(), cols.array(), cols.n(), nondet.array(), nondet.n(), min, start.ptr(), adversary.getPtr(), transSparseMatrix.getPtr(), synchs, ptr_yes_vec, probStepBounds, ptr_ndsp_r, rewardWeights, rewardStepBounds, ptrs(stayVecs), stayMasks);
 		if (ret == null)
 			throw new PrismException(getErrorMessage());
 		else
@@ -329,7 +334,22 @@ public class PrismSparse
 	
 	}
 	
-	private static native double[] PS_NondetMultiObjGS(long odd, long rv, int nrv, long cv, int ncv, long ndv, int nndv, boolean min, long start, long ptr_adversary, long ptr_TransSparseMatrix, long[] ptr_yes_vec, long[] ptr_RewSparseMatrix, double[] rewardWeights);
+	/**
+	 * Pointers to the native storage of some vectors (or null if {@code vecs} is null).
+	 */
+	private static long[] ptrs(DoubleVector[] vecs)
+	{
+		if (vecs == null) {
+			return null;
+		}
+		long[] ptrs = new long[vecs.length];
+		for (int i = 0; i < vecs.length; i++) {
+			ptrs[i] = vecs[i].getPtr();
+		}
+		return ptrs;
+	}
+
+	private static native double[] PS_NondetMultiObjGS(long odd, long rv, int nrv, long cv, int ncv, long ndv, int nndv, boolean min, long start, long ptr_adversary, long ptr_TransSparseMatrix, long[] ptr_yes_vec, long[] ptr_RewSparseMatrix, double[] rewardWeights, long[] ptr_stay_vec, int[] stayMasks);
 	/**
 	 * Optimise a weighted sum of probability/reward objectives for an MDP using (Gauss-Seidel) value iteration.
 	 * Probabilistic objectives are specified by the set of target states to reach,
@@ -347,8 +367,11 @@ public class PrismSparse
 	 * @param yes_vec Target states for probabilistic objectives, as 0.0/1.0 vectors
 	 * @param rewSparseMatrix Pre-built sparse matrices for the (transition) rewards
 	 * @param rewardWeights The weights
+	 * @param stayVecs If non-null, the ways of staying forever in a target end component
+	 *                 (see {@link #NondetMultiObj})
+	 * @param stayMasks For each of {@code stayVecs}, the probabilistic objectives it satisfies, as a bitmask
 	 */
-	public static double[] NondetMultiObjGS(ODDNode odd, JDDVars rows, JDDVars cols, JDDVars nondet, boolean min, JDDNode start, NativeIntArray adversary, NDSparseMatrix transSparseMatrix, DoubleVector[] yes_vec, NDSparseMatrix[] rewSparseMatrix, double[] rewardWeights) throws PrismException
+	public static double[] NondetMultiObjGS(ODDNode odd, JDDVars rows, JDDVars cols, JDDVars nondet, boolean min, JDDNode start, NativeIntArray adversary, NDSparseMatrix transSparseMatrix, DoubleVector[] yes_vec, NDSparseMatrix[] rewSparseMatrix, double[] rewardWeights, DoubleVector[] stayVecs, int[] stayMasks) throws PrismException
 	{
 		checkNumStates(odd);
 		PrismNative.resetModelCheckingInfo();
@@ -366,7 +389,7 @@ public class PrismSparse
 				ptr_yes_vec[i] = (yes_vec[i]!=null) ? yes_vec[i].getPtr() : 0;
 		}
 		
-		double[] ret = PS_NondetMultiObjGS(odd.ptr(), rows.array(), rows.n(), cols.array(), cols.n(), nondet.array(), nondet.n(), min, start.ptr(), adversary.getPtr(), transSparseMatrix.getPtr(), ptr_yes_vec, ptr_ndsp_r, rewardWeights);
+		double[] ret = PS_NondetMultiObjGS(odd.ptr(), rows.array(), rows.n(), cols.array(), cols.n(), nondet.array(), nondet.n(), min, start.ptr(), adversary.getPtr(), transSparseMatrix.getPtr(), ptr_yes_vec, ptr_ndsp_r, rewardWeights, ptrs(stayVecs), stayMasks);
 		if (ret == null)
 			throw new PrismException(getErrorMessage());
 		else

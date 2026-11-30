@@ -1,0 +1,16 @@
+// Multi-objective LTL with three objectives in one end component {1,2,3}, where every state can
+// move to every state, with "a", "b", "c" at 1, 2, 3: sets of objectives that can be satisfied
+// together in pairs but not all three at once, sets of three built from pairs, Rabin automata
+// with several pairs, and with both L and K sets.
+
+mdp
+module m
+	s : [0..3] init 0;
+	[] s=0 -> (s'=1);
+	[] s>0 -> (s'=1);
+	[] s>0 -> (s'=2);
+	[] s>0 -> (s'=3);
+endmodule
+label "a" = s=1;
+label "b" = s=2;
+label "c" = s=3;
