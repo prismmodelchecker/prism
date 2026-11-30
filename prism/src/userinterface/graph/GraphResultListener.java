@@ -107,7 +107,7 @@ public class GraphResultListener implements ResultListener
 					graph.addPointToSeries(seriesKey, new XYDataItem(x, y));
 					y = ((Double) interval.getUpper()).doubleValue();
 					graph.addPointToSeries(seriesKey.next, new XYDataItem(x, y));
-				} else if (result instanceof Integer) {
+				} else if (interval.getLower() instanceof Integer) {
 					y = ((Integer) interval.getLower()).intValue();
 					graph.addPointToSeries(seriesKey, new XYDataItem(x, y));
 					y = ((Integer) interval.getUpper()).intValue();

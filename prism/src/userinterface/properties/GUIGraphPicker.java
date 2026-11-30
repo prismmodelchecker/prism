@@ -193,7 +193,7 @@ public class GUIGraphPicker extends javax.swing.JDialog
 										graphModel.addPointToSeries(seriesKey, new XYDataItem(x, y));
 										y = ((Double) interval.getUpper()).doubleValue();
 										graphModel.addPointToSeries(seriesKey.next, new XYDataItem(x, y));
-									} else if (result instanceof Integer) {
+									} else if (interval.getLower() instanceof Integer) {
 										y = ((Integer) interval.getLower()).intValue();
 										graphModel.addPointToSeries(seriesKey, new XYDataItem(x, y));
 										y = ((Integer) interval.getUpper()).intValue();
