@@ -39,7 +39,7 @@ import parser.Values;
 import parser.ast.Expression;
 import parser.ast.ModulesFile;
 import parser.ast.PropertiesFile;
-import prism.Interval;
+import common.Interval;
 import prism.Prism;
 import prism.PrismException;
 import prism.Result;

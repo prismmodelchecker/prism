@@ -141,7 +141,7 @@ public abstract class CIMethod extends SimulationMethod
 		switch (prOp) {
 		case 0: // 0=quantitative
 			return Double.valueOf(mean);
-			//return new prism.Interval(mean - stddev, mean + stddev);
+			//return new Interval<>(mean - stddev, mean + stddev);
 			//return Double.valueOf(stddev / mean); // noise
 		case -1: // -1=lower bound
 			if (mean >= theta + width)

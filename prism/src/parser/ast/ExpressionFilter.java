@@ -26,6 +26,7 @@
 
 package parser.ast;
 
+import common.Interval;
 import parser.EvaluateContext;
 import parser.type.Type;
 import parser.type.TypeBool;
@@ -365,7 +366,7 @@ public class ExpressionFilter extends Expression
 				min = Math.min(min, (int) value);
 				max = Math.max(max, (int) value);
 			}
-			return new prism.Interval(min, max);
+			return new Interval<>(min, max);
 		} else if (type instanceof TypeDouble) {
 			double min = Double.POSITIVE_INFINITY;
 			double max = Double.NEGATIVE_INFINITY;
@@ -373,7 +374,7 @@ public class ExpressionFilter extends Expression
 				min = Math.min(min, (double) value);
 				max = Math.max(max, (double) value);
 			}
-			return new prism.Interval(min, max);
+			return new Interval<>(min, max);
 		} else {
 			throw new PrismException("Can't apply min over elements of type " + type);
 		}

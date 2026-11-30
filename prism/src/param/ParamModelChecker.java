@@ -57,6 +57,7 @@ package param;
 import java.util.BitSet;
 import java.util.List;
 
+import common.Interval;
 import explicit.DTMC;
 import explicit.DTMCSimple;
 import explicit.ModelSimple;
@@ -831,7 +832,7 @@ final public class ParamModelChecker extends PrismComponent
 			break;
 		case RANGE:
 			// Find range of values
-			resObj = new prism.Interval(vals.minOverBitSet(bsFilter), vals.maxOverBitSet(bsFilter));
+			resObj = new Interval<>(vals.minOverBitSet(bsFilter), vals.maxOverBitSet(bsFilter));
 			// Leave result vector unchanged: for a range, result is only available from Result object
 			resVals = vals;
 			// Set vals to null to stop it being cleared below

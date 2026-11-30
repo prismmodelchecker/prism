@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.Vector;
 
+import common.Interval;
 import io.ModelExportFormat;
 import io.ModelExportOptions;
 import io.ModelExportTask;
@@ -1358,9 +1359,9 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			d2 = vals.maxOverBDD(ddFilter);
 			// Store as object
 			if (expr.getOperand().getType() instanceof TypeInt) {
-				resObj = new prism.Interval((int) d, (int) d2);
+				resObj = new Interval<>((int) d, (int) d2);
 			} else {
-				resObj = new prism.Interval(d, d2);
+				resObj = new Interval<>(d, d2);
 			}
 			// Leave result vector unchanged: for a range, result is only available from Result object
 			resVals = vals;

@@ -33,6 +33,7 @@ import javax.swing.*;
 import java.awt.*;
 import org.jfree.data.xy.*;
 
+import common.Interval;
 import userinterface.*;
 import userinterface.graph.Graph;
 import userinterface.graph.GraphResultListener;
@@ -186,16 +187,16 @@ public class GUIGraphPicker extends javax.swing.JDialog
 									y = ((Integer) result).intValue();
 									graphModel.addPointToSeries(seriesKey, new XYDataItem(x, y));
 								} else if (result instanceof Interval) {
-									Interval interval = (Interval) result;
-									if (interval.lower instanceof Double) {
-										y = ((Double) interval.lower).doubleValue();
+									Interval<?> interval = (Interval<?>) result;
+									if (interval.getLower() instanceof Double) {
+										y = ((Double) interval.getLower()).doubleValue();
 										graphModel.addPointToSeries(seriesKey, new XYDataItem(x, y));
-										y = ((Double) interval.upper).doubleValue();
+										y = ((Double) interval.getUpper()).doubleValue();
 										graphModel.addPointToSeries(seriesKey.next, new XYDataItem(x, y));
 									} else if (result instanceof Integer) {
-										y = ((Integer) interval.lower).intValue();
+										y = ((Integer) interval.getLower()).intValue();
 										graphModel.addPointToSeries(seriesKey, new XYDataItem(x, y));
-										y = ((Integer) interval.upper).intValue();
+										y = ((Integer) interval.getUpper()).intValue();
 										graphModel.addPointToSeries(seriesKey.next, new XYDataItem(x, y));
 									}
 								}
