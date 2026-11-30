@@ -1,0 +1,3 @@
+-s -lp -const N=40
+-s -lp -const N=50
+-s -lp -const N=60

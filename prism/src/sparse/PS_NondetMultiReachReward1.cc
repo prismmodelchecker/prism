@@ -120,6 +120,7 @@ JNIEXPORT jdouble __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1NondetMulti
   double *lp_soln;
   double lp_result = 0.0;
   bool lp_solved = false;
+  bool lp_error = false;
   // misc
   int i, j, k, k_r, l1, h1, l2, h2, l2_r, h2_r, start_index, count;
   double d1, d2, kb, kbt;
@@ -695,6 +696,22 @@ JNIEXPORT jdouble __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1NondetMulti
     
     // Finished building LP problem
     set_add_rowmode(lp, false);
+
+    // Each state's extra LP variables (after those for its choices) are for the flow that ends there,
+    // so each is at most 1. The bound is redundant, but without it lpsolve sometimes wrongly reports
+    // the LP as unbounded or fails numerically.
+    h1 = 0;
+    for (i = 0; i < n; i++) {
+      if (!use_counts) {
+        l1 = row_starts[i];
+        h1 = row_starts[i+1];
+      } else {
+        l1 = h1;
+        h1 += row_counts[i];
+      }
+      for (j = map_var[i] + (h1 - l1); j < map_var[i+1]; j++)
+        set_upbo(lp, j + 1, 1.0);
+    }
     
     // Get setup time
     stop = util_cpu_time();
@@ -712,6 +729,12 @@ JNIEXPORT jdouble __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1NondetMulti
     stop2 = util_cpu_time();  
     time_for_lp = (double)(stop2 - start2)/1000;
       
+    // Anything but an optimal solution or infeasibility is a failure of the solver
+    // (the LP is bounded), not a sign that there is no solution
+    if (res != OPTIMAL && res != INFEASIBLE) {
+      PN_SetErrorMessage("Error solving LP (%s)", get_statustext(lp, res));
+      lp_error = true;
+    }
     if (res != 0) {
       PN_PrintToMainLog(env, "No solution\n");
       lp_solved = false;
@@ -745,7 +768,9 @@ JNIEXPORT jdouble __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1NondetMulti
     // Modify result based on type
     // Note: relops (probability objective relops) is only populated when num_targets > 0;
     // with no probability objectives, relops[0] must not be read (it is a zero-length array).
-    if ((num_targets == 0 || relops[0] != 0) && relopsReward[0] != 3 && relopsReward[0] != 8) {
+    if (lp_error) {
+      lp_result = -1;
+    } else if ((num_targets == 0 || relops[0] != 0) && relopsReward[0] != 3 && relopsReward[0] != 8) {
       // for qualitative queries, return 1/0 for existence of solution or not
       PN_PrintToMainLog(env, "LP problem solution %sfound so result is %s\n",  lp_solved ? "" : "not ", lp_solved ? "true" : "false");
       lp_result = lp_solved ? 1.0 : 0.0;
@@ -765,7 +790,7 @@ JNIEXPORT jdouble __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1NondetMulti
     // Catch exceptions: register error
   } catch (std::bad_alloc e) {
     PN_SetErrorMessage("Out of memory");
-    lp_result = NAN;
+    lp_result = -1;
   }
 
   // Free memory
