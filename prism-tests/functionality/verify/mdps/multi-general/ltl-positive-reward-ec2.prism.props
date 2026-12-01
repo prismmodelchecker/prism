@@ -1,0 +1,2 @@
+// RESULT: Error:non-zero reward end components
+multi(R{"c"}max=? [ C ], P>=0.5 [ G F "q" ]);

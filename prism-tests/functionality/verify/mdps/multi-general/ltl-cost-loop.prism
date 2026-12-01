@@ -1,0 +1,20 @@
+// Multi-objective LTL with a reward bound: visiting "b" infinitely often needs the loop
+// 1->2->1, which costs 1 per round, while staying at 1 is free. So, for the total cost to be
+// finite (here, at most 5), "b" can only be visited finitely often.
+
+mdp
+
+module m
+	s : [0..2] init 0;
+
+	[go] s=0 -> (s'=1);
+	[stay] s=1 -> true;
+	[move] s=1 -> (s'=2);
+	[back] s=2 -> (s'=1);
+endmodule
+
+label "b" = s=2;
+
+rewards "c"
+	[back] true : 1;
+endrewards

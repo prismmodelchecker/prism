@@ -1,0 +1,8 @@
+// RESULT: 0
+multi(Pmax=? [ G F "b" ], R{"c"}<=5 [ C ]);
+
+// RESULT: false
+multi(P>=0.5 [ G F "b" ], R{"c"}<=5 [ C ]);
+
+// RESULT: 1
+multi(Pmax=? [ F G !"b" ], R{"c"}<=5 [ C ]);

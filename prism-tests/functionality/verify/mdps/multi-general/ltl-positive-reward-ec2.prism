@@ -1,0 +1,25 @@
+// Multi-objective LTL where the constraint can only be met inside an end component {1,2} that has
+// positive reward (moving between 1 and 2), by staying at 2 with the zero-reward self-loop [lq]:
+// the maximum reward is infinite, which is not supported (an error, as for the symbolic engine).
+
+mdp
+
+module m
+	s : [0..3] init 0;
+
+	[go] s=0 -> 0.5:(s'=1) + 0.5:(s'=3);
+	[lp] s=1 -> (s'=1);
+	[m12] s=1 -> (s'=2);
+	[lq] s=2 -> (s'=2);
+	[m21] s=2 -> (s'=1);
+	[w] s=3 -> (s'=3);
+	[w3] s=3 -> (s'=1);
+endmodule
+
+label "q" = s=2;
+
+rewards "c"
+	[m12] true : 1;
+	[m21] true : 1;
+	[w3] true : 1;
+endrewards

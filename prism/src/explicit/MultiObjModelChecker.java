@@ -33,10 +33,15 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Vector;
 import java.util.function.BiPredicate;
 import java.util.function.IntPredicate;
 
+import acceptance.AcceptanceBuchi;
+import acceptance.AcceptanceGenRabin;
+import acceptance.AcceptanceOmega;
 import acceptance.AcceptanceRabin;
+import acceptance.AcceptanceType;
 import automata.DA;
 import common.IterableStateSet;
 import explicit.rewards.Rewards;
@@ -45,9 +50,11 @@ import parser.ast.Expression;
 import parser.ast.ExpressionFunc;
 import parser.ast.ExpressionQuant;
 import parser.ast.ExpressionReward;
+import parser.ast.RelOp;
 import prism.MultiObjModelCheckerUtils;
 import prism.MultiObjQuery;
 import prism.MultiObjQueryInstance;
+import prism.OpRelOpBound;
 import prism.Operator;
 import prism.Point;
 import prism.Prism;
@@ -67,8 +74,9 @@ import strat.StrategyMemory;
 /**
  * Multi-objective model checking for the explicit engine.
  *
- * <p>Currently supports {@link MDP}s and R[C] (unbounded cumulative reward) objectives only;
- * P objectives and step-bounded R[C&lt;=k] are not yet supported.
+ * <p>Currently supports {@link MDP}s, with R[C] (unbounded cumulative reward) objectives and
+ * P objectives for LTL formulas (the latter with value iteration and Gauss-Seidel only);
+ * step-bounded R[C&lt;=k] and P[F&lt;=k] are not yet supported.
  */
 public class MultiObjModelChecker extends prism.MultiObjModelChecker
 {
@@ -122,20 +130,39 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		}
 		MultiObjModelCheckerUtils.validateQueryStructure(moQuery);
 
-		// P objectives require product MDP construction (not yet implemented)
-		if (moQuery.numProbObjectives() > 0) {
-			throw new PrismNotSupportedException("P objectives are not yet supported for multi-objective model checking with the explicit engine");
+		// P objectives: checked on the product of the model with a DA for each
+		int numProb = moQuery.numProbObjectives();
+		List<LTLModelChecker.LTLProduct<MDP<Double>>> products = new ArrayList<>();
+		AcceptanceOmega[] acceptance = new AcceptanceOmega[numProb];
+		if (numProb > 0) {
+			if (!(ndModel instanceof MDP)) {
+				throw new PrismNotSupportedException("P objectives are not supported for multi-objective model checking of " + model.getModelType() + "s");
+			}
+			for (int j = 0; j < numProb; j++) {
+				if (moQuery.getProbStepBound(j) != -1) {
+					throw new PrismNotSupportedException("Step-bounded P objectives are not yet supported for multi-objective model checking with the explicit engine");
+				}
+			}
+			if (settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_LP) {
+				throw new PrismNotSupportedException("P objectives are not yet supported for multi-objective linear programming with the explicit engine; use -valiter or -gs");
+			}
+			ndModel = constructProductForProbObjectives((MDP<Double>) ndModel, statesOfInterest, moQuery, products, acceptance);
 		}
 
-		// Retrieve one reward structure per objective
+		// Retrieve one reward structure per reward objective (lifted to the product, if any)
 		List<Rewards<Double>> rewardsList = new ArrayList<>(n);
 		for (int i = 0; i < n; i++) {
+			if (moQuery.isProbabilityObjective(i)) continue;
 			ExpressionReward exprReward = (ExpressionReward) expr.getOperand(i);
-			int r = exprReward.getRewardStructIndexByIndexObject(mc.getRewardGenerator(ndModel), mc.getConstantValues());
-			rewardsList.add((Rewards<Double>) mc.constructRewards(ndModel, r));
+			int r = exprReward.getRewardStructIndexByIndexObject(mc.getRewardGenerator(model), mc.getConstantValues());
+			Rewards<Double> rewards = (Rewards<Double>) mc.constructRewards(model, r);
+			for (LTLModelChecker.LTLProduct<MDP<Double>> product : products) {
+				rewards = rewards.liftFromModel(product);
+			}
+			rewardsList.add(rewards);
 		}
 
-		// Bundle into an instance (no DRA, no probability targets for reward-only queries)
+		// Bundle into an instance (DA acceptance is kept separately, in acceptance[])
 		DA<BitSet, AcceptanceRabin>[] dra = new DA[n];
 		MultiObjQueryInstance<Rewards<Double>, BitSet> instance = new MultiObjQueryInstance<>(moQuery, dra, rewardsList);
 
@@ -146,8 +173,10 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			}
 		}
 		moQuery.makeAllRewardUp();
+		// (the DAs for P_MIN/P_LE objectives were built for the negated formula)
+		moQuery.makeAllProbUp();
 
-		int initState = statesOfInterest.nextSetBit(0);
+		int initState = products.isEmpty() ? statesOfInterest.nextSetBit(0) : ndModel.getFirstInitialState();
 		int numNumerical = moQuery.numberOfNumerical();
 
 		// Remove choices from which some minimising reward objective would be infinite:
@@ -175,7 +204,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		if (mc.getGenStrat()) {
 			throw new PrismNotSupportedException("Currently, explicit engine supports strategy generation for multi-objective queries only with linear programming (-lp)");
 		}
-		Object result = checkMultiObjectiveValIter(ndModel, initState, instance, removed);
+		Object result = checkMultiObjectiveValIter(ndModel, initState, instance, removed, acceptance);
 		if (result instanceof TileList) {
 			List<Expression> exprs = new ArrayList<>(expr.getNumOperands());
 			for (int i = 0; i < expr.getNumOperands(); i++) exprs.add(expr.getOperand(i));
@@ -191,23 +220,25 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 *
 	 * @param removed Choices to leave out, per state (null entries for none), as found by
 	 *                {@link #removeInfiniteRewardChoicesForMin}
+	 * @param acceptance Acceptance condition of each P objective, over the states of {@code model}
 	 */
 	private Object checkMultiObjectiveValIter(NondetModel<Double> model, int initState,
-	                                           MultiObjQueryInstance<Rewards<Double>, BitSet> instance, BitSet[] removed)
+	                                           MultiObjQueryInstance<Rewards<Double>, BitSet> instance, BitSet[] removed,
+	                                           AcceptanceOmega[] acceptance)
 	        throws PrismException
 	{
 		MultiObjQuery moQuery = instance.moQuery;
 		int numNumerical = moQuery.numberOfNumerical();
 		WeightedObjectiveSolver solver;
 		if (model instanceof MDP) {
-			solver = buildExplicitWeightedSolver((MDP<Double>) model, initState, instance, removed);
+			solver = buildExplicitWeightedSolver((MDP<Double>) model, initState, instance, removed, acceptance);
 		} else {
 			throw new PrismNotSupportedException("Multi-objective model checking is not supported for " + model.getModelType() + "s with the explicit engine");
 		}
 
 		if (numNumerical >= 2) {
 			// Pareto curve: seed with one extreme point per objective, then iterate
-			List<Point> axisPoints = buildAxisInitialPoints(solver, 0, moQuery.numRewardObjectives());
+			List<Point> axisPoints = buildAxisInitialPoints(solver, moQuery.numProbObjectives(), moQuery.numRewardObjectives());
 			double tolerance = settings.getDouble(PrismSettings.PRISM_PARETO_EPSILON);
 			int maxIters = settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS);
 			return runParetoCurveIteration(solver, moQuery, axisPoints, tolerance, maxIters);
@@ -219,7 +250,13 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 				return result >= 0.5;
 			}
 			// Single-numerical query: convert solver-space back for originally-minimising objectives
-			if (moQuery.numRewardObjectives() > 0 && moQuery.isRewardNegated(0)) {
+			// (the numerical objective comes first: P objective 0 if it is a P_MAX, else reward
+			// objective 0; for P_MIN, the DA was built for the negated formula)
+			if (moQuery.numProbObjectives() > 0 && moQuery.getProbOperator(0) == Operator.P_MAX) {
+				if (moQuery.isProbNegated(0)) {
+					result = 1.0 - result;
+				}
+			} else if (moQuery.numRewardObjectives() > 0 && moQuery.isRewardNegated(0)) {
 				result = -result;
 			}
 			return result;
@@ -789,6 +826,230 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	}
 
 	/**
+	 * Construct the product of an MDP with a deterministic automaton (DA) for each P objective's
+	 * LTL formula (negated for P_MIN/P_LE ones), one after the other, from the initial state only.
+	 *
+	 * @param mdp The MDP
+	 * @param statesOfInterest The initial state (a single state)
+	 * @param moQuery The query (not yet canonicalised by {@link MultiObjQuery#makeAllProbUp()})
+	 * @param products Filled with the products, in order: each one's original model is the previous one's product
+	 * @param acceptance Filled with the acceptance condition of each P objective, over the states of the final product
+	 * @return The final product MDP
+	 */
+	private MDP<Double> constructProductForProbObjectives(MDP<Double> mdp, BitSet statesOfInterest, MultiObjQuery moQuery,
+	                                                       List<LTLModelChecker.LTLProduct<MDP<Double>>> products, AcceptanceOmega[] acceptance)
+	        throws PrismException
+	{
+		LTLModelChecker mcLtl = new LTLModelChecker(this);
+		AcceptanceType[] allowedAcceptance = { AcceptanceType.BUCHI, AcceptanceType.RABIN, AcceptanceType.GENERALIZED_RABIN };
+		MDP<Double> current = mdp;
+		BitSet currentInit = statesOfInterest;
+		for (int j = 0; j < moQuery.numProbObjectives(); j++) {
+			Expression ltl = moQuery.getPathFormula(moQuery.getOrigPositionProb(j));
+			Operator op = moQuery.getProbOperator(j);
+			if (op == Operator.P_MIN || op == Operator.P_LE) {
+				ltl = Expression.Not(Expression.Parenth(ltl.deepCopy()));
+			}
+			// Build the DA, with labels for the original model, then lift them to the current product
+			Vector<BitSet> labelBS = new Vector<>();
+			DA<BitSet, ? extends AcceptanceOmega> da = mcLtl.constructDAForLTLFormula(mc, mdp, ltl, labelBS, allowedAcceptance);
+			for (int k = 0; k < labelBS.size(); k++) {
+				BitSet label = labelBS.get(k);
+				for (LTLModelChecker.LTLProduct<MDP<Double>> product : products) {
+					label = product.liftFromModel(label);
+				}
+				labelBS.set(k, label);
+			}
+			mainLog.println("\nConstructing MDP-" + da.getAutomataType() + " product...");
+			LTLModelChecker.LTLProduct<MDP<Double>> product = mcLtl.constructProductModel(da, current, labelBS, currentInit);
+			// Lift the acceptance conditions of earlier objectives to the new product
+			AcceptanceOmega.LiftBitSet lifter = new AcceptanceOmega.LiftBitSet()
+			{
+				@Override
+				public BitSet lift(BitSet states)
+				{
+					return product.liftFromModel(states);
+				}
+			};
+			// (in place, so this also changes the acceptance of the earlier products, which is not used again)
+			for (int k = 0; k < j; k++) {
+				acceptance[k].lift(lifter);
+			}
+			acceptance[j] = product.getAcceptance();
+			products.add(product);
+			current = product.getProductModel();
+			currentInit = new BitSet();
+			currentInit.set(current.getFirstInitialState());
+			mainLog.println("Product has " + current.infoString());
+		}
+		return current;
+	}
+
+	/**
+	 * For P objectives: find, for each state, the ways the strategy can stay there forever,
+	 * which are the options that P objectives are satisfied by (as in the standard reduction
+	 * of multi-objective LTL to reachability, Etessami et al., LMCS 2008).
+	 * These are the (maximal) end components of {@code model} restricted to the choices that are
+	 * {@code available} and have zero reward for all reward objectives (staying forever
+	 * anywhere else gives an infinite reward). From any state of such an end component, the strategy
+	 * can reach and then stay in any end component inside it, so for each set of P objectives that
+	 * one of those satisfies together, every state of it gets that option. Only the maximal such
+	 * sets are kept, and the empty one is left out.
+	 *
+	 * <p>Several P objectives may each be satisfiable in an end component, but not together
+	 * (e.g. {@code FG a} and {@code GF b} where no {@code b} state is an {@code a} state), so the
+	 * sets are found for each combination of objectives, not one objective at a time.
+	 *
+	 * @param rewards Reward structures, one per reward objective
+	 * @param available Choices that may be used
+	 * @param acceptance Acceptance condition of each P objective, over the states of {@code model}
+	 * @return For each state, the sets of P objectives (bitmasks over their indices), or {@code null} if none
+	 */
+	private int[][] computeStayOptions(NondetModel<Double> model, List<Rewards<Double>> rewards,
+	                                   BiPredicate<Integer, Integer> available, AcceptanceOmega[] acceptance) throws PrismException
+	{
+		int n = model.getNumStates();
+		int numProb = acceptance.length;
+		if (numProb > MAX_PROB_OBJECTIVES) {
+			throw new PrismNotSupportedException("At most " + MAX_PROB_OBJECTIVES + " P objectives are supported for multi-objective model checking with the explicit engine");
+		}
+		// Each acceptance condition as generalised Rabin pairs
+		List<List<BitSet[]>> pairs = new ArrayList<>(numProb);
+		for (AcceptanceOmega acc : acceptance) {
+			pairs.add(toGenRabinPairs(acc));
+		}
+		// Sets of P objectives, largest first
+		List<Integer> masks = new ArrayList<>();
+		for (int mask = 1; mask < (1 << numProb); mask++) {
+			masks.add(mask);
+		}
+		masks.sort((m1, m2) -> Integer.bitCount(m2) - Integer.bitCount(m1));
+
+		BiPredicate<Integer, Integer> zeroChoice = (s, ch) -> available.test(s, ch) && hasZeroRewards(rewards, s, ch);
+		MDPSimple<Double> graph = restrictedGraph(model, zeroChoice);
+		ECComputer ecs = ECComputer.createECComputer(this, graph);
+		ecs.computeMECStates();
+		int[][] stayOptions = new int[n][];
+		int numStayStates = 0;
+		for (BitSet mec : ecs.getMECStates()) {
+			List<Integer> maximal = new ArrayList<>();
+			for (int mask : masks) {
+				boolean dominated = false;
+				for (int m : maximal) {
+					if ((mask & ~m) == 0) {
+						dominated = true;
+						break;
+					}
+				}
+				if (!dominated && isSatisfiableInEC(graph, mec, mask, pairs, 0, new BitSet(), new ArrayList<>())) {
+					maximal.add(mask);
+				}
+			}
+			if (!maximal.isEmpty()) {
+				int[] options = maximal.stream().mapToInt(Integer::intValue).toArray();
+				for (int s = mec.nextSetBit(0); s >= 0; s = mec.nextSetBit(s + 1)) {
+					stayOptions[s] = options;
+					numStayStates++;
+				}
+			}
+		}
+		mainLog.println("States from which P objectives can be satisfied by staying forever: " + numStayStates);
+		return stayOptions;
+	}
+
+	/** Maximum number of P objectives in a multi-objective query (they are handled as bitmasks). */
+	private static final int MAX_PROB_OBJECTIVES = 16;
+
+	/**
+	 * Is there an end component of {@code graph} inside {@code ec} that satisfies all the P objectives
+	 * in {@code mask} (from {@code obj} onwards), using one generalised Rabin pair of each, given the
+	 * states to avoid ({@code avoid}, the union of the chosen pairs' L sets so far) and the states
+	 * to visit infinitely often ({@code visit}, the chosen pairs' K sets so far)?
+	 */
+	private boolean isSatisfiableInEC(MDPSimple<Double> graph, BitSet ec, int mask, List<List<BitSet[]>> pairs,
+	                                  int obj, BitSet avoid, List<BitSet> visit) throws PrismException
+	{
+		// Skip objectives not in the set
+		while (obj < pairs.size() && (mask >> obj & 1) == 0) {
+			obj++;
+		}
+		if (obj == pairs.size()) {
+			// All pairs chosen: look for an end component avoiding L, and visiting each K
+			BitSet restrict = (BitSet) ec.clone();
+			restrict.andNot(avoid);
+			if (restrict.isEmpty()) {
+				return false;
+			}
+			ECComputer ecs = ECComputer.createECComputer(this, graph);
+			ecs.computeMECStates(restrict);
+			for (BitSet sub : ecs.getMECStates()) {
+				boolean ok = true;
+				for (BitSet k : visit) {
+					if (!sub.intersects(k)) {
+						ok = false;
+						break;
+					}
+				}
+				if (ok) {
+					return true;
+				}
+			}
+			return false;
+		}
+		for (BitSet[] pair : pairs.get(obj)) {
+			BitSet avoid2 = (BitSet) avoid.clone();
+			avoid2.or(pair[0]);
+			if (ec.equals(intersection(ec, avoid2))) {
+				continue;
+			}
+			List<BitSet> visit2 = new ArrayList<>(visit);
+			for (int k = 1; k < pair.length; k++) {
+				visit2.add(pair[k]);
+			}
+			if (isSatisfiableInEC(graph, ec, mask, pairs, obj + 1, avoid2, visit2)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static BitSet intersection(BitSet a, BitSet b)
+	{
+		BitSet c = (BitSet) a.clone();
+		c.and(b);
+		return c;
+	}
+
+	/**
+	 * An acceptance condition as a list of generalised Rabin pairs, each given as an array
+	 * {L, K_1, ..., K_m}: a path is accepting if, for some pair, it visits L finitely often
+	 * and each K_j infinitely often.
+	 */
+	private static List<BitSet[]> toGenRabinPairs(AcceptanceOmega acceptance) throws PrismException
+	{
+		List<BitSet[]> pairs = new ArrayList<>();
+		if (acceptance instanceof AcceptanceBuchi) {
+			pairs.add(new BitSet[] { new BitSet(), ((AcceptanceBuchi) acceptance).getAcceptingStates() });
+		} else if (acceptance instanceof AcceptanceRabin) {
+			for (AcceptanceRabin.RabinPair pair : (AcceptanceRabin) acceptance) {
+				pairs.add(new BitSet[] { pair.getL(), pair.getK() });
+			}
+		} else if (acceptance instanceof AcceptanceGenRabin) {
+			for (AcceptanceGenRabin.GenRabinPair pair : (AcceptanceGenRabin) acceptance) {
+				BitSet[] p = new BitSet[pair.getNumK() + 1];
+				p[0] = pair.getL();
+				for (int k = 0; k < pair.getNumK(); k++) {
+					p[k + 1] = pair.getK(k);
+				}
+				pairs.add(p);
+			}
+		} else {
+			throw new PrismNotSupportedException("Acceptance type " + acceptance.getType() + " is not supported for multi-objective model checking");
+		}
+		return pairs;
+	}
+
+	/**
 	 * The (explicit) MDP model checker to use for graph-based precomputation.
 	 */
 	private MDPModelChecker getMDPModelChecker()
@@ -828,18 +1089,29 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 * lock-step, rather than solving the weighted sum and separately re-evaluating objectives on a
 	 * post-hoc extracted policy.
 	 *
+	 * <p>P objectives are dealt with as in {@link #computeStayOptions}: each state where the
+	 * strategy can stay forever satisfying some set of them gets an extra "stop" option,
+	 * worth 1 for each of those objectives (and 0 for all rewards). Their values come first in
+	 * the weight and result vectors, then those of the reward objectives.
+	 *
 	 * <p>Callers must have already negated minimising reward structures and canonicalised
-	 * {@code instance.moQuery} to R_MAX/R_GE via {@link MultiObjQuery#makeAllRewardUp()}.
+	 * {@code instance.moQuery} to R_MAX/R_GE via {@link MultiObjQuery#makeAllRewardUp()}
+	 * (and to P_MAX/P_GE via {@link MultiObjQuery#makeAllProbUp()}).
+	 *
+	 * @param acceptance Acceptance condition of each P objective, over the states of {@code mdp}
 	 */
 	private WeightedObjectiveSolver buildExplicitWeightedSolver(MDP<Double> mdp, int initState,
-	                                                             MultiObjQueryInstance<Rewards<Double>, BitSet> instance, BitSet[] removed)
+	                                                             MultiObjQueryInstance<Rewards<Double>, BitSet> instance, BitSet[] removed,
+	                                                             AcceptanceOmega[] acceptance)
 	        throws PrismException
 	{
-		int dim = instance.moQuery.numRewardObjectives();
+		int dimReward = instance.moQuery.numRewardObjectives();
+		int numProb = instance.moQuery.numProbObjectives();
 		List<Rewards<Double>> rewards = instance.rewards;
+		int dim = numProb + dimReward;
 
 		// Step-bounded R[C<=k] requires a different VI loop — deferred
-		for (int i = 0; i < dim; i++) {
+		for (int i = 0; i < dimReward; i++) {
 			if (instance.moQuery.getRewardStepBound(i) != -1) {
 				throw new PrismNotSupportedException("Step-bounded R[C<=k] objectives are not yet supported for multi-objective model checking with the explicit engine");
 			}
@@ -855,15 +1127,37 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		// MEC-internal actions, so that no later weighted-sum solve — even one where that
 		// objective's weight happens to be near zero — can be tricked into treating looping in
 		// the MEC as free.
-		BitSet[] positiveMecForState = findUnreachablePositiveMecsForMax(mdp, initState, rewards, instance.moQuery, dim);
+		// (with P constraints, it is enough that no strategy meeting them reaches such a MEC)
+		BitSet[] positiveMecForState = numProb > 0
+				? findAvoidablePositiveMecsForMax(mdp, initState, rewards, instance.moQuery, removed, acceptance)
+				: findUnreachablePositiveMecsForMax(mdp, initState, rewards, instance.moQuery, dimReward);
 		// (as a predicate over the model's own choice indices, which the rewards use too)
 		BiPredicate<Integer, Integer> choiceAvailable = availableChoices(mdp, positiveMecForState, removed);
 
-		boolean useGS = settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_GAUSSSEIDEL;
+		// For P objectives: the sets of them that can be satisfied by staying forever in each state's
+		// end component, and a (zero) reward structure for each, so that all objectives are alike below
+		int[][] stayOptions = numProb > 0 ? computeStayOptions(mdp, rewards, choiceAvailable, acceptance) : null;
+		List<Rewards<Double>> allRewards = new ArrayList<>(dim);
+		for (int j = 0; j < numProb; j++) {
+			allRewards.add(new RewardsSimple<>(mdp.getNumStates()));
+		}
+		allRewards.addAll(rewards);
 
-		// Fixed transition probabilities: no uncertainty to resolve, so the combined value is
-		// just the weighted sum of the (single) per-objective values.
-		ChoiceValueComputer choiceValue = (s, ch, psoln, w, pd2) -> {
+		boolean useGS = settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_GAUSSSEIDEL;
+		ChoiceValueComputer choiceValue = mdpChoiceValue(mdp, allRewards);
+		return weights -> runWeightedMultiObjectiveVI(mdp, allRewards, weights, initState, useGS, choiceAvailable, choiceValue, stayOptions);
+	}
+
+	/**
+	 * The {@link ChoiceValueComputer} for an MDP: fixed transition probabilities, so no uncertainty
+	 * to resolve, and the combined value is just the weighted sum of the (single) per-objective values.
+	 *
+	 * @param rewards One reward structure per objective
+	 */
+	private static ChoiceValueComputer mdpChoiceValue(MDP<Double> mdp, List<Rewards<Double>> rewards)
+	{
+		int dim = rewards.size();
+		return (s, ch, psoln, w, pd2) -> {
 			Iterator<Map.Entry<Integer, Double>> it = mdp.getTransitionsIterator(s, ch);
 			while (it.hasNext()) {
 				Map.Entry<Integer, Double> e = it.next();
@@ -880,8 +1174,86 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			}
 			return d2;
 		};
+	}
 
-		return weights -> runWeightedMultiObjectiveVI(mdp, rewards, weights, initState, useGS, choiceAvailable, choiceValue);
+	/**
+	 * As {@link #findUnreachablePositiveMecsForMax}, but for queries with P objectives: a MEC
+	 * positive under some originally-maximising objective may be reachable from the initial state,
+	 * as long as no strategy that meets the P constraints (P_GE) reaches one with positive
+	 * probability (as for the symbolic engine, see its {@code removeNonZeroMecsForMax}). This is
+	 * checked with another multi-objective query: maximise the probability of reaching one
+	 * (as the expected reward of entering one), subject to those constraints, in the model with all
+	 * its choices, including those inside such MECs (a strategy may meet the constraints there, or
+	 * after leaving one). If this is 0 (or the constraints cannot be met), all strategies meeting the
+	 * query's constraints avoid such MECs, so their choices can be removed. (Since they are maximal,
+	 * no end component contains a choice entering one, so the expected reward is finite.)
+	 *
+	 * @param removed Choices to leave out, per state (null entries for none)
+	 * @param acceptance Acceptance condition of each P objective, over the states of {@code mdp}
+	 */
+	private BitSet[] findAvoidablePositiveMecsForMax(MDP<Double> mdp, int initState, List<Rewards<Double>> rewards,
+	                                                 MultiObjQuery moQuery, BitSet[] removed, AcceptanceOmega[] acceptance) throws PrismException
+	{
+		int n = mdp.getNumStates();
+		BitSet[] positiveMecForState = classifyPositiveMecsForPruning(mdp, rewards, moQuery, moQuery.numRewardObjectives());
+		BitSet positiveMecStates = new BitSet();
+		for (int s = 0; s < n; s++) {
+			if (positiveMecForState[s] != null) positiveMecStates.set(s);
+		}
+		BitSet reachable = getMDPModelChecker().prob0(mdp, null, positiveMecStates, false, null);
+		reachable.flip(0, n);
+		if (!reachable.get(initState)) {
+			return positiveMecForState;
+		}
+		String errorMsg = "Cannot use multi-objective model checking with maximising objectives and non-zero reward end components";
+		// The P constraints, and the probability of reaching a positive MEC, as an R_MAX objective
+		MultiObjQuery reachQuery = new MultiObjQuery();
+		List<AcceptanceOmega> reachAcceptance = new ArrayList<>();
+		for (int j = 0; j < moQuery.numProbObjectives(); j++) {
+			if (moQuery.getProbOperator(j) == Operator.P_GE) {
+				reachQuery.add(moQuery.getProbOpRelOpBound(j), Operator.P_GE, moQuery.getProbBound(j), -1, reachAcceptance.size(), null);
+				reachAcceptance.add(acceptance[j]);
+			}
+		}
+		int numConstraints = reachAcceptance.size();
+		if (numConstraints == 0) {
+			throw new PrismNotSupportedException(errorMsg);
+		}
+		reachQuery.add(new OpRelOpBound("R", RelOp.MAX, null), Operator.R_MAX, -1.0, -1, numConstraints, null);
+		// Reward: the probability of entering a positive MEC (from outside it)
+		RewardsSimple<Double> enter = new RewardsSimple<>(n);
+		for (int s = 0; s < n; s++) {
+			if (positiveMecStates.get(s)) continue;
+			for (int ch = 0, nc = mdp.getNumChoices(s); ch < nc; ch++) {
+				double p = 0.0;
+				Iterator<Map.Entry<Integer, Double>> it = mdp.getTransitionsIterator(s, ch);
+				while (it.hasNext()) {
+					Map.Entry<Integer, Double> e = it.next();
+					if (positiveMecStates.get(e.getKey())) p += e.getValue();
+				}
+				if (p > 0) enter.setTransitionReward(s, ch, p);
+			}
+		}
+		BiPredicate<Integer, Integer> available = (s, ch) -> removed[s] == null || !removed[s].get(ch);
+		List<Rewards<Double>> enterOnly = new ArrayList<>();
+		enterOnly.add(enter);
+		int[][] stayOptions = computeStayOptions(mdp, enterOnly, available, reachAcceptance.toArray(new AcceptanceOmega[0]));
+		List<Rewards<Double>> allRewards = new ArrayList<>();
+		for (int j = 0; j < numConstraints; j++) {
+			allRewards.add(new RewardsSimple<>(n));
+		}
+		allRewards.add(enter);
+		boolean useGS = settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_GAUSSSEIDEL;
+		ChoiceValueComputer choiceValue = mdpChoiceValue(mdp, allRewards);
+		WeightedObjectiveSolver solver = weights -> runWeightedMultiObjectiveVI(mdp, allRewards, weights, initState, useGS, available, choiceValue, stayOptions);
+		mainLog.println("\nChecking whether end components with positive reward for maximising objectives can be avoided...");
+		double prob = runAchievabilityIteration(solver, reachQuery, settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS));
+		// (NaN if the constraints cannot be met at all, in which case nothing needs avoiding;
+		// and allowing for the accuracy of value iteration)
+		if (prob > mc.termCritParam) {
+			throw new PrismNotSupportedException(errorMsg);
+		}
+		return positiveMecForState;
 	}
 
 	/**
@@ -910,11 +1282,16 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 * @param useGS           Whether to use Gauss-Seidel (in-place) rather than value iteration (double-buffered)
 	 * @param choiceAvailable Optional predicate for choices to skip (pruning); {@code null} means all available
 	 * @param choiceValue     Computes a choice's combined value and fills its per-objective values
+	 * @param stayOptions     Optional: for each state, the sets of objectives (as bitmasks over the
+	 *                        first objectives, i.e., the P ones) that can be satisfied by stopping
+	 *                        there, i.e., staying forever, with no further reward (null entries for none);
+	 *                        each is an extra option, after the state's choices, with value 1 for
+	 *                        those objectives and 0 for the others; {@code null} means none at all
 	 */
 	private double[] runWeightedMultiObjectiveVI(NondetModel<Double> model, List<Rewards<Double>> rewards,
 	                                              double[] weights, int initState, boolean useGS,
 	                                              BiPredicate<Integer, Integer> choiceAvailable,
-	                                              ChoiceValueComputer choiceValue)
+	                                              ChoiceValueComputer choiceValue, int[][] stayOptions)
 	        throws PrismException
 	{
 		int n = model.getNumStates();
@@ -968,12 +1345,27 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 				Arrays.fill(pd1, 0.0);
 				boolean first = true;
 				int bestCh = NO_CHOICES;
-				int numChoices = locked ? (strat[s] == NO_CHOICES ? 0 : 1) : model.getNumChoices(s);
+				// (choices, then stay options, which are numbered after the choices)
+				int numModelChoices = model.getNumChoices(s);
+				int[] stays = stayOptions == null ? null : stayOptions[s];
+				int numOptions = numModelChoices + (stays == null ? 0 : stays.length);
+				int numChoices = locked ? (strat[s] == NO_CHOICES ? 0 : 1) : numOptions;
 				for (int chIdx = 0; chIdx < numChoices; chIdx++) {
 					int ch = locked ? strat[s] : chIdx;
-					if (!locked && choiceAvailable != null && !choiceAvailable.test(s, ch)) continue;
 					Arrays.fill(pd2, 0.0);
-					double d2 = choiceValue.compute(s, ch, psoln, weights, pd2);
+					double d2;
+					if (ch < numModelChoices) {
+						if (!locked && choiceAvailable != null && !choiceAvailable.test(s, ch)) continue;
+						d2 = choiceValue.compute(s, ch, psoln, weights, pd2);
+					} else {
+						int mask = stays[ch - numModelChoices];
+						d2 = 0.0;
+						for (int m = mask; m != 0; m &= m - 1) {
+							int i = Integer.numberOfTrailingZeros(m);
+							pd2[i] = 1.0;
+							d2 += weights[i];
+						}
+					}
 					// Treat d2/d1 as tied within a small relative tolerance, not exact equality:
 					// two choices that are mathematically tied on the combined value can still
 					// compute to slightly different floating-point results (different summation

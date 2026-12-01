@@ -1,0 +1,14 @@
+// The loop at s=1 meets the constraint, with infinite reward
+// RESULT: Error:non-zero reward end components
+multi(R{"r"}>=5 [ C ], P>=1 [ G F "a" ]);
+
+// RESULT: Error:non-zero reward end components
+multi(R{"r"}max=? [ C ], P>=0.5 [ G F "a" ]);
+
+// The constraint holds if s=1 is reached with probability at most 0.5
+// RESULT: Error:non-zero reward end components
+multi(R{"r"}max=? [ C ], P>=0.5 [ F G !"a" ]);
+
+// The constraint means that s=1 must be avoided
+// RESULT: 1
+multi(R{"r"}max=? [ C ], P>=1 [ F G !"a" ]);

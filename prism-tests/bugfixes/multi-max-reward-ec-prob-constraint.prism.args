@@ -1,3 +1,5 @@
 -valiter
 -gs
 -lp
+-ex -valiter
+-ex -gs
