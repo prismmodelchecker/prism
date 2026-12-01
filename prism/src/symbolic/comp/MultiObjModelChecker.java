@@ -890,18 +890,23 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	protected TileList generateParetoCurve(NondetModel modelProduct, final JDDNode start, JDDNode[] targets,
 	                                        List<JDDNode> rewards, MultiObjQuery moQuery) throws PrismException
 	{
-		WeightedObjectiveSolver singleSolve = buildSparseWeightedSolver(modelProduct, start, targets, rewards, moQuery);
-		double tolerance = settings.getDouble(PrismSettings.PRISM_PARETO_EPSILON);
-		int maxIters = settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS);
+		List<Runnable> cleanup = new ArrayList<>();
+		try {
+			WeightedObjectiveSolver singleSolve = buildSparseWeightedSolver(modelProduct, start, targets, rewards, moQuery, cleanup);
+			double tolerance = settings.getDouble(PrismSettings.PRISM_PARETO_EPSILON);
+			int maxIters = settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS);
 
-		// Build axis-direction extreme points (one per objective) to seed the TileList
-		List<Point> pointsForInitialTile = buildAxisInitialPoints(singleSolve, targets.length, rewards.size());
-		if (verbose) {
-			mainLog.println("Points for the initial tile: " + pointsForInitialTile);
+			// Build axis-direction extreme points (one per objective) to seed the TileList
+			List<Point> pointsForInitialTile = buildAxisInitialPoints(singleSolve, targets.length, rewards.size());
+			if (verbose) {
+				mainLog.println("Points for the initial tile: " + pointsForInitialTile);
+			}
+
+			// Delegate the main iteration loop to the engine-agnostic base class
+			return runParetoCurveIteration(singleSolve, moQuery, pointsForInitialTile, tolerance, maxIters);
+		} finally {
+			cleanup.forEach(Runnable::run);
 		}
-
-		// Delegate the main iteration loop to the engine-agnostic base class
-		return runParetoCurveIteration(singleSolve, moQuery, pointsForInitialTile, tolerance, maxIters);
 	}
 
 	/**
@@ -932,9 +937,15 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	protected double solveAchievabilityOrNumerical(NondetModel modelProduct, final JDDNode start, JDDNode[] targets,
 	                                               List<JDDNode> rewards, MultiObjQuery moQuery) throws PrismException
 	{
-		WeightedObjectiveSolver solver = buildSparseWeightedSolver(modelProduct, start, targets, rewards, moQuery);
-		int maxIters = settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS);
-		double result = runAchievabilityIteration(solver, moQuery, maxIters);
+		List<Runnable> cleanup = new ArrayList<>();
+		double result;
+		try {
+			WeightedObjectiveSolver solver = buildSparseWeightedSolver(modelProduct, start, targets, rewards, moQuery, cleanup);
+			int maxIters = settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS);
+			result = runAchievabilityIteration(solver, moQuery, maxIters);
+		} finally {
+			cleanup.forEach(Runnable::run);
+		}
 		// Convert solver-space result to user-space: negate if the numerical objective is a
 		// reward that was originally R_MIN (the solver maximised −reward, so result = −user-space
 		// value). Numerical objectives come first, so a numerical reward is always reward 0;
@@ -961,11 +972,12 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 * @param targets BDD target sets for each probability objective
 	 * @param rewards Transition-reward BDDs for each reward objective (already negated for R_LE/R_MIN)
 	 * @param moQuery Objective operators and bounds (already canonicalised to R_MAX/R_GE)
+	 * @param cleanup Filled with actions that free the (native) storage the solver uses, to run once it is no longer needed
 	 * @return A configured solver ready for repeated weighted-sum queries
 	 */
 	private WeightedObjectiveSolver buildSparseWeightedSolver(NondetModel modelProduct, final JDDNode start,
 	                                                          JDDNode[] targets, List<JDDNode> rewards,
-	                                                          MultiObjQuery moQuery) throws PrismException
+	                                                          MultiObjQuery moQuery, List<Runnable> cleanup) throws PrismException
 	{
 		int[] rewardStepBounds = moQuery.getRewardStepBounds();
 		int[] probStepBounds = moQuery.getProbStepBounds();
@@ -983,6 +995,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		int dimReward = rewards.size();
 
 		NativeIntArray adversary = new NativeIntArray(modelProduct.getNumStates());
+		cleanup.add(adversary::clear);
 
 		// Build sparse matrix for transition matrix,
 		// after first removing self-loops for the case of probabilistic objectives only
@@ -993,6 +1006,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		}
 		NDSparseMatrix trans_matrix = NDSparseMatrix.BuildNDSparseMatrix(a, modelProduct.getODD(), modelProduct.getAllDDRowVars(),
 		                                                                   modelProduct.getAllDDColVars(), modelProduct.getAllDDNondetVars());
+		cleanup.add(trans_matrix::delete);
 		if (exportAdv) {
 			NDSparseMatrix.AddActionsToNDSparseMatrix(a, modelProduct.getTransActions(), modelProduct.getODD(), modelProduct.getAllDDRowVars(),
 			                                          modelProduct.getAllDDColVars(), modelProduct.getAllDDNondetVars(), trans_matrix);
@@ -1001,12 +1015,14 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		final DoubleVector[] probDoubleVectors = new DoubleVector[dimProb];
 		for (int i = 0; i < dimProb; i++) {
 			probDoubleVectors[i] = new DoubleVector(targets[i], modelProduct.getAllDDRowVars(), modelProduct.getODD());
+			cleanup.add(probDoubleVectors[i]::clear);
 		}
 
 		final NDSparseMatrix[] rewSparseMatrices = new NDSparseMatrix[dimReward];
 		for (int i = 0; i < dimReward; i++) {
 			rewSparseMatrices[i] = NDSparseMatrix.BuildSubNDSparseMatrix(a, modelProduct.getODD(), modelProduct.getAllDDRowVars(),
 			                                                              modelProduct.getAllDDColVars(), modelProduct.getAllDDNondetVars(), rewards.get(i));
+			cleanup.add(rewSparseMatrices[i]::delete);
 		}
 
 		JDD.Deref(a);
