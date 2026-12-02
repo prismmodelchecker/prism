@@ -86,7 +86,7 @@ Your version of Java is too old (PRISM needs Java 11 or above). Update or instal
 <details id="make-loop">
 <summary><code>make</code> seems to get stuck in an infinite loop</summary>
 
-This is probably due to the detection of Java failing. Specify the location of your Java directory by hand, e.g. `make JAVA_DIR=/usr/lib/jvm/java-21-openjdk`. See "[Building PRISM from source](Installing.md#source)" for more on this.
+This is probably due to the detection of Java failing. Specify the location of your Java directory by hand, e.g. `make JAVA_DIR=/usr/lib/jvm/java-21-openjdk`. See "[Compiling on Linux/macOS](Installing.md#source)" for more on this.
 
 </details>
 
@@ -125,7 +125,7 @@ When I try to compile PRISM on Windows, I get errors of the form:
 ./install.sh: line 2: $'\r': command not found
 ```
 
-The files have Windows line endings. Did you unpack PRISM using WinZip or another Windows program, or check it out with a Windows version of git? If so, unpack from Cygwin, using `tar xfz` (or similar), or use Cygwin's git (see "[Building PRISM from source on Windows using Cygwin](Installing.md#cygwin)").
+The files have Windows line endings. Did you unzip PRISM using a Windows progam, or check it out with a Windows version of git? If so, unpack from Cygwin, using `tar xfz` (or similar), or use Cygwin's git (see "[Compiling on Windows](Installing.md#cygwin)").
 
 </details>
 
