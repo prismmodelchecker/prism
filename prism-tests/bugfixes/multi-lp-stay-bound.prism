@@ -3,7 +3,7 @@
 // forever in an end component are given their (redundant) upper bound of 1.
 // Grid robot: moves east or north, fast (energy 3, slips sideways with probability 0.05)
 // or slow (energy 1, no move with probability 0.3); hazard walls are absorbing.
-// Without the bound, N=40 would fail for the R objective.
+// Without the bound, N=40 would fail for the R objective, and N=50 for the P objective.
 mdp
 
 const int N;

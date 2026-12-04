@@ -3,3 +3,4 @@
 -gs
 -ex -valiter
 -ex -gs
+-ex -lp

@@ -1,3 +1,7 @@
 // RESULT (N=40): 61/110
 // RESULT (N=50): 51/140
 multi(R{"g"}max=? [ C ], R{"energy"}<=100 [ C ], R{"time"}<=70 [ C ]);
+
+// RESULT (N=40): 61/110
+// RESULT (N=50): 51/140
+multi(Pmax=? [ F "goal" ], R{"energy"}<=100 [ C ], R{"time"}<=70 [ C ]);

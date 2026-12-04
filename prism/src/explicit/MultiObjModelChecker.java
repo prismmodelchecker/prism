@@ -143,8 +143,8 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 					throw new PrismNotSupportedException("Step-bounded P objectives are not yet supported for multi-objective model checking with the explicit engine");
 				}
 			}
-			if (settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_LP) {
-				throw new PrismNotSupportedException("P objectives are not yet supported for multi-objective linear programming with the explicit engine; use -valiter or -gs");
+			if (mc.getGenStrat()) {
+				throw new PrismNotSupportedException("Currently, explicit engine does not support strategy generation for multi-objective queries with P objectives");
 			}
 			ndModel = constructProductForProbObjectives((MDP<Double>) ndModel, statesOfInterest, moQuery, products, acceptance);
 		}
@@ -197,7 +197,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			if (numNumerical >= 2) {
 				throw new PrismNotSupportedException("Pareto curve computation is not supported with linear programming for the explicit engine; use -valiter");
 			}
-			return checkMultiObjectiveLP((MDP<Double>) ndModel, initState, instance, removed);
+			return checkMultiObjectiveLP((MDP<Double>) ndModel, initState, instance, removed, acceptance);
 		}
 
 		// Value iteration path (no strategy generation)
@@ -264,14 +264,17 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	}
 
 	/**
-	 * Solve a multi-objective R[C] achievability or single-numerical query as a single
+	 * Solve a multi-objective achievability or single-numerical query as a single
 	 * occupancy-measure LP. Variables y(s,ch) represent the expected number of times
 	 * action ch is taken at state s under the optimal policy.
 	 *
 	 * <p>Strategies may also stay forever in an end component where all objectives have zero
 	 * reward: each state s in one gets an extra "stay" variable y_stay(s) (coefficient 0 in
 	 * objective/constraints), which absorbs the flow reaching s. For each state s:
-	 * sum_ch y(s,ch) + y_stay(s) = [s = initState] + sum_{s',ch'} y(s',ch') * P(s',ch',s).
+	 * sum_ch y(s,ch) + y_stay(s) + sum_psi y_psi(s) = [s = initState] + sum_{s',ch'} y(s',ch') * P(s',ch',s).
+	 * For P objectives, there is also a variable y_psi(s) for each way of staying there that
+	 * satisfies a set psi of P objectives (see {@link #computeStayOptions}), and the probability
+	 * of P objective j is the sum of y_psi(s) over all s and psi containing j.
 	 *
 	 * <p>Only choices that are still available are used: those not removed by
 	 * {@link #removeInfiniteRewardChoicesForMin} and not inside a MEC that is positive under
@@ -281,17 +284,22 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 *
 	 * @param removed Choices to leave out, per state (null entries for none), as found by
 	 *                {@link #removeInfiniteRewardChoicesForMin}
+	 * @param acceptance Acceptance condition of each P objective, over the states of {@code mdp}
 	 */
 	@SuppressWarnings("unchecked")
 	private Object checkMultiObjectiveLP(MDP<Double> mdp, int initState,
-	                                      MultiObjQueryInstance<Rewards<Double>, BitSet> instance, BitSet[] removed)
+	                                      MultiObjQueryInstance<Rewards<Double>, BitSet> instance, BitSet[] removed,
+	                                      AcceptanceOmega[] acceptance)
 	        throws PrismException
 	{
 		MultiObjQuery moQuery = instance.moQuery;
 		List<Rewards<Double>> rewards = instance.rewards;
 		int n = mdp.getNumStates();
 		int dim = moQuery.numRewardObjectives();
+		int numProb = moQuery.numProbObjectives();
 		int numNumerical = moQuery.numberOfNumerical();
+		// Is the numerical objective (if any) a P objective? (if so, it comes first, as P_MAX)
+		boolean probNumerical = numProb > 0 && moQuery.getProbOperator(0) == Operator.P_MAX;
 
 		for (int i = 0; i < dim; i++) {
 			if (moQuery.getRewardStepBound(i) != -1) {
@@ -299,23 +307,29 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			}
 		}
 
-		// Find index of the numerical objective (R_MAX after makeAllRewardUp); -1 for achievability
+		// Find index of the numerical reward objective (R_MAX after makeAllRewardUp); -1 for none
 		int numObjIdx = -1;
-		for (int i = 0; i < dim; i++) {
+		for (int i = 0; i < dim && !probNumerical; i++) {
 			if (moQuery.getRewardOperator(i) == Operator.R_MAX) { numObjIdx = i; break; }
 		}
 
 		// Available choices, and the end components where all objectives have zero reward
-		BitSet[] positiveMecForState = findUnreachablePositiveMecsForMax(mdp, initState, rewards, moQuery, dim);
+		BitSet[] positiveMecForState = numProb > 0
+				? findAvoidablePositiveMecsForMax(mdp, initState, rewards, moQuery, removed, acceptance)
+				: findUnreachablePositiveMecsForMax(mdp, initState, rewards, moQuery, dim);
 		BiPredicate<Integer, Integer> available = availableChoices(mdp, positiveMecForState, removed);
 		BitSet[] zeroEcForState = zeroRewardEcForState(mdp, rewards, i -> true, available);
+		// For P objectives: the sets of them satisfiable by staying forever, per state
+		int[][] stayOptions = numProb > 0 ? computeStayOptions(mdp, rewards, available, acceptance) : new int[n][];
 
 		// Assign LP variable indices: one per available choice, plus one extra "stay"
 		// variable for each state in a zero-reward end component.
 		// actionVar[s][ch] = LP variable index for (s,ch), or -1 if (s,ch) is not available.
 		// extraVar[s] = LP variable index for the extra "stay" var of a zero-reward EC state, or -1.
+		// stayVar[s][k] = LP variable index for staying at s satisfying the P objectives in stayOptions[s][k].
 		int[][] actionVar = new int[n][];
 		int[] extraVar = new int[n]; Arrays.fill(extraVar, -1);
+		int[][] stayVar = new int[n][];
 		int numVars = 0;
 		for (int s = 0; s < n; s++) {
 			int numChoices = mdp.getNumChoices(s);
@@ -325,6 +339,12 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			}
 			if (zeroEcForState[s] != null) {
 				extraVar[s] = numVars++;
+			}
+			if (stayOptions[s] != null) {
+				stayVar[s] = new int[stayOptions[s].length];
+				for (int k = 0; k < stayOptions[s].length; k++) {
+					stayVar[s][k] = numVars++;
+				}
 			}
 		}
 
@@ -346,6 +366,13 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 					}
 				}
 			}
+			if (probNumerical) {
+				for (int s = 0; s < n; s++) {
+					for (int k = 0; stayVar[s] != null && k < stayVar[s].length; k++) {
+						if ((stayOptions[s][k] & 1) != 0) objCoeffs[stayVar[s][k]] = 1.0;
+					}
+				}
+			}
 			// The "stay" variables are probabilities (of staying forever from s, together summing to 1),
 			// so are bounded by 1. The bound is redundant, but without it lpsolve sometimes wrongly
 			// reports the LP as unbounded (seen for a grid model with a few thousand variables).
@@ -353,6 +380,9 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			Arrays.fill(upper, Double.POSITIVE_INFINITY);
 			for (int s = 0; s < n; s++) {
 				if (extraVar[s] >= 0) upper[extraVar[s]] = 1.0;
+				for (int k = 0; stayVar[s] != null && k < stayVar[s].length; k++) {
+					upper[stayVar[s][k]] = 1.0;
+				}
 			}
 			for (int v = 0; v < numVars; v++) {
 				lp.addVar(0.0, upper[v], objCoeffs[v]);
@@ -375,6 +405,9 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 					if (vi >= 0) flowRow[s].put(vi, 1.0); // outflow; vi distinct per state
 				}
 				if (extraVar[s] >= 0) flowRow[s].put(extraVar[s], 1.0);
+				for (int k = 0; stayVar[s] != null && k < stayVar[s].length; k++) {
+					flowRow[s].put(stayVar[s][k], 1.0);
+				}
 			}
 			for (int s = 0; s < n; s++) {
 				for (int ch = 0; ch < mdp.getNumChoices(s); ch++) {
@@ -416,15 +449,28 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 				lp.addConstraint(count, cBuf, vBuf, '>', bound);
 			}
 
+			// Submit probability lower-bound constraints for each bounded (P_GE) objective
+			for (int j = 0; j < numProb; j++) {
+				if (moQuery.getProbOperator(j) == Operator.P_MAX) continue; // numerical, not a constraint
+				int count = 0;
+				for (int s = 0; s < n; s++) {
+					for (int k = 0; stayVar[s] != null && k < stayVar[s].length; k++) {
+						if ((stayOptions[s][k] >> j & 1) != 0) { cBuf[count] = 1.0; vBuf[count] = stayVar[s][k]; count++; }
+					}
+				}
+				lp.addConstraint(count, cBuf, vBuf, '>', moQuery.getProbBound(j));
+			}
+
 			// Solve (always maximise: objective=0 for achievability, numerical reward for numerical)
 			double[] soln;
 			try {
 				soln = lp.solve(true);
 			} catch (PrismException e) {
 				String msg = e.getMessage();
-				if (numNumerical == 0 && msg != null && msg.toLowerCase().contains("infeasible")) {
-					mainLog.println("LP infeasible; result is false.");
-					return false;
+				// Infeasible: the constraints cannot be met (so a numerical query is undefined, as for value iteration)
+				if (msg != null && msg.toLowerCase().contains("infeasible")) {
+					mainLog.println("LP infeasible; result is " + (numNumerical == 0 ? "false" : "NaN") + ".");
+					return numNumerical == 0 ? (Object) false : (Object) Double.NaN;
 				}
 				throw e;
 			}
@@ -525,6 +571,18 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			}
 
 			// Compute objective value from LP solution
+			if (probNumerical) {
+				double prob = 0.0;
+				for (int s = 0; s < n; s++) {
+					for (int k = 0; stayVar[s] != null && k < stayVar[s].length; k++) {
+						if ((stayOptions[s][k] & 1) != 0) prob += soln[stayVar[s][k]];
+					}
+				}
+				// Undo negation if the objective was originally a minimisation (DA for the negated formula)
+				if (moQuery.isProbNegated(0)) prob = 1.0 - prob;
+				mainLog.println("LP solved; result is " + prob + ".");
+				return prob;
+			}
 			double objVal = 0.0;
 			for (int s = 0; s < n; s++) {
 				for (int ch = 0; ch < mdp.getNumChoices(s); ch++) {
