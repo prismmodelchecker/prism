@@ -28,10 +28,11 @@
 package explicit;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 import prism.PrismComponent;
 import prism.PrismException;
@@ -48,6 +49,21 @@ public class ECComputerDefault extends ECComputer
 
 	/** Computed list of MECs **/
 	private List<BitSet> mecs = new ArrayList<BitSet>();
+
+	// Working storage for the MEC computation
+
+	/** The set of states currently being processed **/
+	private BitSet cur;
+	/** Tarjan: discovery index per state (-1 if unvisited) **/
+	private int[] nodeIndex;
+	/** Tarjan: lowlink per state **/
+	private int[] lowlink;
+	/** Tarjan: states on the Tarjan stack **/
+	private BitSet onStack;
+	/** SCCs found: their states, consecutively **/
+	private int[] sccStates;
+	/** SCCs found: their sizes **/
+	private IntArrayList sccLengths;
 
 	/**
 	 * Build (M)EC computer for a given model.
@@ -89,7 +105,7 @@ public class ECComputerDefault extends ECComputer
 	{
 		BitSet restrict = new BitSet();
 		restrict.set(0, model.getNumStates());
-		findMECsStreaming(model, restrict, consumer);
+		findMECsStreaming(restrict, consumer);
 	}
 
 	// Computation
@@ -115,7 +131,7 @@ public class ECComputerDefault extends ECComputer
 			return new ArrayList<>();
 
 		List<BitSet> MECs = new ArrayList<>();
-		findMECsStreaming(model, restrict, MECs::add);
+		findMECsStreaming(restrict, MECs::add);
 
 		// Filter and return those that contain a state in accept
 		if (accept != null) {
@@ -125,153 +141,339 @@ public class ECComputerDefault extends ECComputer
 	}
 
 	/**
-	 * Find all MECs within {@code states} of {@code currentModel}, calling
-	 * {@code mecConsumer} for each MEC found (in {@code currentModel}'s state space).
-	 *
-	 * SCCs are processed one at a time as Tarjan emits them, so at most one SCC
-	 * is alive at any given moment per recursion level. This avoids accumulating
-	 * O(numMECs) full-state-space BitSets simultaneously.
+	 * Find all MECs within {@code states}, calling {@code mecConsumer} for each MEC found.
+	 * <br><br>
+	 * This is the algorithm of de Alfaro: restrict to the states that have a choice
+	 * staying within the current set (to a fixpoint), decompose into SCCs and,
+	 * if there is more than one, process each SCC in turn in the same way.
+	 * The sets still to be processed are kept on a stack (so MECs are found in
+	 * depth-first order, following the order in which SCCs are found) and are
+	 * worked on directly over the original model, using a BitSet {@code cur}
+	 * for the current set: the choices available in a state are those whose
+	 * successors all lie within {@code cur}. This avoids building (nested) sub-models,
+	 * which made the cost of each successor lookup grow with the recursion depth.
+	 * The sets on the stack are pairwise disjoint, so storage is O(numStates).
 	 */
-	private void findMECsStreaming(NondetModel<?> currentModel, BitSet states, MECConsumer mecConsumer)
-			throws PrismException
+	private void findMECsStreaming(BitSet states, MECConsumer mecConsumer) throws PrismException
 	{
-		BitSet E = (BitSet) states.clone();
-		SubNondetModel<?> submodel = restrict(currentModel, E);
-		if (submodel.getNumStates() == 0)
-			return;
-		final int submodelSize = submodel.getNumStates();
+		int numStates = model.getNumStates();
+		cur = new BitSet(numStates);
+		nodeIndex = new int[numStates];
+		Arrays.fill(nodeIndex, -1);
+		lowlink = new int[numStates];
+		onStack = new BitSet(numStates);
+		sccStates = new int[numStates];
+		sccLengths = new IntArrayList();
+		// Stack of state sets still to be processed: their states (concatenated) and sizes
+		int[] todoStates = new int[Math.max(states.cardinality(), 1)];
+		int todoTop = 0;
+		IntArrayList todoLengths = new IntArrayList();
 
-		// Translate a MEC in submodel's state space back to currentModel's state space.
-		MECConsumer childMecConsumer = subModelMEC -> {
-			BitSet currentModelMEC = new BitSet();
-			for (int i = subModelMEC.nextSetBit(0); i >= 0; i = subModelMEC.nextSetBit(i + 1)) {
-				currentModelMEC.set(submodel.translateState(i));
-			}
-			mecConsumer.accept(currentModelMEC);
-		};
-
-		// Streaming SCC consumer: immediately recurse into each completed SCC rather
-		// than collecting all SCCs before processing any. This keeps peak memory at
-		// O(recursion_depth x stateSpaceSize) instead of O(numMECs x stateSpaceSize).
-		int[] sccCount = {0};
-		BitSet[] firstSCC = {null};
-
-		SCCConsumer sccConsumer = new SCCConsumer() {
-			private BitSet current;
-
-			@Override
-			public void notifyStartSCC()
-			{
-				current = new BitSet();
-			}
-
-			@Override
-			public void notifyStateInSCC(int s)
-			{
-				current.set(s);
-			}
-
-			@Override
-			public void notifyEndSCC() throws PrismException
-			{
-				sccCount[0]++;
-				if (sccCount[0] == 1) {
-					// Buffer the first SCC: we don't yet know if it is the only one.
-					firstSCC[0] = current;
-				} else {
-					// A second SCC arrived, so we have multiple SCCs.
-					// Process the buffered first SCC immediately, then this one.
-					if (firstSCC[0] != null) {
-						processECSCC(firstSCC[0], submodel, childMecConsumer);
-						firstSCC[0] = null;
-					}
-					processECSCC(current, submodel, childMecConsumer);
-				}
-				current = null;
-			}
-
-			@Override
-			public void notifyDone() throws PrismException
-			{
-				if (sccCount[0] == 1 && firstSCC[0] != null) {
-					if (firstSCC[0].cardinality() == submodelSize) {
-						// Single SCC covering all states of the restricted submodel → MEC.
-						childMecConsumer.accept(firstSCC[0]);
-					} else {
-						// Single SCC that doesn't cover all restricted states (transient
-						// states survived restrict but are not in any SCC). Recurse.
-						processECSCC(firstSCC[0], submodel, childMecConsumer);
-					}
-					firstSCC[0] = null;
-				}
-			}
-		};
-
-		SCCComputer sccc = SCCComputer.createSCCComputer(this, submodel, sccConsumer);
-		sccc.computeSCCs();
-	}
-
-	/**
-	 * Process one SCC from the streaming consumer: emit it directly if it is a
-	 * singleton MEC, or recurse via {@link #findMECsStreaming} otherwise.
-	 * Avoids creating a SubNondetModel for singleton non-MECs.
-	 */
-	private void processECSCC(BitSet scc, NondetModel<?> model, MECConsumer consumer) throws PrismException
-	{
-		if (scc.cardinality() == 1) {
-			int s = scc.nextSetBit(0);
-			if (isSingletonMEC(model, s)) {
-				consumer.accept(scc);
-			}
-			// Non-MEC singleton: restrict({s}) will be empty, so no recursion needed.
-		} else {
-			findMECsStreaming(model, scc, consumer);
+		for (int s = states.nextSetBit(0); s >= 0; s = states.nextSetBit(s + 1)) {
+			todoStates[todoTop++] = s;
 		}
+		todoLengths.add(todoTop);
+
+		while (!todoLengths.isEmpty()) {
+			// Pop the next set
+			int len = todoLengths.removeInt(todoLengths.size() - 1);
+			todoTop -= len;
+			for (int i = todoTop; i < todoTop + len; i++) {
+				cur.set(todoStates[i]);
+			}
+			// Remove states with no choice staying in the set, to a fixpoint
+			prune(todoStates, todoTop, len);
+			if (cur.isEmpty()) {
+				continue;
+			}
+			// Compute SCCs (into sccStates/sccLengths)
+			computeSCCs();
+			int numSCCs = sccLengths.size();
+			int numSCCStates = 0;
+			for (int k = 0; k < numSCCs; k++) {
+				numSCCStates += sccLengths.getInt(k);
+			}
+			if (numSCCs == 1) {
+				// A single SCC (covering all of the set): a MEC
+				BitSet mec = new BitSet();
+				for (int i = 0; i < numSCCStates; i++) {
+					mec.set(sccStates[i]);
+				}
+				mecConsumer.accept(mec);
+			} else {
+				// Several SCCs: push them in reverse order, so they are processed in order
+				int end = numSCCStates;
+				for (int k = numSCCs - 1; k >= 0; k--) {
+					int sccLen = sccLengths.getInt(k);
+					System.arraycopy(sccStates, end - sccLen, todoStates, todoTop, sccLen);
+					todoTop += sccLen;
+					todoLengths.add(sccLen);
+					end -= sccLen;
+				}
+			}
+			// Reset the current set (the SCCs partition it)
+			for (int i = 0; i < numSCCStates; i++) {
+				cur.clear(sccStates[i]);
+			}
+		}
+
+		// Free working storage
+		cur = null;
+		nodeIndex = lowlink = sccStates = null;
+		onStack = null;
+		sccLengths = null;
 	}
 
 	/**
-	 * Returns true if state {@code s} in {@code model} has at least one action
-	 * whose entire successor set is {@code {s}} (a self-loop action), making it
-	 * a valid 1-state MEC on its own.
+	 * Does state {@code s} have a choice whose successors all lie in {@code cur}?
 	 */
-	private static boolean isSingletonMEC(NondetModel<?> model, int s)
+	private boolean hasChoiceInCur(int s)
 	{
-		BitSet singleton = new BitSet();
-		singleton.set(s);
-		for (int i = 0; i < model.getNumChoices(s); i++) {
-			if (model.allSuccessorsInSet(s, i, singleton)) {
+		int numChoices = model.getNumChoices(s);
+		for (int j = 0; j < numChoices; j++) {
+			if (model.allSuccessorsInSet(s, j, cur)) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	private SubNondetModel<?> restrict(NondetModel<?> model, BitSet states)
+	/**
+	 * Remove from {@code cur} (which contains the states {@code states[from..from+len-1]})
+	 * all states that do not have a choice staying in {@code cur}, repeatedly, until a fixpoint.
+	 * After a first pass, removals are propagated backwards along transitions using
+	 * a predecessor relation local to the set (built only if needed), which records
+	 * the choice of each transition; a count of the choices of each state still staying
+	 * in {@code cur} is maintained, so each transition is processed only once.
+	 */
+	private void prune(int[] states, int from, int len)
 	{
-		Map<Integer, BitSet> actions = new HashMap<Integer, BitSet>();
-		BitSet initialStates = new BitSet();
-		initialStates.set(states.nextSetBit(0));
-
-		boolean changed = true;
-		while (changed) {
-			changed = false;
-			actions.clear();
-			for (int i = states.nextSetBit(0); i >= 0; i = states.nextSetBit(i + 1)) {
-				BitSet act = new BitSet();
-				for (int j = 0; j < model.getNumChoices(i); j++) {
-					if (model.allSuccessorsInSet(i, j, states)) {
-						act.set(j);
+		boolean anyRemoved = false;
+		for (int i = from; i < from + len; i++) {
+			int s = states[i];
+			if (!hasChoiceInCur(s)) {
+				cur.clear(s);
+				anyRemoved = true;
+			}
+		}
+		if (!anyRemoved || cur.isEmpty()) {
+			return;
+		}
+		// Index states by their position in states[from..from+len-1]
+		// (nodeIndex is free to use here: it is reset to -1 afterwards),
+		// and number the choices of the states still in cur consecutively
+		for (int i = 0; i < len; i++) {
+			nodeIndex[states[from + i]] = i;
+		}
+		int[] choiceStart = new int[len + 1];
+		for (int i = 0; i < len; i++) {
+			int s = states[from + i];
+			choiceStart[i + 1] = choiceStart[i] + (cur.get(s) ? model.getNumChoices(s) : 0);
+		}
+		// For each choice, whether it still stays in cur; for each state, how many do
+		BitSet choiceLeaves = new BitSet(choiceStart[len]);
+		int[] numStaying = new int[len];
+		// Build predecessor relation (restricted to the set), in CSR form,
+		// storing for each transition s -j-> t (s != t) the index of choice j of s, and of s
+		int[] predStart = new int[len + 1];
+		for (int i = 0; i < len; i++) {
+			int s = states[from + i];
+			if (!cur.get(s)) {
+				continue;
+			}
+			int numChoices = model.getNumChoices(s);
+			for (int j = 0; j < numChoices; j++) {
+				SuccessorsIterator it = model.getSuccessors(s, j);
+				while (it.hasNext()) {
+					int t = it.nextInt();
+					if (t != s && t < nodeIndex.length && nodeIndex[t] >= 0) {
+						predStart[nodeIndex[t] + 1]++;
 					}
-				}
-				if (act.isEmpty()) {
-					states.clear(i);
-					changed = true;
-				} else {
-					actions.put(i, act);
 				}
 			}
 		}
+		for (int i = 0; i < len; i++) {
+			predStart[i + 1] += predStart[i];
+		}
+		int[] predChoices = new int[predStart[len]];
+		int[] predStates = new int[predStart[len]];
+		int[] fill = Arrays.copyOf(predStart, len);
+		for (int i = 0; i < len; i++) {
+			int s = states[from + i];
+			if (!cur.get(s)) {
+				continue;
+			}
+			int numChoices = model.getNumChoices(s);
+			for (int j = 0; j < numChoices; j++) {
+				int c = choiceStart[i] + j;
+				boolean stays = true;
+				SuccessorsIterator it = model.getSuccessors(s, j);
+				while (it.hasNext()) {
+					int t = it.nextInt();
+					if (!cur.get(t)) {
+						stays = false;
+					}
+					if (t != s && t < nodeIndex.length && nodeIndex[t] >= 0) {
+						int p = fill[nodeIndex[t]]++;
+						predChoices[p] = c;
+						predStates[p] = i;
+					}
+				}
+				if (stays) {
+					numStaying[i]++;
+				} else {
+					choiceLeaves.set(c);
+				}
+			}
+		}
+		// States whose last staying choice was lost later in the first pass
+		IntArrayList removed = new IntArrayList();
+		for (int i = 0; i < len; i++) {
+			int s = states[from + i];
+			if (cur.get(s) && numStaying[i] == 0) {
+				cur.clear(s);
+				removed.add(i);
+			}
+		}
+		// Propagate removals
+		for (int r = 0; r < removed.size(); r++) {
+			int ti = removed.getInt(r);
+			for (int p = predStart[ti]; p < predStart[ti + 1]; p++) {
+				int c = predChoices[p];
+				if (choiceLeaves.get(c)) {
+					continue;
+				}
+				choiceLeaves.set(c);
+				int si = predStates[p];
+				if (--numStaying[si] == 0) {
+					cur.clear(states[from + si]);
+					removed.add(si);
+				}
+			}
+		}
+		for (int i = 0; i < len; i++) {
+			nodeIndex[states[from + i]] = -1;
+		}
+	}
 
-		return new SubNondetModel<>(model, states, actions, initialStates);
+	/**
+	 * Compute the SCCs of the graph over the states in {@code cur}, with edges
+	 * from the choices whose successors all lie in {@code cur}, using Tarjan's
+	 * algorithm (iteratively, starting from states in ascending order, and
+	 * exploring choices and their successors in order).
+	 * The states of the SCCs are stored, consecutively, in {@code sccStates},
+	 * and their sizes in {@code sccLengths}, in the order in which they are found.
+	 * Trivial SCCs (single states without a self-loop) are included.
+	 */
+	private void computeSCCs()
+	{
+		sccLengths.clear();
+		int sccTop = 0;
+		int index = 0;
+		// Tarjan stack
+		int[] tarjanStack = new int[16];
+		int tarjanTop = 0;
+		// DFS stack: node, current choice, iterator over the current choice's successors
+		int[] frameNode = new int[16];
+		int[] frameChoice = new int[16];
+		SuccessorsIterator[] frameIter = new SuccessorsIterator[16];
+		int frameTop = 0;
+
+		for (int start = cur.nextSetBit(0); start >= 0; start = cur.nextSetBit(start + 1)) {
+			if (nodeIndex[start] != -1) {
+				continue;
+			}
+			// Visit start
+			nodeIndex[start] = lowlink[start] = index++;
+			if (tarjanTop == tarjanStack.length) {
+				tarjanStack = Arrays.copyOf(tarjanStack, 2 * tarjanTop);
+			}
+			tarjanStack[tarjanTop++] = start;
+			onStack.set(start);
+			if (frameTop == frameNode.length) {
+				frameNode = Arrays.copyOf(frameNode, 2 * frameTop);
+				frameChoice = Arrays.copyOf(frameChoice, 2 * frameTop);
+				frameIter = Arrays.copyOf(frameIter, 2 * frameTop);
+			}
+			frameNode[frameTop] = start;
+			frameChoice[frameTop] = -1;
+			frameIter[frameTop] = null;
+			frameTop++;
+
+			while (frameTop > 0) {
+				int fi = frameTop - 1;
+				int v = frameNode[fi];
+				boolean pushed = false;
+				while (true) {
+					// Get next successor of v (via choices staying in cur)
+					SuccessorsIterator it = frameIter[fi];
+					if (it == null || !it.hasNext()) {
+						int j = frameChoice[fi] + 1;
+						int numChoices = model.getNumChoices(v);
+						while (j < numChoices && !model.allSuccessorsInSet(v, j, cur)) {
+							j++;
+						}
+						frameChoice[fi] = j;
+						if (j >= numChoices) {
+							frameIter[fi] = null;
+							break;
+						}
+						frameIter[fi] = it = model.getSuccessors(v, j);
+						if (!it.hasNext()) {
+							continue;
+						}
+					}
+					int e = it.nextInt();
+					if (e == v) {
+						continue;
+					}
+					if (nodeIndex[e] == -1) {
+						// Unvisited: visit e
+						nodeIndex[e] = lowlink[e] = index++;
+						if (tarjanTop == tarjanStack.length) {
+							tarjanStack = Arrays.copyOf(tarjanStack, 2 * tarjanTop);
+						}
+						tarjanStack[tarjanTop++] = e;
+						onStack.set(e);
+						if (frameTop == frameNode.length) {
+							frameNode = Arrays.copyOf(frameNode, 2 * frameTop);
+							frameChoice = Arrays.copyOf(frameChoice, 2 * frameTop);
+							frameIter = Arrays.copyOf(frameIter, 2 * frameTop);
+						}
+						frameNode[frameTop] = e;
+						frameChoice[frameTop] = -1;
+						frameIter[frameTop] = null;
+						frameTop++;
+						pushed = true;
+						break;
+					} else if (onStack.get(e)) {
+						lowlink[v] = Math.min(lowlink[v], nodeIndex[e]);
+					}
+				}
+				if (!pushed) {
+					// Done with v
+					frameTop--;
+					if (frameTop > 0) {
+						int parent = frameNode[frameTop - 1];
+						lowlink[parent] = Math.min(lowlink[parent], lowlink[v]);
+					}
+					if (lowlink[v] == nodeIndex[v]) {
+						// v is the root of an SCC: pop it
+						int sccStart = sccTop;
+						int n;
+						do {
+							n = tarjanStack[--tarjanTop];
+							onStack.clear(n);
+							sccStates[sccTop++] = n;
+						} while (n != v);
+						sccLengths.add(sccTop - sccStart);
+					}
+				}
+			}
+		}
+		// Reset discovery indices
+		for (int i = 0; i < sccTop; i++) {
+			nodeIndex[sccStates[i]] = -1;
+		}
 	}
 }
