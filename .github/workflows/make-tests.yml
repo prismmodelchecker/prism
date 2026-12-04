@@ -11,9 +11,9 @@ jobs:
   doc:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - name: Set up Node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v5
       with:
         node-version: '22'
     - name: Build manual
@@ -27,14 +27,19 @@ jobs:
       matrix:
         java: [11, 21]
         os: [ubuntu-latest, macos-latest]
+        # Only one JVM on macOS: hosted macOS runners are scarce (jobs can
+        # fail to be acquired), and JVM-specific issues show up on Linux too
+        exclude:
+          - os: macos-latest
+            java: 11
         #java: [11, 17, 21]
         #os: [ubuntu-20.04, ubuntu-22.04, ubuntu-24.04, macos-14, macos-15, macos-26, ubuntu-22.04-arm, ubuntu-24.04-arm, macos-15-intel]
     runs-on: ${{ matrix.os }}
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - name: Set up JDK
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v5
       with:
         java-version: ${{ matrix.java }}
         distribution: temurin
@@ -69,9 +74,9 @@ jobs:
 
     steps:
     - run: git config --global core.autocrlf input
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - name: Set up JDK
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v5
       with:
         java-version: ${{ matrix.java }}
         distribution: temurin
