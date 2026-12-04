@@ -1,0 +1,28 @@
+// Multi-objective LP must let a strategy stay forever in a zero-reward end component
+// even when a target can be reached from it. Half the mass goes to s=1 and half to s=3,
+// both of which can loop for free; moving s3->s1 or between s1 and s2 costs 1.
+// The LP used to allow stopping only in end components that cannot reach a target,
+// forcing all mass on to a target, e.g. Rmin[C] s.t. P>=0.3 [ F "q" ] gave 1.5 not 0.3.
+
+mdp
+
+module m
+	s : [0..3] init 0;
+
+	[go] s=0 -> 0.5:(s'=1) + 0.5:(s'=3);
+	[lp] s=1 -> (s'=1);
+	[m12] s=1 -> (s'=2);
+	[lq] s=2 -> (s'=2);
+	[m21] s=2 -> (s'=1);
+	[w] s=3 -> (s'=3);
+	[w3] s=3 -> (s'=1);
+endmodule
+
+label "p" = s=1;
+label "q" = s=2;
+
+rewards "c"
+	[m12] true : 1;
+	[m21] true : 1;
+	[w3] true : 1;
+endrewards

@@ -751,8 +751,10 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		}
 
 		// Compute no: states that cannot reach yes.
-		// When rewards are present, also compute bottomec: MEC states unreachable from yes,
-		// used as explicit absorbing sinks in the LP formulation.
+		// When rewards are present, instead compute bottomec: states of end components outside yes
+		// that the LP lets a strategy stay in forever (an extra "stop" variable for each state).
+		// This includes end components from which yes can be reached: staying in one with zero
+		// reward can be better than leaving it, e.g. when minimising reward subject to P>=p objectives.
 		JDDNode no;
 		JDDNode bottomec = null;
 		if (instance.moQuery.numRewardObjectives() == 0) {
@@ -760,8 +762,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 					model.getReach(), yes);
 		} else {
 			no = JDD.Constant(0);
-			bottomec = PrismMTBDD.Prob0A(model.getTrans01(), model.getReach(), model.getAllDDRowVars(), model.getAllDDColVars(), model.getAllDDNondetVars(),
-			                             model.getReach(), yes);
+			bottomec = JDD.And(model.getReach().copy(), JDD.Not(yes.copy()));
 			// Only ECs that can be stayed in forever with zero reward for all minimising objectives
 			// can act as sinks: staying in one with positive reward accumulates infinite reward
 			JDDNode origTrans = model.getTrans();
