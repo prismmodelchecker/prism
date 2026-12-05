@@ -37,7 +37,7 @@ public class PathFullPrefix extends Path
 {
 	// Path of which this a prefix
 	private PathFull pathFull;
-	// Length (number of states) in the prefix
+	// Length (number of steps) of the prefix, i.e., index of its last state
 	private int prefixLength;
 	
 	/**
@@ -93,13 +93,13 @@ public class PathFullPrefix extends Path
 	@Override
 	public long size()
 	{
-		return prefixLength + 1;
+		return prefixLength;
 	}
 
 	@Override
 	public long numStates()
 	{
-		return prefixLength;
+		return prefixLength + 1;
 	}
 
 	@Override
