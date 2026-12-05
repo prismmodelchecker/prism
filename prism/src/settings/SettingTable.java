@@ -520,9 +520,11 @@ public class SettingTable extends JPanel implements ListSelectionListener, Table
 			}
 		}
 		
-		public boolean stopCellEditing() { 
-			fireEditingStopped(); 
-			return shouldRemove;
+		public boolean stopCellEditing() {
+			fireEditingStopped();
+			// Editing has stopped if the table removed the editor (see editingStopped);
+			// (shouldRemove has already been reset by then, so can't be used here)
+			return theTable.getCellEditor() == null;
 		}
 		
 		public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column)
