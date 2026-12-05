@@ -1,7 +1,7 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to d7889477)
+Version 4.12 (first released 5/12/2026)
 -----------------------------------------------------------------------------
 
 * Multi-objective model checking
