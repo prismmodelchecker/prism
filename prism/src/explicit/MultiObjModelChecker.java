@@ -278,7 +278,8 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 					result = 1.0 - result;
 				}
 			} else if (moQuery.numRewardObjectives() > 0 && moQuery.isRewardNegated(0)) {
-				result = -result;
+				// (not -result, which would give -0.0 for 0.0)
+				result = 0.0 - result;
 			}
 			return result;
 		}
@@ -683,7 +684,8 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 				}
 			}
 			// Undo negation if the objective was originally a minimisation
-			if (moQuery.isRewardNegated(numObjIdx)) objVal = -objVal;
+			// (not -objVal, which would give -0.0 for 0.0)
+			if (moQuery.isRewardNegated(numObjIdx)) objVal = 0.0 - objVal;
 			mainLog.println("LP solved; result is " + objVal + ".");
 			return objVal;
 
