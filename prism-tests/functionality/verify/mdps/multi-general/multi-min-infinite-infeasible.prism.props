@@ -1,0 +1,8 @@
+// RESULT: NaN
+multi(R{"r"}min=? [ C ], P>=1 [ F "goal" ]);
+
+// RESULT: NaN
+multi(R{"r"}min=? [ C ], P>=0.5 [ F "goal" ]);
+
+// RESULT: Infinity
+multi(R{"r"}min=? [ C ], P>=0.5 [ G s=0 ]);

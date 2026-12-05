@@ -188,10 +188,21 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		// (skipped for step-bounded objectives, which are not supported below)
 		BitSet[] removed = new BitSet[ndModel.getNumStates()];
 		if (hasUnboundedMinReward(moQuery) && moQuery.numberOfStepBounded() == 0) {
-			boolean constraintsInfinite = removeInfiniteRewardChoicesForMin(ndModel, initState, instance.rewards, moQuery, removed, true);
-			boolean startInfinite = constraintsInfinite || removeInfiniteRewardChoicesForMin(ndModel, initState, instance.rewards, moQuery, removed, false);
-			if (startInfinite) {
-				return resultForInfiniteMinRewards(moQuery, constraintsInfinite);
+			if (removeInfiniteRewardChoicesForMin(ndModel, initState, instance.rewards, moQuery, removed, true)) {
+				return resultForInfiniteMinRewards(moQuery, true);
+			}
+			BitSet[] removedForConstraints = new BitSet[removed.length];
+			for (int s = 0; s < removed.length; s++) {
+				removedForConstraints[s] = removed[s] == null ? null : (BitSet) removed[s].clone();
+			}
+			if (removeInfiniteRewardChoicesForMin(ndModel, initState, instance.rewards, moQuery, removed, false)) {
+				Object result = resultForInfiniteMinRewards(moQuery, false);
+				// The minimised reward is infinite only if the query's other constraints can be met
+				if (result instanceof Double && ((Double) result).isInfinite()
+						&& !otherConstraintsFeasible(ndModel, initState, instance, removedForConstraints, acceptance)) {
+					result = Double.NaN;
+				}
+				return result;
 			}
 		}
 
@@ -870,6 +881,36 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		// makeAllRewardUp()) is what is infinite
 		boolean minimised = moQuery.getRewardOperator(0) == Operator.R_MAX && moQuery.isRewardNegated(0);
 		return !constraintsInfinite && minimised ? Double.POSITIVE_INFINITY : Double.NaN;
+	}
+
+	/**
+	 * Check whether the constraints of a numerical query whose objective (objective 0, a minimised
+	 * reward) is infinite can be met, by solving the query with that objective's reward replaced
+	 * by zero, using the selected method (but generating no strategy).
+	 *
+	 * @param removed Choices to leave out, per state, before pruning for the minimised objective
+	 */
+	private boolean otherConstraintsFeasible(NondetModel<Double> model, int initState,
+	                                         MultiObjQueryInstance<Rewards<Double>, BitSet> instance, BitSet[] removed,
+	                                         AcceptanceOmega[] acceptance) throws PrismException
+	{
+		List<Rewards<Double>> rewards = new ArrayList<>(instance.rewards);
+		rewards.set(0, new RewardsSimple<>(model.getNumStates()));
+		MultiObjQueryInstance<Rewards<Double>, BitSet> zeroInstance = new MultiObjQueryInstance<>(instance.moQuery, instance.dra, rewards);
+		mainLog.println("\nChecking whether the other constraints can be met...");
+		Object result;
+		if (settings.getChoice(PrismSettings.PRISM_MDP_MULTI_SOLN_METHOD) == Prism.MDP_MULTI_LP) {
+			boolean genStrat = mc.getGenStrat();
+			mc.setGenStrat(false);
+			try {
+				result = checkMultiObjectiveLP((MDP<Double>) model, initState, zeroInstance, removed, acceptance);
+			} finally {
+				mc.setGenStrat(genStrat);
+			}
+		} else {
+			result = checkMultiObjectiveValIter(model, initState, zeroInstance, removed, acceptance);
+		}
+		return !(result instanceof Double && ((Double) result).isNaN());
 	}
 
 	/**

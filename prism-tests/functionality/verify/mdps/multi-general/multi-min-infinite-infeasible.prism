@@ -1,0 +1,16 @@
+// A minimised reward that is infinite under every strategy (the only choice loops with reward 1):
+// the result is Infinity if the query's other constraints can be met, and NaN (undefined, as for
+// other unsatisfiable constraints) if they cannot, here because "goal" is unreachable
+
+mdp
+
+module m
+	s : [0..1] init 0;
+	[a] s=0 -> (s'=0);
+endmodule
+
+rewards "r"
+	[a] true : 1;
+endrewards
+
+label "goal" = s=1;
