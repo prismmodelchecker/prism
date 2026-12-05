@@ -107,6 +107,9 @@ public class GUISimulatorUpdatesTable extends JTable implements ListSelectionLis
 		setDefaultRenderer(Object.class, updateTableRenderer);
 
 		setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+		// Since Java 25, the line above also marks the last column as being resized
+		// by the user, so every layout resets the column widths
+		getTableHeader().setResizingColumn(null);
 
 		InputMap inputMap = new ComponentInputMap(this);
 
