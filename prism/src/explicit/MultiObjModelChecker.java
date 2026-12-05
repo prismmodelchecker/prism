@@ -1421,8 +1421,9 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		mainLog.println("\nChecking whether end components with positive reward for maximising objectives can be avoided...");
 		double prob = runAchievabilityIteration(solver, reachQuery, settings.getInteger(PrismSettings.PRISM_MULTI_MAX_POINTS));
 		// (NaN if the constraints cannot be met at all, in which case nothing needs avoiding;
-		// and allowing for the accuracy of value iteration)
-		if (prob > mc.termCritParam) {
+		// and allowing for the accuracy of value iteration; starting in a positive MEC is not
+		// counted as entering one, so is checked separately)
+		if (prob > mc.termCritParam || (!Double.isNaN(prob) && positiveMecStates.get(initState))) {
 			throw new PrismNotSupportedException(errorMsg);
 		}
 		return positiveMecForState;

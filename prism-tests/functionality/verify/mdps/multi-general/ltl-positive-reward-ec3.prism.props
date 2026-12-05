@@ -1,0 +1,9 @@
+// RESULT: Error:non-zero reward end components
+multi(R{"r"}max=? [ C ], P>=1 [ G true ]);
+
+// RESULT: Error:non-zero reward end components
+multi(R{"r"}max=? [ C ], P>=0.5 [ G s=0 ]);
+
+// Leaving with probability 1 is possible after any number of loops, so the maximum is unbounded too
+// RESULT: Error:non-zero reward end components
+multi(R{"r"}max=? [ C ], P>=1 [ F s=1 ]);

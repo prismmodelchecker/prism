@@ -1,0 +1,6 @@
+-lp
+-valiter
+-gs
+-ex
+-ex -gs
+-ex -lp -test:strat

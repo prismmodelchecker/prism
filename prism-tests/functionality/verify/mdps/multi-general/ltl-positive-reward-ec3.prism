@@ -1,0 +1,17 @@
+// The initial state is in an end component with positive reward for a maximised
+// objective, and the P constraint can be met while staying in it, so the maximum is
+// infinite: not supported (as for other positive-reward end components that cannot be
+// avoided). Starting in the end component is not "entering" it, so is checked separately.
+
+mdp
+
+module m
+	s : [0..1] init 0;
+	[a] s=0 -> (s'=0);
+	[b] s=0 -> (s'=1);
+	[c] s=1 -> (s'=1);
+endmodule
+
+rewards "r"
+	[a] true : 1;
+endrewards
