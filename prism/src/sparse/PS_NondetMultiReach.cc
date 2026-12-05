@@ -368,7 +368,9 @@ JNIEXPORT jdouble __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1NondetMulti
 
     arr_reals = new REAL[num_lp_vars];
 
-    if ((lp=make_lp(0, num_lp_vars)) == NULL) throw "Could not create LP problem";
+    // (lpsolve does not solve a problem with no variables, e.g. if the initial state cannot reach a target,
+    // so then add one, fixed at 0, below)
+    if ((lp=make_lp(0, num_lp_vars > 0 ? num_lp_vars : 1)) == NULL) throw "Could not create LP problem";
     // Lower verbosity: Warnings and errors only
     set_verbose(lp, IMPORTANT);
     // Set mode: will create row by row
@@ -485,6 +487,7 @@ JNIEXPORT jdouble __jlongpointer JNICALL Java_sparse_PrismSparse_PS_1NondetMulti
     
     // Finished building LP problem
     set_add_rowmode(lp, false);
+    if (num_lp_vars == 0) set_upbo(lp, 1, 0.0);
 
     // Each state's extra LP variables (after those for its choices) are for the flow that ends there,
     // so each is at most 1. The bound is redundant, but without it lpsolve sometimes wrongly reports

@@ -1,0 +1,14 @@
+// RESULT: false
+multi(P>=0.5 [ F "goal" ]);
+
+// RESULT: true
+multi(P>=0 [ F "goal" ]);
+
+// RESULT: 0.0
+multi(Pmax=? [ F "goal" ]);
+
+// RESULT: NaN
+multi(Pmax=? [ F "goal" ], P>=0.5 [ F "goal" ]);
+
+// RESULT: NaN
+multi(R{"r"}min=? [ C ], P>=0.5 [ F "goal" ]);

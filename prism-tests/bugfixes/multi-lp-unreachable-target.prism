@@ -1,0 +1,17 @@
+// Multi-objective queries where the initial state cannot reach the target of a P objective,
+// so (with -lp) the LP has no variables, which lpsolve does not solve ("Model has not been
+// optimized"): the error used to be reported rather than the result
+
+mdp
+
+module m
+	s : [0..1] init 0;
+	[a] s=0 -> (s'=0);
+	[b] s=1 -> (s'=1);
+endmodule
+
+rewards "r"
+	[a] true : 1;
+endrewards
+
+label "goal" = s=1;
