@@ -126,8 +126,11 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		// Parse query
 		MultiObjQuery moQuery = new MultiObjQuery(n);
 		for (int i = 0; i < n; i++) {
-			ExpressionQuant exprQuant = (ExpressionQuant) expr.getOperand(i);
-			MultiObjModelCheckerUtils.extractOperatorAndStepBound(exprQuant, moQuery, mc.getConstantValues(), i);
+			// (the type checker also allows Boolean/Double operands that are not P or R operators)
+			if (!(expr.getOperand(i) instanceof ExpressionQuant)) {
+				throw new PrismException("Multi-objective properties can only contain P and R operators");
+			}
+			MultiObjModelCheckerUtils.extractOperatorAndStepBound((ExpressionQuant) expr.getOperand(i), moQuery, mc.getConstantValues(), i);
 		}
 		MultiObjModelCheckerUtils.validateQueryStructure(moQuery);
 

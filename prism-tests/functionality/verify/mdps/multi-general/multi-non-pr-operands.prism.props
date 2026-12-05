@@ -1,0 +1,8 @@
+// RESULT: Error:P and R operators
+multi(P>=0.5 [ F s=1 ], true);
+
+// RESULT: Error:P and R operators
+multi(R{"r"}min=? [ C ], 0.5);
+
+// RESULT: 2
+multi(R{"r"}min=? [ C ], P>=0.5 [ F s=1 ]);
