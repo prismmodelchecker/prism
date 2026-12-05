@@ -1,14 +1,14 @@
--exportlabels dice.pm.lab
--exportmodel dice.pm.lab
--exportlabels dice.pm.matlab.lab:matlab
--exportmodel dice.pm.matlab.lab:matlab
+-exportlabels dice.prism.lab
+-exportmodel dice.prism.lab
+-exportlabels dice.prism.matlab.lab:matlab
+-exportmodel dice.prism.matlab.lab:matlab
 
--exportlabels dice.pm.2.lab:proplabels
--exportmodel dice.pm.2.lab:proplabels
--exportlabels dice.pm.matlab.2.lab:proplabels,matlab
--exportmodel dice.pm.matlab.2.lab:proplabels,matlab
+-exportlabels dice.prism.2.lab:proplabels
+-exportmodel dice.prism.2.lab:proplabels
+-exportlabels dice.prism.matlab.2.lab:proplabels,matlab
+-exportmodel dice.prism.matlab.2.lab:proplabels,matlab
 
--exportproplabels dice.pm.3.lab
--exportproplabels dice.pm.matlab.3.lab:matlab
+-exportproplabels dice.prism.3.lab
+-exportproplabels dice.prism.matlab.3.lab:matlab
 
--exportmodel dice.pm.2.pexp:proplabels
+-exportmodel dice.prism.2.pexp:proplabels

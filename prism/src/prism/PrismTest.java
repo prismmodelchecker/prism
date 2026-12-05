@@ -35,7 +35,7 @@ import parser.ast.*;
  * i.e. through the "API" exposed by the class prism.Prism.
  * (this now uses the newer version of the API, released after PRISM 4.0.3)
  * Test like this:
- * PRISM_MAINCLASS=prism.PrismTest bin/prism ../prism-examples/polling/poll2.sm ../prism-examples/polling/poll3.sm
+ * PRISM_MAINCLASS=prism.PrismTest bin/prism ../prism-examples/ctmcs/polling/poll2.prism ../prism-examples/ctmcs/polling/poll3.prism
  */
 public class PrismTest
 {

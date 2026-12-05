@@ -27,9 +27,9 @@ public class TestSim
 			Prism prism = new Prism(mainLog);
 			prism.initialise();
 			
-			ModulesFile modulesFile = prism.parseModelFile(new File("../prism-examples/simple/dice/dice.pm"));
+			ModulesFile modulesFile = prism.parseModelFile(new File("../prism-examples/simple/dice/dice.prism"));
 			
-			PropertiesFile propertiesFile = prism.parsePropertiesFile(modulesFile, new File("../prism-examples/simple/dice/dice.pctl"));
+			PropertiesFile propertiesFile = prism.parsePropertiesFile(modulesFile, new File("../prism-examples/simple/dice/dice.props"));
 			
 			SimulatorEngine simEngine = new SimulatorEngine(prism);
 			ModulesFileModelGenerator modelGen = new ModulesFileModelGenerator(modulesFile, prism);

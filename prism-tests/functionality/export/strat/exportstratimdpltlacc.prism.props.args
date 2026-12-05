@@ -1,1 +1,1 @@
--ex -exportstrat exportstratimdpltlacc.nm.props.reduce.pexp:type=induced,mode=reduce
+-ex -exportstrat exportstratimdpltlacc.prism.props.reduce.pexp:type=induced,mode=reduce

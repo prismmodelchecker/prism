@@ -1,5 +1,5 @@
 #!/bin/csh
 
 foreach n (1 2 3 4 5 6)
-	prism fms.sm fms.csl -const n=$n -bgs
+	prism fms.prism fms.props -const n=$n -bgs
 end

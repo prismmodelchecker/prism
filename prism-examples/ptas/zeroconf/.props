@@ -1,4 +1,4 @@
-incorrect.pctl
-deadline.pctl -const T=100
-deadline.pctl -const T=150
-deadline.pctl -const T=200
+incorrect.props
+deadline.props -const T=100
+deadline.props -const T=150
+deadline.props -const T=200

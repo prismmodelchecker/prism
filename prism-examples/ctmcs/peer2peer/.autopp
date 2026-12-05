@@ -3,8 +3,8 @@
 foreach N (4 5)
   foreach K (4 5 6 7 8)
 	echo "Generating for N=$N, K=$K"
-    prismpp .peer2peerN_K.sm.pp $N $K  >! peer2peer"$N"_"$K".sm
-	unix2dos peer2peer"$N"_"$K".sm
+    prismpp .peer2peerN_K.prism.pp $N $K  >! peer2peer"$N"_"$K".prism
+	unix2dos peer2peer"$N"_"$K".prism
   end
 end
 

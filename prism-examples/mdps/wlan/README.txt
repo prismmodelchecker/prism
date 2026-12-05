@@ -10,7 +10,7 @@ For more information on the probabilistic timed automata see: https://www.prismm
 
 PARAMETERS
 
-wlanK.nm - K is the maximum value of a stations backoff counter where 6 is specified in the standard
+wlanK.prism - K is the maximum value of a stations backoff counter where 6 is specified in the standard
 TRANS_TIME_MAX - maximum time to send a packet where (after scaling) 315 specified in the standard
 COL=2: in collosion model to count number collisions (parameter k in the property files must be less than or equal to COL)
 DEADLINE: in time_bounded model is the deadline

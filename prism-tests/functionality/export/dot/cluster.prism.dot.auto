@@ -1,2 +1,2 @@
--exporttransdot cluster.sm.dot -ex
--exporttransdotstates cluster.sm.sta.dot -ex
+-exporttransdot cluster.prism.dot -ex
+-exporttransdotstates cluster.prism.sta.dot -ex

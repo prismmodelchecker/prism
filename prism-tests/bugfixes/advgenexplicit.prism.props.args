@@ -1,2 +1,2 @@
--exportstrat advgenexplicit.nm.props.adv.tra -ex
--exportstrat advgenexplicit.nm.props.adv.tra -nopre -ex
+-exportstrat advgenexplicit.prism.props.adv.tra -ex
+-exportstrat advgenexplicit.prism.props.adv.tra -nopre -ex

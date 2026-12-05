@@ -116,7 +116,7 @@ def lineIsCommentedOut(line):
 # or by searching for all files in the directory with an appropriate extension.
 # A "models" file is a list of (relative) path names, in which lines starting with # are ignored.
 # Each item of the returned list is itself a tuple consisting of the name of the model file and
-# a possibly empty argument list, e.g. ("model.pm", ["-const", "N=2"])
+# a possibly empty argument list, e.g. ("model.prism", ["-const", "N=2"])
 #
 # The name of the "models" file is configurable, defaults to "models" and is
 # stored in options.modelsFilename
@@ -191,9 +191,9 @@ def filterModels(modelFiles, filterString, dir):
 
 # Check if a model is contained in a list of possible matches
 # The model is given as a pairs of files and argument lists
-# (e.g. ("model.pm", ["-const", "N=2", "-const", "K=3"]))
+# (e.g. ("model.prism", ["-const", "N=2", "-const", "K=3"]))
 # The possible matches are a list of single strings
-# (e.g. "model.pm -const K=3,N=2")
+# (e.g. "model.prism -const K=3,N=2")
 # Constant values are extracted and sorted for a more intelligent match
 
 def modelMatches(modelFile, possibleMatches):
@@ -989,7 +989,7 @@ def benchmarkFile(file):
 
 # Execute benchmarking based on a single model file, possibly with some additional
 # arguments to pass to PRISM, passed in the list modelArgs (probably from a "models" file).
-# If there is a matching .args file (e.g. model.nm.args), arguments in this file
+# If there is a matching .args file (e.g. model.prism.args), arguments in this file
 # are also appended when calling PRISM (and multiple lines result in multiple PRISM runs).
 #
 # * modelFile: name of the model file (as a string)

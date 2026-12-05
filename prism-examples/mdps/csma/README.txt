@@ -1,7 +1,7 @@
 This case study concerns the IEEE 802.3 CSMA/CD (Carrier Sense, Multiple Access with Collision Detection) protocol
 
-model files csmaN_K.nm
-property file: csma.pctl
+model files csmaN_K.prism
+property file: csma.props
 
 where N is the number of stations and K is the maximum backoff
 

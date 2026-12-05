@@ -50,8 +50,8 @@ Always use the local binary, never rely on a `prism` from `PATH` (a global insta
 ./bin/prism <model-file> <props-file> [options]
 
 # Example with explicit engine (-ex):
-./bin/prism ../prism-tests/functionality/verify/dtmcs/dtmc_pctl.pm \
-            ../prism-tests/functionality/verify/dtmcs/dtmc_pctl.pm.props -ex
+./bin/prism ../prism-tests/functionality/verify/dtmcs/dtmc_pctl.prism \
+            ../prism-tests/functionality/verify/dtmcs/dtmc_pctl.prism.props -ex
 ```
 
 Engine flags: `-mtbdd` (MTBDD/symbolic), `-sparse`, `-hybrid`, `-explicit` / `-ex` (most actively developed).

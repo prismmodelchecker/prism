@@ -2,7 +2,7 @@
 
 foreach N ( 2 4 6 8 10 )
   echo "Generating for N=$N"
-  prismpp .coinN.nm.pp $N >! coin"$N".nm
-  unix2dos coin"$N".nm
+  prismpp .coinN.prism.pp $N >! coin"$N".prism
+  unix2dos coin"$N".prism
 end
 

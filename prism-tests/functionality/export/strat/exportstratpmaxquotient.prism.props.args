@@ -1,1 +1,1 @@
--ex -pmaxquotient -exportstrat exportstratpmaxquotient.nm.props.reduce.pexp:type=induced,mode=reduce
+-ex -pmaxquotient -exportstrat exportstratpmaxquotient.prism.props.reduce.pexp:type=induced,mode=reduce

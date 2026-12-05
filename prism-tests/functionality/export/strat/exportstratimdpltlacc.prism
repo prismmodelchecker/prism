@@ -1,5 +1,5 @@
 // Regression test for strategy generation for LTL properties for IMDPs:
-// IMDP version of exportstratltlacc.nm. In accepting end components,
+// IMDP version of exportstratltlacc.prism. In accepting end components,
 // choices need to stay in the end component (and keep visiting accepting
 // states), rather than being arbitrary as for reachability targets.
 // Here, for G F "goal", the end component {s=1} is accepting, and the first

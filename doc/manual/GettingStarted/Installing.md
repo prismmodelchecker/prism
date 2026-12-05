@@ -34,7 +34,7 @@ You can also run the command-line version. From a command prompt window:
 
 ```shell
 cd "c:\Program Files\prism-X.Y\bin"
-prism ..\prism-examples\simple\dice\dice.pm
+prism ..\prism-examples\simple\dice\dice.prism
 ```
 
 See the instructions within `bin\prism.bat` to allow it to be run from any location.

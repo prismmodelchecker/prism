@@ -1,5 +1,5 @@
 // Regression test for strategy generation for minimum total rewards (R[C])
-// for IMDPs: IMDP version of exportstrattotalmin.nm. This is reduced to
+// for IMDPs: IMDP version of exportstrattotalmin.prism. This is reduced to
 // reaching the states of a zero-reward safe region, which were then treated
 // like reachability targets, where any choice is fine, but the strategy needs
 // to stay there without gaining reward: here, in s=1, it should pick z,

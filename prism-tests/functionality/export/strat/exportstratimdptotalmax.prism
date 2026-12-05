@@ -1,5 +1,5 @@
 // Regression test for strategy generation for maximum total rewards (R[C])
-// for IMDPs, in states with infinite values: IMDP version of exportstrattotalmax.nm.
+// for IMDPs, in states with infinite values: IMDP version of exportstrattotalmax.prism.
 // The strategy needs to reach the end component {s=1,s=3} and then keep
 // visiting s=1 (which has positive reward) in it. Previously, the first choice
 // with some successor in the "inf" states was picked, i.e., f in s=3, which

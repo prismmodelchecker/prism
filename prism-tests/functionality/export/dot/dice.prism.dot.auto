@@ -1,2 +1,2 @@
--exporttransdot dice.pm.dot -ex
--exporttransdotstates dice.pm.sta.dot -ex
+-exporttransdot dice.prism.dot -ex
+-exporttransdotstates dice.prism.sta.dot -ex

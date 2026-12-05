@@ -1,5 +1,5 @@
 # Reduce precision for some tests due to minor differences between the engines
 
--exportmodelprecision 16 -exportmodel rare.pm.all
--exportmodelprecision 16 -exportmodel rare.pm.all -ex
+-exportmodelprecision 16 -exportmodel rare_dtmc.prism.all
+-exportmodelprecision 16 -exportmodel rare_dtmc.prism.all -ex
 

@@ -1,6 +1,6 @@
 // Regression test for strategy generation for Rmax (reachability rewards)
 // for IMDPs, in states where the (max) value is infinite, i.e., the target
-// can be avoided: IMDP version of exportstratrmaxinf.nm.
+// can be avoided: IMDP version of exportstratrmaxinf.prism.
 // The chosen action must avoid the target with positive probability.
 // Previously, the first action with some successor in the "inf" states was picked,
 // i.e., a in states s=0 and s=1, which reaches the target with probability 1.

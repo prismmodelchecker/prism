@@ -1,7 +1,7 @@
 # Reduce precision for some tests due to minor differences between the engines
 
--exportmodelprecision 16 -importmodel rare.pm.all -exportmodel rare.pm.all
--exportmodelprecision 16 -importmodel rare.pm.all -exportmodel rare.pm.all -ex
+-exportmodelprecision 16 -importmodel rare_dtmc.prism.all -exportmodel rare_dtmc.prism.all
+-exportmodelprecision 16 -importmodel rare_dtmc.prism.all -exportmodel rare_dtmc.prism.all -ex
 
--exportmodelprecision 16 -importmodel rare.nm.all -exportmodel rare.nm.all
--exportmodelprecision 16 -importmodel rare.nm.all -exportmodel rare.nm.all -ex
+-exportmodelprecision 16 -importmodel rare_mdp.prism.all -exportmodel rare_mdp.prism.all
+-exportmodelprecision 16 -importmodel rare_mdp.prism.all -exportmodel rare_mdp.prism.all -ex

@@ -1,1 +1,1 @@
--sparse -exportstrat stratgenreach.nm.props.strat:states=false
+-sparse -exportstrat stratgenreach.prism.props.strat:states=false

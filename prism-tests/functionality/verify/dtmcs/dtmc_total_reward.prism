@@ -1,6 +1,6 @@
 // Tests R=?[C] (unbounded total expected reward) for DTMCs, which was not
 // previously covered by any regression test (only bounded C<=k was tested,
-// in dtmc_pctl.pm.props). See DTMCModelChecker.computeTotalRewards.
+// in dtmc_pctl.prism.props). See DTMCModelChecker.computeTotalRewards.
 //
 // From s=0, the chain splits evenly: with probability 1/2 it settles in the
 // zero-reward absorbing state s=1 (contributing 0 to the total reward from

@@ -2,7 +2,7 @@
 // Fix (SVN rev: 10894) ensures that SimpleLTL is a tree (regression due to rev 10565).
 // Without the fix, the Pmin formula has result 1.0.
 //
-// Model: two_dice.nm
+// Model: two_dice.prism
 
 // RESULT: 0.0
 Pmax=?[ (X (s1=7)) | (X (X s1=7)) ]

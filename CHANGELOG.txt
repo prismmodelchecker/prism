@@ -12,6 +12,8 @@ Latest changes (up to d7889477)
 
 * User manual rewritten and moved into the source repository
 
+* Example models and properties now consistently named .prism and .props
+
 * Improvements to Nailgun mode (prism -ng, ngprism)
   - rewritten to work on recent JDKs, including 24+
   - port can be selected (prism -ng:port=<n>, prism-auto --ngport <n>)

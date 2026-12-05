@@ -1,6 +1,6 @@
 // non-probabilistic CTL*/LTL properties
 
-// --------------- non-probabilistic variants of lec17dtmc.pm.props -----
+// --------------- non-probabilistic variants of lec17dtmc.prism.props -----
 // RESULT: true
 E [ G F "a" ];
 // RESULT: false

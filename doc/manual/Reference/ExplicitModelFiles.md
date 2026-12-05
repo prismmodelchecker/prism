@@ -389,7 +389,7 @@ and a reward structure `"r"` on actions `b` and `c`:
 <a id="poll2"></a>
 ### poll2.prism
 
-A CTMC with 12 states: a polling system with two stations (the same as `poll2.sm` in the `prism-examples` directory).
+A CTMC with 12 states: a polling system with two stations (the same as `poll2.prism` in the `prism-examples/ctmcs/polling` directory).
 The values of its variables in each state are listed in the [states file](#sta) above:
 states 0 to 5 have the server at station 1 (`s=1`), on the left, and states 6 to 11 at station 2, on the right.
 

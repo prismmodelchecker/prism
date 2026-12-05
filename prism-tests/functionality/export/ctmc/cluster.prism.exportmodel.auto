@@ -2,37 +2,37 @@
 
 # Export all model info in different formats
 
--exportmodel cluster.sm.all:actions=false
--exportmodel cluster.sm.matlab.all:matlab,actions=false
--exportmodel cluster.sm.rows.all:rows,actions=false
--exportmodel cluster.sm.pexp:actions=false
+-exportmodel cluster.prism.all:actions=false
+-exportmodel cluster.prism.matlab.all:matlab,actions=false
+-exportmodel cluster.prism.rows.all:rows,actions=false
+-exportmodel cluster.prism.pexp:actions=false
 
 # Export model info separately (for a few formats)
 
--exportmodel cluster.sm.tra:actions=false
--exportmodel cluster.sm.lab
--exportmodel cluster.sm.sta
--exportmodel cluster.sm.srew
--exportmodel cluster.sm.trew
+-exportmodel cluster.prism.tra:actions=false
+-exportmodel cluster.prism.lab
+-exportmodel cluster.prism.sta
+-exportmodel cluster.prism.srew
+-exportmodel cluster.prism.trew
 
 # Export model info - explicit engine
 
--exportmodel cluster.sm.all:actions=false -ex
+-exportmodel cluster.prism.all:actions=false -ex
 
--exportmodel cluster.sm.tra:actions=false -ex
--exportmodel cluster.sm.sta -ex
--exportmodel cluster.sm.lab -ex
--exportmodel cluster.sm.srew -ex
--exportmodel cluster.sm.trew -ex
--exportmodel cluster.sm.pexp:actions=false -ex
+-exportmodel cluster.prism.tra:actions=false -ex
+-exportmodel cluster.prism.sta -ex
+-exportmodel cluster.prism.lab -ex
+-exportmodel cluster.prism.srew -ex
+-exportmodel cluster.prism.trew -ex
+-exportmodel cluster.prism.pexp:actions=false -ex
 
 # Export model info - exact
 
--exportmodel cluster.sm.exact.all -exact
+-exportmodel cluster.prism.exact.all -exact
 
--exportmodel cluster.sm.exact.tra -exact
--exportmodel cluster.sm.exact.sta -exact
--exportmodel cluster.sm.exact.lab -exact
--exportmodel cluster.sm.exact.srew -exact
--exportmodel cluster.sm.exact.trew -exact
--exportmodel cluster.sm.exact.pexp -exact
+-exportmodel cluster.prism.exact.tra -exact
+-exportmodel cluster.prism.exact.sta -exact
+-exportmodel cluster.prism.exact.lab -exact
+-exportmodel cluster.prism.exact.srew -exact
+-exportmodel cluster.prism.exact.trew -exact
+-exportmodel cluster.prism.exact.pexp -exact

@@ -1,4 +1,4 @@
-eventually.pctl
-deadline.pctl -const T=40
-deadline.pctl -const T=80
-deadline.pctl -const T=100
+eventually.props
+deadline.props -const T=40
+deadline.props -const T=80
+deadline.props -const T=100

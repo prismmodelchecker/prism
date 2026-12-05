@@ -1,1 +1,1 @@
--ex -exportstrat exportstratimdprmaxinf.nm.props.reduce.pexp:type=induced,mode=reduce
+-ex -exportstrat exportstratimdprmaxinf.prism.props.reduce.pexp:type=induced,mode=reduce

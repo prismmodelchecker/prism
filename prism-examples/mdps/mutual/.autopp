@@ -2,6 +2,6 @@
 
 foreach N ( 3 4 5 8 10 )
   echo "Generating for N=$N"
-  prismpp .mutualN.nm.pp $N >! mutual"$N".nm
-  unix2dos mutual"$N".nm
+  prismpp .mutualN.prism.pp $N >! mutual"$N".prism
+  unix2dos mutual"$N".prism
 end

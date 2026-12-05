@@ -2,7 +2,7 @@
 # that refer to labels attached to the imported model (rather than defined in a PRISM model)
 
 # DTMC: dice
--importmodel dice.pexp dice.pm.props -exact
+-importmodel dice.pexp dice.prism.props -exact
 
 # MDP: robot
 -importmodel robot.pexp robot.prism.props -exact

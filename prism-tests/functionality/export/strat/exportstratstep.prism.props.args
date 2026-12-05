@@ -1,1 +1,1 @@
--ex -exportstrat exportstratstep.nm.props.reduce.pexp:type=induced,mode=reduce
+-ex -exportstrat exportstratstep.prism.props.reduce.pexp:type=induced,mode=reduce

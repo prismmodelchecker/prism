@@ -1,7 +1,7 @@
 #!/bin/csh
 
-prism mutual3.nm mutual.pctl -fair
-prism mutual4.nm mutual.pctl -fair
-prism mutual5.nm mutual.pctl -fair
-prism mutual8.nm mutual.pctl -fair
-prism mutual10.nm mutual.pctl -fair
+prism mutual3.prism mutual.props -fair
+prism mutual4.prism mutual.props -fair
+prism mutual5.prism mutual.props -fair
+prism mutual8.prism mutual.props -fair
+prism mutual10.prism mutual.props -fair
