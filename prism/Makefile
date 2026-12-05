@@ -705,7 +705,7 @@ release_check_version:
 # (the website's manual-offline.njk sets the title that this checks)
 release_check_manual:
 	@if [ ! -f ../manual/index.html ]; then echo "No local copy of the manual (../manual): run \"make doc\" first"; exit 1; fi
-	@if ! grep -qF "<title>PRISM Manual $(VERSION)</title>" ../manual/index.html; then echo "The local copy of the manual (../manual) is not for version $(VERSION): run \"make doc VERSION=$(VERSION)\" first"; exit 1; fi
+	@if ! grep -qiF "<title>PRISM manual $(VERSION)</title>" ../manual/index.html; then echo "The local copy of the manual (../manual) is not for version $(VERSION): run \"make doc VERSION=$(VERSION)\" first"; exit 1; fi
 
 build_release:
 	@if [ "$(BINDISTSUFFIX)" = "win32" -o "$(BINDISTSUFFIX)" = "win64" ]; then \
