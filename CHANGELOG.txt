@@ -1,11 +1,14 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to 36cc54ec)
+Latest changes (up to d7889477)
 -----------------------------------------------------------------------------
 
-* Strategy improvements
-  - better definition/resolution of undefined strategy choices
+* Multi-objective model checking
+  - explicit engine support for multi-objective MDP model checking
+  - fixes for overlapping probabilistic objectives
+
+* Strategies: better definition/resolution of undefined choices
 
 * User manual rewritten and moved into the source repository
 
@@ -15,8 +18,10 @@ Latest changes (up to 36cc54ec)
   - prism-auto uses a free port in case of clashes
 
 * Other improvements
+  - GUI fixes for running on Java 25
   - better import of models with rational values
   - faster model checking of imported POMDPs
+  - faster end component computation (explicit engine)
   - command-line runs exit about 1 second faster
   - various small parser fixes, especially in LTL formulas
 
