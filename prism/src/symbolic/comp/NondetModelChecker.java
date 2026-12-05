@@ -535,6 +535,13 @@ public class NondetModelChecker extends NonProbModelChecker
 		int numObjectives = exprs.size();
 		MultiObjQuery moQuery = new MultiObjQuery();
 		List<JDDNode> transRewardsList = new ArrayList<>();
+		// (the type checker also allows Boolean/Double operands that are not P or R operators)
+		for (Expression e : exprs) {
+			if (!(e instanceof ExpressionQuant)) {
+				JDD.Deref(statesOfInterest);
+				throw new PrismException("Multi-objective properties can only contain P and R operators");
+			}
+		}
 		for (int i = 0; i < numObjectives; i++) {
 			extractInfoFromMultiObjectiveOperand((ExpressionQuant) exprs.get(i), moQuery, transRewardsList, i);
 		}
