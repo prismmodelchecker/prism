@@ -1524,10 +1524,10 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		double[] oldIndiv = new double[dim];
 		double[] maxDiffIndiv = new double[dim];
 
-		// Once the combined value has converged (weightedDone), the greedy per-iteration
-		// tie-break is frozen into a fixed policy (strat[s] = the winning choice index at each
-		// state, or NO_CHOICES if none were available) rather than kept re-deciding every
-		// iteration. Two choices that are *exactly* tied on the combined value, but each better
+		// Once the combined value has converged (weightedDone), if the greedy per-iteration
+		// tie-break is seen to cycle, it is frozen into a fixed policy (strat[s] = the winning
+		// choice index at each state, or NO_CHOICES if none were available) rather than kept
+		// re-deciding every iteration. Two choices that are *exactly* tied on the combined value, but each better
 		// than the other on a different individual objective, can otherwise make the tie-break's
 		// pick permanently oscillate: feeding back choice A's values makes B look better next
 		// sweep, and vice versa, forming a stable 2-cycle that never converges (found via random
@@ -1537,9 +1537,16 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		// was chosen *with* individual-objective-aware tie-breaking throughout the search, not via
 		// a blind scalar-only solve; freezing only removes the (by-definition-tied, hence
 		// value-neutral) re-litigation of ties once the combined optimum is already known.
+		// It is only frozen once a cycle is seen (the policy is the same as two sweeps earlier,
+		// but not the previous one), though: freezing the first policy after the combined value
+		// converges can lock in a choice whose value for an objective with weight 0 is still
+		// moving, e.g., a self-loop with infinite cost when exiting gives a finite one.
 		final int NO_CHOICES = -2;
 		int[] strat = new int[n];
 		Arrays.fill(strat, -1);
+		int[] prevStrat = new int[n];
+		int[] prevPrevStrat = new int[n];
+		int sweepsSinceWeightedDone = 0;
 		boolean locked = false;
 
 		boolean absolute = mc.termCrit == ProbModelChecker.TermCrit.ABSOLUTE;
@@ -1645,7 +1652,15 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			if (!weightedDone) {
 				weightedDone = maxDiffCombined <= mc.termCritParam;
 			} else {
-				locked = true;
+				if (!locked) {
+					sweepsSinceWeightedDone++;
+					if (sweepsSinceWeightedDone >= 3 && Arrays.equals(strat, prevPrevStrat) && !Arrays.equals(strat, prevStrat)) {
+						locked = true;
+					} else {
+						int[] tmp = prevPrevStrat; prevPrevStrat = prevStrat; prevStrat = tmp;
+						System.arraycopy(strat, 0, prevStrat, 0, n);
+					}
+				}
 				double maxDiffAll = 0.0;
 				for (int i = 0; i < dim; i++) maxDiffAll = Math.max(maxDiffAll, maxDiffIndiv[i]);
 				done = maxDiffAll <= mc.termCritParam;

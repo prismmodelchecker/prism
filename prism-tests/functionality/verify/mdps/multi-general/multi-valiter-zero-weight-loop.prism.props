@@ -1,0 +1,8 @@
+// RESULT: 0
+multi(R{"c1"}min=? [ C ], R{"c2"}<=3 [ C ]);
+
+// RESULT: false
+multi(R{"c1"}<=0 [ C ], R{"c2"}<=2 [ C ]);
+
+// RESULT: 3
+multi(R{"c2"}min=? [ C ], R{"c1"}<=0 [ C ]);

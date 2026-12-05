@@ -8,8 +8,8 @@
 // next sweep and vice versa, forming a stable 2-cycle: the combined value
 // converges immediately but the individual objective values oscillate forever,
 // so -ex -gs never terminates ("Iterative method did not converge"). The
-// solver avoids this by freezing the policy once the combined value converges,
-// rather than re-litigating already-tied choices every sweep.
+// solver avoids this by freezing the policy once the combined value has converged
+// and the tie-break is seen to cycle, rather than re-litigating tied choices forever.
 mdp
 
 module m
