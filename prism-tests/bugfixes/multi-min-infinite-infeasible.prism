@@ -1,0 +1,21 @@
+// A minimised reward that is infinite under every strategy (every path ends up in a loop
+// with reward 1, except that "goal" is reached with probability at most 0.5): the result
+// is Infinity if the query's other constraints can be met, and NaN (undefined, as for other
+// unsatisfiable constraints) if they cannot. Infinity used to be returned without checking.
+
+mdp
+
+module m
+	s : [0..2] init 0;
+	[a] s=0 -> (s'=0);
+	[b] s=0 -> 0.5:(s'=1) + 0.5:(s'=2);
+	[c] s=2 -> (s'=2);
+	[d] s=1 -> (s'=1);
+endmodule
+
+rewards "r"
+	[a] true : 1;
+	[c] true : 1;
+endrewards
+
+label "goal" = s=1;

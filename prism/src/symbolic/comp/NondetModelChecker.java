@@ -708,6 +708,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		Object value;
 		JDDNode origTrans = null;
 		JDDNode origTrans01 = null;
+		JDDNode statesForConstraintsCheck = null;
 		try {
 			// Remove choices from which some minimising reward objective would be infinite:
 			// first for the upper-bounded ones (R_LE) alone, which must be finite for the query
@@ -731,6 +732,9 @@ public class NondetModelChecker extends NonProbModelChecker
 				// (computeMultiObjective would deref the rewards, but is skipped here)
 				try {
 					value = resultForInfiniteMinRewards(moQuery, constraintsInfinite);
+					if (value instanceof Double && ((Double) value).isInfinite()) {
+						statesForConstraintsCheck = statesOfInterest.copy();
+					}
 				} finally {
 					for (JDDNode r : instance.rewards) {
 						JDD.Deref(r);
@@ -761,6 +765,11 @@ public class NondetModelChecker extends NonProbModelChecker
 					JDD.Deref(t);
 		}
 
+		// The minimised reward is infinite only if the query's other constraints can be met
+		if (statesForConstraintsCheck != null && !otherConstraintsFeasible(exprs, statesForConstraintsCheck)) {
+			value = Double.NaN;
+		}
+
 		if (value instanceof TileList) {
 			((TileList) value).setFormulas(exprs);
 			return new StateValuesVoid(value);
@@ -775,6 +784,33 @@ public class NondetModelChecker extends NonProbModelChecker
 		}
 		else throw new PrismException("Do not know how to treat the returned value " + value);
 			
+	}
+
+	/**
+	 * For a numerical multi-objective query whose minimised reward objective (R_MIN) is infinite
+	 * under every strategy, check whether its other objectives (all constraints) can be met,
+	 * by checking the query without the minimised objective.
+	 * <br>[ DEREFS: statesOfInterest ]
+	 */
+	private boolean otherConstraintsFeasible(List<Expression> exprs, JDDNode statesOfInterest) throws PrismException
+	{
+		List<Expression> constraints = new ArrayList<>();
+		for (Expression e : exprs) {
+			if (!(e instanceof ExpressionReward && ((ExpressionReward) e).getRelOp() == RelOp.MIN)) {
+				constraints.add(e);
+			}
+		}
+		if (constraints.isEmpty()) {
+			JDD.Deref(statesOfInterest);
+			return true;
+		}
+		mainLog.println("\nChecking whether the other constraints can be met...");
+		StateValues sv = checkExpressionMultiObjective(constraints, statesOfInterest);
+		try {
+			return ((StateValuesMTBDD) sv).getJDDNode().equals(JDD.ONE);
+		} finally {
+			sv.clear();
+		}
 	}
 
 	/**
