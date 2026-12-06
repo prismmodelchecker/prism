@@ -58,6 +58,8 @@ depending on the values of model variables in each one.
 Any states which do not satisfy the guard of any reward item will have no reward assigned to them.
 For states which satisfy multiple guards, the reward assigned to the state
 is the sum of the rewards for all the corresponding reward items.
+A reward that is infinite or not a number (e.g., `1/x` when `x=0`) in some reachable state is an error;
+in unreachable states, it is ignored.
 
 ## Transition rewards
 

@@ -1002,7 +1002,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	/**
 	 * Report an error if any of the states in which errors were found during translation
 	 * (see {@link ErrorStates}) is reachable. To get the same (precise) error message as the
-	 * explicit engine, the transitions of such a state are computed explicitly,
+	 * explicit engine, the transitions and rewards of such a state are computed explicitly,
 	 * which throws the error. The states with errors can be an over-approximation
 	 * (for updates that refer to primed variables), so up to {@link #MAX_ERROR_STATES_CHECKED}
 	 * such states are tried; if none gives an error, the error recorded during translation is reported
@@ -1043,6 +1043,13 @@ public class Modules2MTBDD extends PrismNativeComponent
 						int numTransitions = modelGen.getNumTransitions(i);
 						for (int j = 0; j < numTransitions; j++) {
 							modelGen.computeTransitionTarget(i, j);
+						}
+					}
+					// and the rewards (negative values are allowed here, as in symbolic model construction)
+					for (int r = 0; r < modelGen.getNumRewardStructs(); r++) {
+						modelGen.getStateReward(r, state, true);
+						for (int i = 0; i < numChoices; i++) {
+							modelGen.getStateActionReward(r, state, modelGen.getChoiceAction(i), true);
 						}
 					}
 				} finally {
@@ -1188,12 +1195,14 @@ public class Modules2MTBDD extends PrismNativeComponent
 		}
 		
 		// build state and transition rewards
+		// (and add any states with errors in rewards to those with errors in updates)
 		try {
 			computeRewards(sysDDs);
 		} catch (PrismException e) {
 			sysDDs.clear();
 			throw e;
 		}
+		errorStatesDD = JDD.Or(errorStatesDD, JDD.And(errorStates.takeStates(), range.copy()));
 		
 		// now, for all model types, transition matrix can be built by summing over all actions
 		// also build transition rewards at the same time
@@ -3065,7 +3074,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 		RewardStruct rs;
 		int i, j, k, n;
 		double d;
-		String synch, s;
+		String synch;
 		JDDNode rewards, states, item;
 		ComponentDDs compDDs;
 		
@@ -3100,27 +3109,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 				if (synch == null) {
 					// restrict rewards to relevant states
 					item = JDD.Times(states, rewards);
-					// check for infinite/NaN/negative rewards
-					double dmin = JDD.FindMin(item);
-					double dmax = JDD.FindMax(item);
-					if (!Double.isFinite(dmin)) {
-						s = "Reward structure item contains non-finite rewards (" + dmin + ").";
-						s += "\nNote that these may correspond to states which are unreachable.";
-						s += "\nIf this is the case, try strengthening the predicate.";
-						throw new PrismLangException(s, rs.getRewardStructItem(i));
-					}
-					if (!Double.isFinite(dmax)) {
-						s = "Reward structure item contains non-finite rewards (" + dmax + ").";
-						s += "\nNote that these may correspond to states which are unreachable.";
-						s += "\nIf this is the case, try strengthening the predicate.";
-						throw new PrismLangException(s, rs.getRewardStructItem(i));
-					}
-					/*if (dmin < 0) {
-						s = "Reward structure item contains negative rewards (" + dmin + ").";
-						s += "\nNote that these may correspond to states which are unreachable.";
-						s += "\nIf this is the case, try strengthening the predicate.";
-						throw new PrismLangException(s, rs.getRewardStructItem(i));
-					}*/
+					// record states with infinite/NaN rewards (an error only if reachable)
+					addNonFiniteRewardErrors(item, rs.getReward(i));
 					// add to state rewards
 					stateRewards[j] = JDD.Plus(stateRewards[j], item);
 				}
@@ -3146,27 +3136,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 					item = JDD.Times(item, states);
 					// multiply by reward values
 					item = JDD.Times(item, rewards);
-					// check for infinite/NaN/negative rewards
-					double dmin = JDD.FindMin(item);
-					double dmax = JDD.FindMax(item);
-					if (!Double.isFinite(dmin)) {
-						s = "Reward structure item contains non-finite rewards (" + dmin + ").";
-						s += "\nNote that these may correspond to states which are unreachable.";
-						s += "\nIf this is the case, try strengthening the predicate.";
-						throw new PrismLangException(s, rs.getRewardStructItem(i));
-					}
-					if (!Double.isFinite(dmax)) {
-						s = "Reward structure item contains non-finite rewards (" + dmax + ").";
-						s += "\nNote that these may correspond to states which are unreachable.";
-						s += "\nIf this is the case, try strengthening the predicate.";
-						throw new PrismLangException(s, rs.getRewardStructItem(i));
-					}
-					/*if (dmin < 0) {
-						s = "Reward structure item contains negative rewards (" + dmin + ").";
-						s += "\nNote that these may correspond to states which are unreachable.";
-						s += "\nIf this is the case, try strengthening the predicate.";
-						throw new PrismLangException(s, rs.getRewardStructItem(i));
-					}*/
+					// record states with infinite/NaN rewards (an error only if reachable)
+					addNonFiniteRewardErrors(item, rs.getReward(i));
 					// add result to rewards
 					compDDs.rewards[j] = JDD.Plus(compDDs.rewards[j], item);
 				}
@@ -3174,6 +3145,23 @@ public class Modules2MTBDD extends PrismNativeComponent
 		}
 	}
 	
+	/**
+	 * Record, as error states (see {@link ErrorStates}), the states in which a reward
+	 * structure item (state or transition rewards) has an infinite or NaN value.
+	 * These are only reported if reachable (see {@link #checkReachableErrors(JDDNode)}).
+	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
+	 */
+	private void addNonFiniteRewardErrors(JDDNode item, Expression where)
+	{
+		// (Interval treats NaN as outside the interval)
+		JDDNode bad = JDD.Not(JDD.Interval(item.copy(), -Double.MAX_VALUE, Double.MAX_VALUE));
+		bad = JDD.ThereExists(bad, allDDColVars);
+		if (modelType == ModelType.MDP) {
+			bad = JDD.ThereExists(bad, allDDNondetVars);
+		}
+		errorStates.add(bad, "Reward structure is not finite", where);
+	}
+
 	// calculate dd for initial state(s)
 	
 	private void buildInitialStates() throws PrismException

@@ -1,0 +1,31 @@
+// Infinite or NaN values in reward structures are only reported if they occur
+// in a reachable state, on all engines, and the symbolic engines give the same
+// error messages as the explicit engine.
+// CASE=1: infinite state reward in an unreachable state
+// CASE=2: NaN state reward in an unreachable state
+// CASE=3: infinite transition reward in an unreachable state
+// CASE=4: infinite transition reward value in reachable states where its action is not enabled
+// CASE=5: infinite state reward in a reachable state (error)
+// CASE=6: NaN transition reward in a reachable state (error)
+
+mdp
+
+const int CASE;
+
+module M
+	x : [0..3] init 0;
+	z : [0..1] init 0; // always 0
+
+	[a] x<3 -> (x'=x+1);
+	[b] z=1 -> (x'=0);
+endmodule
+
+rewards
+	x<3 : 1;
+	CASE=1 & z=1 : 1/(z-1);
+	CASE=2 & z=1 : log(z-2,2);
+	[a] CASE=3 & z=1 : 1/(z-1);
+	[b] CASE=4 : 1/z;
+	CASE=5 & x=2 : 1/(x-2);
+	[a] CASE=6 & x=2 : log(x-3,2);
+endrewards

@@ -781,10 +781,10 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 					// Note use of original model since modulesFile may have been simplified
 					if (!eval.isSymbolic()) {
 						if (!eval.isFinite(rew)) {
-							throw new PrismLangException("Reward structure is not finite at state " + state, rewStr.getReward(i));
+							throw new PrismLangException("Reward structure is not finite in state " + state.toString(this), originalModulesFile.getRewardStruct(r).getReward(i));
 						}
 						if (!allowNegative && !eval.geq(rew, eval.zero())) {
-							throw new PrismLangException("Reward structure is negative (" + rew + ") at state " + state, originalModulesFile.getRewardStruct(r).getReward(i));
+							throw new PrismLangException("Reward structure is negative (" + rew + ") in state " + state.toString(this), originalModulesFile.getRewardStruct(r).getReward(i));
 						}
 					}
 					d = eval.add(d, rew);
@@ -814,10 +814,10 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 						// Note use of original model since modulesFile may have been simplified
 						if (!eval.isSymbolic()) {
 							if (!eval.isFinite(rew)) {
-								throw new PrismLangException("Reward structure is not finite at state " + state, rewStr.getReward(i));
+								throw new PrismLangException("Reward structure is not finite in state " + state.toString(this), originalModulesFile.getRewardStruct(r).getReward(i));
 							}
 							if (!allowNegative && !eval.geq(rew, eval.zero())) {
-								throw new PrismLangException("Reward structure is negative (" + rew + ") at state " + state, originalModulesFile.getRewardStruct(r).getReward(i));
+								throw new PrismLangException("Reward structure is negative (" + rew + ") in state " + state.toString(this), originalModulesFile.getRewardStruct(r).getReward(i));
 							}
 						}
 						d = eval.add(d, rew);
