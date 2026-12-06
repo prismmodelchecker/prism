@@ -29,6 +29,7 @@ package explicit;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.math.BigInteger;
 import java.util.BitSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -37,6 +38,7 @@ import common.Interval;
 import parser.State;
 import parser.Values;
 import parser.VarList;
+import parser.ast.DeclarationInt;
 import prism.ModelGenerator;
 import prism.ModelType;
 import prism.Prism;
@@ -253,6 +255,7 @@ public class ConstructModel extends PrismComponent
 		explore = new LinkedList<State>();
 		// Add initial state(s) to 'explore', 'states' and to the model
 		for (State initState : modelGen.getInitialStates()) {
+			checkInRange(initState, null, varList, modelGen);
 			explore.add(initState);
 			states.add(initState);
 			if (!justReach) {
@@ -295,6 +298,8 @@ public class ConstructModel extends PrismComponent
 					stateNew = modelGen.computeTransitionTarget(i, j);
 					// Is this a new state?
 					if (states.add(stateNew)) {
+						// Check variable values are in range (normally checked by the generator, e.g. for PRISM models)
+						checkInRange(stateNew, state, varList, modelGen);
 						// If so, add to the explore list
 						explore.add(stateNew);
 						// And to model
@@ -562,6 +567,36 @@ public class ConstructModel extends PrismComponent
 		} catch (PrismException e) {
 			System.out.println("Error: " + e.getMessage());
 			System.exit(1);
+		}
+	}
+
+	/**
+	 * Check that the values of (bounded) integer variables in a state are within their ranges.
+	 * This is a safety net for model generators that do not check this themselves.
+	 * @param state The state to check
+	 * @param from The state it is a successor of (null for an initial state)
+	 */
+	private static void checkInRange(State state, State from, VarList varList, ModelGenerator<?> modelGen) throws PrismException
+	{
+		int numVars = varList.getNumVars();
+		for (int i = 0; i < numVars; i++) {
+			if (!(varList.getDeclarationType(i) instanceof DeclarationInt) || !(state.varValues[i] instanceof Number)) {
+				continue;
+			}
+			Number value = (Number) state.varValues[i];
+			int low = varList.getLow(i);
+			int high = varList.getHigh(i);
+			boolean inRange;
+			if (value instanceof BigInteger) {
+				inRange = ((BigInteger) value).compareTo(BigInteger.valueOf(low)) >= 0 && ((BigInteger) value).compareTo(BigInteger.valueOf(high)) <= 0;
+			} else {
+				inRange = low <= value.longValue() && value.longValue() <= high;
+			}
+			if (!inRange) {
+				String msg = "Value " + value + " of variable " + varList.getName(i) + " is out of range [" + low + ".." + high + "]";
+				msg += from == null ? " in initial state " + state.toString(modelGen) : " in state " + state.toString(modelGen) + ", a successor of state " + from.toString(modelGen);
+				throw new PrismException(msg);
+			}
 		}
 	}
 }
