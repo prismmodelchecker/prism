@@ -248,15 +248,21 @@ public class ProbModelChecker extends NonProbModelChecker
 		// Get info from R operator
 		OpRelOpBound opInfo = expr.getRelopBoundInfo(constantValues);
 		
-		// Get rewards
-		Object rs = expr.getRewardStructIndex();
-		JDDNode stateRewards = getStateRewardsByIndexObject(rs, model, constantValues);
-		JDDNode transRewards = getTransitionRewardsByIndexObject(rs, model, constantValues);
-		// Instantaneous-reward properties (e.g. R=?[I=k]) look up a single state's reward
-		// rather than cumulating rewards, so negative rewards are not an issue there
-		if (!Expression.usesInstantaneousReward(expr.getExpression())) {
-			checkNegativeRewards(stateRewards, "State");
-			checkNegativeRewards(transRewards, "Transition");
+		// Get rewards (dereferencing statesOfInterest if they are missing or invalid)
+		JDDNode stateRewards, transRewards;
+		try {
+			Object rs = expr.getRewardStructIndex();
+			stateRewards = getStateRewardsByIndexObject(rs, model, constantValues);
+			transRewards = getTransitionRewardsByIndexObject(rs, model, constantValues);
+			// Instantaneous-reward properties (e.g. R=?[I=k]) look up a single state's reward
+			// rather than cumulating rewards, so negative rewards are not an issue there
+			if (!Expression.usesInstantaneousReward(expr.getExpression())) {
+				checkNegativeRewards(stateRewards, "State");
+				checkNegativeRewards(transRewards, "Transition");
+			}
+		} catch (PrismException e) {
+			JDD.Deref(statesOfInterest);
+			throw e;
 		}
 
 		// Print a warning if Rmin/Rmax used

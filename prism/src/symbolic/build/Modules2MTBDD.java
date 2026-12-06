@@ -200,6 +200,14 @@ public class Modules2MTBDD extends PrismNativeComponent
 		{
 			rewards = new JDDNode[modulesFile.getNumRewardStructs()];
 		}
+
+		/** Deref the dds (if not null) */
+		public void clear()
+		{
+			JDD.DerefNonNull(guards);
+			JDD.DerefNonNull(trans);
+			JDD.DerefArrayNonNull(rewards);
+		}
 	}
 
 	/**
@@ -221,6 +229,18 @@ public class Modules2MTBDD extends PrismNativeComponent
 		{
 			synchs = new ComponentDDs[n];
 			allSynchs = new HashSet<String>();
+		}
+
+		/** Deref the dds (if not null) */
+		public void clear()
+		{
+			if (ind != null)
+				ind.clear();
+			for (ComponentDDs compDDs : synchs) {
+				if (compDDs != null)
+					compDDs.clear();
+			}
+			JDD.DerefNonNull(id);
 		}
 	}
 	
@@ -895,7 +915,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 		}
 		
 		// build state and transition rewards
-		computeRewards(sysDDs);
+		try {
+			computeRewards(sysDDs);
+		} catch (PrismException e) {
+			sysDDs.clear();
+			throw e;
+		}
 		
 		// now, for all model types, transition matrix can be built by summing over all actions
 		// also build transition rewards at the same time
@@ -1041,12 +1066,17 @@ public class Modules2MTBDD extends PrismNativeComponent
 		m = modulesFile.getModuleIndex(sys.getName());
 		module = modulesFile.getModule(m);
 		
-		// build mtbdd for independent bit
-		sysDDs.ind = translateModule(m, module, "", 0);
-		// build mtbdd for each synchronising action
-		for (i = 0; i < numSynchs; i++) {
-			synch = synchs.get(i);
-			sysDDs.synchs[i] = translateModule(m, module, synch, synchMin[i]);
+		try {
+			// build mtbdd for independent bit
+			sysDDs.ind = translateModule(m, module, "", 0);
+			// build mtbdd for each synchronising action
+			for (i = 0; i < numSynchs; i++) {
+				synch = synchs.get(i);
+				sysDDs.synchs[i] = translateModule(m, module, synch, synchMin[i]);
+			}
+		} catch (PrismException e) {
+			sysDDs.clear();
+			throw e;
 		}
 		// store identity matrix
 		sysDDs.id = moduleIdentities[m].copy();
@@ -1084,7 +1114,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 			
 			// construct mtbdds for next operand
-			sysDDs2 = translateSystemDefnRec(sys.getOperand(i), newSynchMin);
+			try {
+				sysDDs2 = translateSystemDefnRec(sys.getOperand(i), newSynchMin);
+			} catch (PrismException e) {
+				sysDDs.clear();
+				throw e;
+			}
 			// move sysDDs (operands composed so far) into sysDDs1
 			sysDDs1 = sysDDs;
 			// we are going to combine sysDDs1 and sysDDs2 and put the result into sysDDs
@@ -1130,7 +1165,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 		for (i = 1; i < sys.getNumOperands(); i++) {
 		
 			// construct mtbdds for next operand
-			sysDDs2 = translateSystemDefnRec(sys.getOperand(i), synchMin);
+			try {
+				sysDDs2 = translateSystemDefnRec(sys.getOperand(i), synchMin);
+			} catch (PrismException e) {
+				sysDDs.clear();
+				throw e;
+			}
 			// move sysDDs (operands composed so far) into sysDDs1
 			sysDDs1 = sysDDs;
 			// we are going to combine sysDDs1 and sysDDs2 and put the result into sysDDs
@@ -1186,7 +1226,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 		}
 		
 		// construct mtbdds for second operand
-		sysDDs2 = translateSystemDefnRec(sys.getOperand2(), newSynchMin);
+		try {
+			sysDDs2 = translateSystemDefnRec(sys.getOperand2(), newSynchMin);
+		} catch (PrismException e) {
+			sysDDs1.clear();
+			throw e;
+		}
 		
 		// create object to store mtbdds
 		sysDDs = new SystemDDs(numSynchs);
@@ -1490,8 +1535,15 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 			// if so translate
 			if (match) {
-				// store in array
-				commandsDDs[l] = translateCommand(m, module, l, command);
+				// store in array (on error, deref those for earlier commands)
+				try {
+					commandsDDs[l] = translateCommand(m, module, l, command);
+				} catch (PrismException e) {
+					for (int l2 = 0; l2 < l; l2++) {
+						commandsDDs[l2].clear();
+					}
+					throw e;
+				}
 			}
 			// otherwise use 0
 			else {
