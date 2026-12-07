@@ -2076,7 +2076,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 		int h = varList.getHigh(v);
 		// create dd
 		JDDNode tmp1 = JDD.Constant(0);
-		for (int j = l; j <= h; j++) {
+		for (long j = l; j <= h; j++) {
 			tmp1 = JDD.SetVectorElement(tmp1, varDDColVars[v], j - l, j);
 		}
 		JDDNode tmp2 = translateExpression(c.getExpression(i));

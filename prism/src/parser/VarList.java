@@ -398,7 +398,7 @@ public class VarList
 	 */
 	public List<Values> getAllValues(List<String> vars) throws PrismLangException
 	{
-		int i, j, k, n, lo, hi;
+		int i, j, n, lo, hi;
 		Vector<Values> allValues;
 		Values vals, valsNew;
 
@@ -421,9 +421,9 @@ public class VarList
 				n = allValues.size();
 				for (j = 0; j < n; j++) {
 					vals = allValues.get(j);
-					for (k = lo + 1; k < hi + 1; k++) {
+					for (long k = (long) lo + 1; k <= hi; k++) {
 						valsNew = new Values(vals);
-						valsNew.setValue(var, getType(i).castValueTo(k, ec.getEvaluationMode()));
+						valsNew.setValue(var, getType(i).castValueTo((int) k, ec.getEvaluationMode()));
 						allValues.add(valsNew);
 					}
 					vals.addValue(var, getType(i).castValueTo(lo, ec.getEvaluationMode()));
@@ -463,9 +463,9 @@ public class VarList
 				int n = allStates.size();
 				for (int j = 0; j < n; j++) {
 					state = allStates.get(j);
-					for (int k = lo + 1; k < hi + 1; k++) {
+					for (long k = (long) lo + 1; k <= hi; k++) {
 						stateNew = new State(state);
-						stateNew.setValue(i, getType(i).castValueTo(k, ec.getEvaluationMode()));
+						stateNew.setValue(i, getType(i).castValueTo((int) k, ec.getEvaluationMode()));
 						allStates.add(stateNew);
 					}
 					state.setValue(i, getType(i).castValueTo(lo, ec.getEvaluationMode()));

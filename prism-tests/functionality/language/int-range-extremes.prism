@@ -1,0 +1,14 @@
+// Integer variables whose ranges end at the extremes of the int type
+// (Integer.MAX_VALUE / Integer.MIN_VALUE). Loops over a variable's range
+// that use an int counter overflow here, which made the symbolic engines
+// hang (model construction and checks of relational operators/variables).
+
+dtmc
+
+module M
+	s : [0..1] init 0;
+	x : [2147483645..2147483647] init 2147483645;
+	y : [-2147483647-1..-2147483646] init -2147483646;
+	[] s=0 -> 0.5:(s'=1)&(x'=2147483646)&(y'=-2147483647) + 0.5:(s'=1)&(x'=2147483647)&(y'=-2147483647-1);
+	[] s=1 -> true;
+endmodule

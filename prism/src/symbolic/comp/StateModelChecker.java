@@ -573,7 +573,8 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 
 			ExpressionVar e1;
 			Expression e2;
-			int i, j, l, h, v;
+			int i, l, h, v;
+			long j;
 			e1 = (ExpressionVar) expr1;
 			e2 = expr2;
 			// get var's index
@@ -599,7 +600,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				dd = JDD.Not(dd);
 				break;
 			case ExpressionBinaryOp.GT:
-				for (j = i + 1; j <= h; j++)
+				for (j = (long) i + 1; j <= h; j++)
 					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
 				break;
 			case ExpressionBinaryOp.GE:
@@ -607,7 +608,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
 				break;
 			case ExpressionBinaryOp.LT:
-				for (j = i - 1; j >= l; j--)
+				for (j = (long) i - 1; j >= l; j--)
 					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
 				break;
 			case ExpressionBinaryOp.LE:
@@ -625,7 +626,8 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 
 			Expression e1;
 			ExpressionVar e2;
-			int i, j, l, h, v;
+			int i, l, h, v;
+			long j;
 			e1 = expr1;
 			e2 = (ExpressionVar) expr2;
 			// get var's index
@@ -651,7 +653,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				dd = JDD.Not(dd);
 				break;
 			case ExpressionBinaryOp.GT:
-				for (j = i - 1; j >= l; j--)
+				for (j = (long) i - 1; j >= l; j--)
 					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
 				break;
 			case ExpressionBinaryOp.GE:
@@ -659,7 +661,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
 				break;
 			case ExpressionBinaryOp.LT:
-				for (j = i + 1; j <= h; j++)
+				for (j = (long) i + 1; j <= h; j++)
 					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
 				break;
 			case ExpressionBinaryOp.LE:
@@ -1058,7 +1060,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	protected StateValues checkExpressionVar(ExpressionVar expr, JDDNode statesOfInterest) throws PrismException
 	{
 		String s;
-		int v, l, h, i;
+		int v, l, h;
 		JDDNode dd;
 
 		// it's generally more efficient not to restrict to statesOfInterest here
@@ -1076,8 +1078,8 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		h = varList.getHigh(v);
 		// create dd
 		dd = JDD.Constant(0);
-		for (i = l; i <= h; i++) {
-			dd = JDD.SetVectorElement(dd, varDDRowVars[v], i - l, i);
+		for (long j = l; j <= h; j++) {
+			dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, j);
 		}
 
 		return new StateValuesMTBDD(dd, model);
