@@ -65,10 +65,13 @@ However, the reward structures for PTAs are restricted to only include state and
 Formally, the class of PTAs with this kind of reward structure is sometimes called *linearly priced PTAs* (see e.g. [[KNPS06](../Reference/References.md#KNPS06)]).
 
 **Restrictions:**
-Expressions in PTA models that include reference to clocks, whether in guards or invariants, must satisfy certain conditions to facilitate model checking. In particular, references to clocks must appear as conjunctions of *simple clock constraints*, i.e., conjunctions of expressions of the form `x~c` or `x~y` where `x` and `y` are clocks, `c` is an integer-valued expression and `~` is one of `<`, `<=`, `>=`, `>` or `=`.
+Expressions in PTA models that include reference to clocks, whether in guards or invariants, must satisfy certain conditions to facilitate model checking.
+In particular, in each location, a guard or invariant must reduce to a conjunction of *clock constraints* of the form `x~c` or `x~y`,
+where `x` and `y` are clocks, `c` is an integer-valued expression and `~` is one of `<`, `<=`, `>=`, `>` or `=`.
 Clock resets must set a clock to a non-negative integer value that is constant,
 such as `(x'=0)` or `(x'=K)` for an integer constant `K`:
 it cannot depend on the values of other variables or clocks.
+The [syntax reference](../Reference/PRISMLanguageSyntax.md#clocks) gives the precise rules.
 
 PRISM makes several assumptions about PTAs, regardless of the engine used.
 
@@ -137,7 +140,9 @@ For the digital clocks engine:
 - Arithmetic expressions in properties, such as `1 - Pmin=? [ F target ]`, are allowed.
 - Clock constraints in both models and properties
   cannot use **strict** comparison operators
-  (e.g., `x<=5` is allowed, but `x<5` is not).
+  (e.g., `x<=5` is allowed, but `x<5` is not),
+  or compare two clocks (e.g., `x<=y`).
+  On the other hand, guards and invariants can use other Boolean combinations of comparisons of clocks (e.g., `x<=1 | x>=2` or `x!=1`).
 - In both models and properties, **diagonal** clock constraints are not allowed,
   i.e., those containing references to two clocks, such as `x<=y`.
 

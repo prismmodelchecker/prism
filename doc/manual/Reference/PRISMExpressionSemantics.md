@@ -19,7 +19,7 @@ The type of an expression comes from its parts:
 
 - **Literals:** `true` and `false` are `bool`; a number without a decimal point or exponent, such as `42`, is an `int`;
   any other number, such as `0.5` or `1e-3`, is a `double` ([literals](PRISMLanguageSyntax.md#literals)).
-- **Variables:** a variable with a range, such as `x : [0..10]`, is an `int`, and a `bool` variable is a `bool`
+- **Variables:** a variable with a range, such as `x : [0..10]`, or of type `int`, is an `int`, and a `bool` variable is a `bool`
   ([variables](../ThePRISMLanguage/Variables.md#variable-declarations)).
   Clocks in [PTAs](../ModelTypes/Real-timeModels.md) have their own type, `clock`,
   which can only be used in the restricted ways described under [clocks](#clocks).
@@ -67,7 +67,7 @@ and for [parametric model checking](../RunningPRISM/ParametricModelChecking.md) 
   A comparison with NaN is `false`, except `!=`, which is `true`; so `0/0=0/0` is `false`.
   The two zeros of IEEE 754 are equal: `0.0=-0.0` is `true`.
   Some places where a model uses a value, such as a probability or a reward, require it to be finite:
-  see [where values are used](#values-in-models).
+  see [below](#values-in-models).
 
 The [symbolic engines](../ConfiguringPRISM/ComputationEngines.md) (MTBDD, sparse and hybrid)
 store all values, including integers and Booleans, as `double`s in MTBDDs,
@@ -107,12 +107,22 @@ and `? :` with a condition that does not depend on the parameters.
 ## Expression evaluation
 
 An expression in a model or a property is evaluated in a state of the model, using the values of the
-state's variables and of the constants. An expression in a model is evaluated in every reachable state.
-One in a property is evaluated in the states that model checking needs: for example, the property
+state's variables and of the constants. An expression in a model is evaluated in every reachable state
+where it is used: for example, a guard in every reachable state,
+but the expressions in a command's update only in the states where the command is enabled.
+An expression in a property is evaluated in the states that model checking needs: for example, the property
 itself in the initial state, and the argument of `F` in a `P` operator in every reachable state.
+
 An error when evaluating an expression in one of these states, such as an
 [integer overflow](#floating-point) or [`mod`](#mod) by zero, stops model construction or model checking,
 and PRISM reports the error. Errors in other states, such as unreachable ones, are ignored.
+
+<a id="values-in-models"></a>
+Some uses of an expression in a model also put conditions on its value in these states:
+for example, probabilities must sum to one, rewards must be finite,
+and the new value of a variable must lie within its range.
+These are given in the model semantics reference, for [updates](PRISMModelSemantics.md#conditions-on-updates)
+and [rewards](PRISMModelSemantics.md#rewards).
 
 Constants are evaluated once, before the model is built or any property is checked.
 An error in the definition of a constant is always reported, even if the constant is not used:
@@ -130,6 +140,10 @@ So an operand that is not evaluated cannot cause an error, and `x>0 & mod(y,x)=0
 
 <a id="operators"></a>
 ## Operators
+
+We now explain the typing rules and semantics of the PRISM language's **operators**,
+and then its built-in **functions**, focusing on the core types `bool`, `int` and `double`.
+A subsequent section describes how [clocks](#clocks) are handled.
 
 In the tables below, "number" means `int` or `double`.
 Where an operator takes two numbers and one is a `double`, the other is [converted](#type-conversions) to a `double` first.
@@ -226,36 +240,15 @@ In [exact evaluation](#exact), `log` is an error.
 
 The function `multi` (in properties) is described on the [syntax page](PRISMLanguageSyntax.md#functions).
 
-<a id="values-in-models"></a>
-## Where values are used
-
-Some uses of an expression in a model put extra conditions on its value,
-which are checked in each reachable state:
-
-- a probability must be between 0 and 1, and the probabilities of each command must sum to 1
-  ([commands](../ThePRISMLanguage/ModulesAndCommands.md));
-- a rate in a CTMC must be finite and non-negative ([CTMCs](../ThePRISMLanguage/ContinuousTime.md));
-- a reward must be finite and non-negative ([rewards](../ThePRISMLanguage/CostsAndRewards.md));
-- the new value of a variable must lie within its range ([variables](../ThePRISMLanguage/Variables.md)).
-
 <a id="clocks"></a>
 ## Clocks
 
 In [PTAs](../ModelTypes/Real-timeModels.md), variables can have type `clock`.
 The value of a clock is a non-negative real number, which increases as time passes,
 at the same rate for all clocks, and can be reset by updates.
-Expressions can use clocks only in the following ways:
-
-- **Comparisons:** a clock can be compared with an `int` expression (`x<=5`, `x>=K`)
-  or with another clock (`x<=y`), using `<`, `<=`, `>=`, `>` or `=`, which gives a `bool`.
-  This is the only operation on clocks: they cannot be used in arithmetic (`x+1`, `x-y`)
-  or in functions, or be compared with a `double` (`x<=1.5`).
-- **Guards and invariants:** comparisons involving clocks can only be combined with `&`,
-  with each other and with conditions that do not involve clocks, as in `s=0 & x>=1 & x<=y`.
-  They cannot be negated or compared with `!=`, or be used in `|`, `=>` or `? :`.
-- **Updates:** a clock can only be reset to a constant, non-negative `int` value,
-  such as `(x'=0)` or `(x'=K)` for an `int` constant `K`; it cannot depend on other variables or clocks.
-- **Rewards** cannot refer to clocks ([PTA rewards](../ModelTypes/Real-timeModels.md#modelling)).
-- **Properties** can refer to clocks only with the digital clocks engine.
-  Depending on the engine, there are further restrictions, such as no strict comparisons (`x<5`)
-  or comparisons of two clocks: see [PTA solution methods](../ModelTypes/Real-timeModels.md#solution-methods).
+Clocks can only be compared, with an `int` expression (`x<=5`, `x>=K`) or with another clock (`x<=y`),
+which gives a `bool` with the usual meaning.
+Guards and invariants must reduce to [clock constraints](PRISMLanguageSyntax.md#clocks),
+and the syntax reference gives this and the other restrictions on clocks.
+Properties can refer to clocks only with the digital clocks engine:
+see [PTA solution methods](../ModelTypes/Real-timeModels.md#solution-methods).

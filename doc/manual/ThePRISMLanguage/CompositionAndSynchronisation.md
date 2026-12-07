@@ -220,8 +220,8 @@ placed at the end of the model description, which should contain a process-algeb
 This expression should feature each module exactly once, and can use the following (CSP-based) operators:
 
 - `M1 || M2`: alphabetised parallel composition of modules `M1` and `M2` (synchronising on only actions appearing in both `M1` and `M2`)
-- `M1 ||| M2`: asynchronous parallel composition of `M1` and `M2` (fully interleaved, no synchronisation)
-- `M1 |[a,b,...]| M2`: restricted parallel composition of modules `M1` and `M2` (synchronising only on actions from the set {`a`, `b`,...})
+- `M1 ||| M2`: asynchronous (interleaved) parallel composition of `M1` and `M2` (no synchronisation)
+- `M1 |[a,b,...]| M2`: generalised parallel composition of modules `M1` and `M2` (synchronising only on actions from the set {`a`, `b`,...})
 - `M / {a,b,...}`: hiding of actions {`a`, `b`, ...} in module `M`
 - `M {a<-b,c<-d,...}`: renaming of actions `a` to `b`, `c` to `d`, etc. in module `M`
 
@@ -229,7 +229,7 @@ The first two types of parallel composition (`||` and `|||`) are associative and
 When evaluating the expression, the hiding and renaming operators bind more tightly than the three parallel composition operators.
 Of those, `|[a,b,...]|` binds most tightly, then `||`, then `|||`,
 so for example `M1 ||| M2 || M3` means `M1 ||| (M2 || M3)`.
-Restricted parallel composition is left associative:
+Generalised parallel composition is left associative:
 `M1 |[a]| M2 |[b]| M3` means `(M1 |[a]| M2) |[b]| M3`.
 It is usually clearer to use parentheses to specify the order in which modules are composed.
 
@@ -241,5 +241,6 @@ Some examples of expressions which could be included in the `system ... endsyste
 
 When no parallel composition is specified by the user,
 PRISM implicitly assumes an expression of the form `M1 || M2 || ...` containing all of the modules in the model.
-For a more formal definition of the process algebra operators described above, check the semantics of the PRISM language, available from the "[Documentation](https://www.prismmodelchecker.org/doc/)" section of the PRISM website.
+For a formal definition of these operators and the resulting transitions,
+see the [semantics reference](../Reference/PRISMModelSemantics.md#system-composition).
 

@@ -67,6 +67,11 @@ Other than this, the values of `l` and `h` are unobservable.
 The above two styles of definition can also be mixed
 to specify a combined set of observables.
 
+States with the same observation must have the same available actions,
+since a strategy cannot tell them apart.
+PRISM checks this when it builds a POMDP, and also requires the actions to occur in the same order
+among the choices of each such state, reporting an error otherwise.
+
 <a id="poptas"></a>
 
 **POPTAs:**
