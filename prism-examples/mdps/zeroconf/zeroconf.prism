@@ -262,6 +262,6 @@ const double err; // cost associated with using a IP address already in use
 
 rewards
 	[time] true : 1;
-	[send] l=3 & mess=0 & y=CONSEC & probes=1 & ip=1 : err;
+	[send] l=3 & mess=0 & x=CONSEC & probes=1 & ip=1 : err;
 endrewards
 
