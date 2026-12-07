@@ -57,7 +57,7 @@ module packet1
 endmodule
 
 // construct further channels' packets through renaming
-module packet2=packet1[packet1=packet2,chan1=chan2] endmodule
+module packet2=packet1[packet1=packet2,send1=send2,chan1=chan2] endmodule
 
 // priority of packets for first channel
 module priority1
@@ -92,7 +92,7 @@ module channel1
 endmodule
 
 // construct further channels through renaming
-module channel2=channel1[chan1=chan2,send1=send2,p1=p2,r1=r2] endmodule
+module channel2=channel1[chan1=chan2,p1=p2,r1=r2] endmodule
 
 // reward structure for number of dropped packets
 // (need to be careful as we update k and t at the start of the time slot)
