@@ -257,8 +257,8 @@ public class ProbModelChecker extends NonProbModelChecker
 			// Instantaneous-reward properties (e.g. R=?[I=k]) look up a single state's reward
 			// rather than cumulating rewards, so negative rewards are not an issue there
 			if (!Expression.usesInstantaneousReward(expr.getExpression())) {
-				checkNegativeRewards(stateRewards, "State");
-				checkNegativeRewards(transRewards, "Transition");
+				checkNegativeRewards(rs, stateRewards, false);
+				checkNegativeRewards(rs, transRewards, true);
 			}
 		} catch (PrismException e) {
 			JDD.Deref(statesOfInterest);

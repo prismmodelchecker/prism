@@ -51,6 +51,7 @@ import parser.type.*;
 import parser.visitor.ReplaceLabels;
 import prism.*;
 import prism.Filter;
+import simulator.ModulesFileModelGenerator;
 import symbolic.model.ModelSymbolic;
 import symbolic.model.NondetModel;
 import symbolic.states.StateListMTBDD;
@@ -1922,14 +1923,83 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	/**
 	 * Check that rewards contained in an MTBDD are non-negative.
 	 * Throws an exception (with explanatory message) if negative rewards are found.
+	 * Where possible, the message is the same as the explicit engine's, giving a state,
+	 * the value and the reward item (see {@link #explainNegativeRewards(Object, JDDNode, boolean)}).
+	 * @param rs The reward struct index object (as for {@link #getStateRewardsByIndexObject(Object, Model, Values)})
 	 * @param rewards The rewards MTBDD to check
-	 * @param rewardType A string describing the type of rewards: "State" or "Transition"
+	 * @param trans Whether these are transition (rather than state) rewards
 	 */
-	public void checkNegativeRewards(JDDNode rewards, String rewardType) throws PrismException
+	public void checkNegativeRewards(Object rs, JDDNode rewards, boolean trans) throws PrismException
 	{
 		double rmin = JDD.FindMin(rewards);
 		if (rmin < 0) {
-			throw new PrismException(rewardType + " rewards are negative (" + rmin + ") for some states");
+			explainNegativeRewards(rs, rewards, trans);
+			throw new PrismException((trans ? "Transition" : "State") + " rewards are negative (" + rmin + ") for some states");
+		}
+	}
+
+	/**
+	 * For rewards that are negative in some state, throw the same error as the explicit engine
+	 * (naming a state, the value and the reward item), by evaluating the rewards of one such state
+	 * using the PRISM model. This is only done when the model being checked is the one built from
+	 * the currently loaded PRISM model (e.g., not a product); otherwise, it does nothing.
+	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
+	 */
+	private void explainNegativeRewards(Object rs, JDDNode rewards, boolean trans) throws PrismException
+	{
+		if (prism.getModelSource() != Prism.ModelSource.PRISM_MODEL || prism.getPRISMModel() == null) {
+			return;
+		}
+		ModulesFile modulesFile = prism.getPRISMModel();
+		// (explicit exploration does not support system...endsystem)
+		if (varList.getNumVars() != modulesFile.getNumVars() || modulesFile.getSystemDefn() != null) {
+			return;
+		}
+		// Get the (0-indexed) reward structure index
+		int r;
+		if (rs == null) {
+			r = 0;
+		} else if (rs instanceof Expression) {
+			r = ((Expression) rs).evaluateInt(constantValues) - 1;
+		} else if (rs instanceof String) {
+			r = modulesFile.getRewardStructIndex((String) rs);
+		} else {
+			return;
+		}
+		if (r < 0 || r >= modulesFile.getNumRewardStructs()) {
+			return;
+		}
+		// Find a (reachable) state with a negative reward
+		JDDNode neg = JDD.LessThan(rewards.copy(), 0);
+		if (trans) {
+			neg = JDD.ThereExists(neg, allDDColVars);
+			if (model instanceof NondetModel) {
+				neg = JDD.ThereExists(neg, ((NondetModel) model).getAllDDNondetVars());
+			}
+		}
+		if (reach != null) {
+			neg = JDD.And(neg, reach.copy());
+		}
+		if (neg.equals(JDD.ZERO)) {
+			JDD.Deref(neg);
+			return;
+		}
+		JDDNode stateDD = JDD.RestrictToFirst(neg, allDDRowVars);
+		State state;
+		try {
+			state = Model.convertBddToState(stateDD, allDDRowVars, varList);
+		} finally {
+			JDD.Deref(stateDD);
+		}
+		// Evaluate its rewards explicitly, with negative values disallowed (which throws the error)
+		ModulesFileModelGenerator<Double> modelGen = ModulesFileModelGenerator.createForDoubles((ModulesFile) modulesFile.deepCopy(), this);
+		if (!trans) {
+			modelGen.getStateReward(r, state, false);
+		} else {
+			modelGen.exploreState(state);
+			for (int i = 0; i < modelGen.getNumChoices(); i++) {
+				modelGen.getStateActionReward(r, state, modelGen.getChoiceAction(i), false);
+			}
 		}
 	}
 

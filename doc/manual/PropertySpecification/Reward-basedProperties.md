@@ -38,7 +38,8 @@ Precise definitions for most of these can be found in, for example,
 [[KNP07a](../Reference/References.md#KNP07a)] (for DTMCs and CTMCs) or [[FKNP11](../Reference/References.md#FKNP11)] (for MDPs).
 
 For all but instantaneous reward properties,
-it is required that rewards are non-negative.
+it is required that rewards are non-negative in all reachable states
+(otherwise, PRISM reports an error).
 
 <a id="reachability"></a>
 ## "Reachability reward" properties

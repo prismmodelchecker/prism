@@ -352,8 +352,8 @@ public class NondetModelChecker extends NonProbModelChecker
 			// Instantaneous-reward properties (e.g. R=?[I=k]) look up a single state's reward
 			// rather than cumulating rewards, so negative rewards are not an issue there
 			if (!Expression.usesInstantaneousReward(expr.getExpression())) {
-				checkNegativeRewards(stateRewards, "State");
-				checkNegativeRewards(transRewards, "Transition");
+				checkNegativeRewards(rs, stateRewards, false);
+				checkNegativeRewards(rs, transRewards, true);
 			}
 		} catch (PrismException e) {
 			JDD.Deref(statesOfInterest);
@@ -863,7 +863,7 @@ public class NondetModelChecker extends NonProbModelChecker
 				throw new PrismNotSupportedException("Multi-objective model checking does not support state rewards; please convert to transition rewards");
 			}
 			JDDNode transRewards = getTransitionRewardsByIndexObject(rs, model, constantValues);
-			checkNegativeRewards(transRewards, "Transition");
+			checkNegativeRewards(rs, transRewards, true);
 			transRewardsList.add(transRewards);
 		}
 
