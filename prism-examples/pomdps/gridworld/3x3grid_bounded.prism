@@ -35,7 +35,7 @@ module grid
 	// move around the grid
 	[east] started & !target -> (x'=min(x+1,N-1));
 	[west] started & !target -> (x'=max(x-1,0));
-	[north] started & !target -> (x'=min(y+1,N-1));
+	[north] started & !target -> (y'=min(y+1,N-1));
 	[south] started & !target -> (y'=max(y-1,0));
 	
 	// reached target
