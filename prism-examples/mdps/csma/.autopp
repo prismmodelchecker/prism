@@ -1,9 +1,7 @@
 #!/bin/csh
 
 foreach N ( 2 3 4 )
-  foreach K ( 2 4 6 )
-    echo "Generating for N=$N and K=$K"
-    prismpp .csmaN_K.prism.pp $N $K >! csma$N"_"$K.prism
-  end
+  echo "Generating for N=$N"
+  prismpp .csmaN.prism.pp $N >! csma$N.prism
 end
 

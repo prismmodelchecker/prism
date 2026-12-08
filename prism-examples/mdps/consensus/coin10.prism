@@ -27,7 +27,7 @@ module process1
 	coin1 : [0..1];	
 
 	// flip coin
-	[] (pc1=0)  -> 0.5 : (coin1'=0) & (pc1'=1) + 0.5 : (coin1'=1) & (pc1'=1);
+	[] (pc1=0)  -> (coin1' = 0.5:0 + 0.5:1) & (pc1'=1);
 	// write tails -1  (reset coin to add regularity)
 	[] (pc1=1) & (coin1=0) & (counter>0) -> (counter'=counter-1) & (pc1'=2) & (coin1'=0);
 	// write heads +1 (reset coin to add regularity)

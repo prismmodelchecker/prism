@@ -2,6 +2,11 @@ This case study is based on the synchronous leader election protocol of Itai & R
 
 For more information, see: https://www.prismmodelchecker.org/casestudies/synchronous_leader/
 
+model files leaderN.prism
+property file: leader.props
+
+where N is the number of processes and the constant K is the range of the probabilistic choice
+
 =====================================================================================
 
 [IR90]

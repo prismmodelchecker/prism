@@ -7,8 +7,9 @@ mdp
 // in digital clocks approach and suppose a station only sends one message
 
 // actual parameters
-const int N = 4; // number of processes
-const int K = 4; // exponential backoff limit
+#const N#
+const int N = #N#; // number of processes
+const int K; // exponential backoff limit
 const int slot = 2*sigma; // length of slot
 const int M = floor(pow(2, K))-1 ; // max number of slots to wait
 //const int lambda=782;
@@ -32,28 +33,24 @@ module bus
 	y2 : [0..sigma+1]; // time since second send (used to find time until collision detected)
 	
 	// a sender sends (ok - no other message being sent)
-	[send1] (b=0) -> (b'=1);
-	[send2] (b=0) -> (b'=1);
-	[send3] (b=0) -> (b'=1);
-	[send4] (b=0) -> (b'=1);
+	#for i=1:N#
+	[send#i#] (b=0) -> (b'=1);
+	#end#
 	
 	// a sender sends (bus busy - collision)
-	[send1] (b=1|b=2) & (y1<sigma) -> (b'=2);
-	[send2] (b=1|b=2) & (y1<sigma) -> (b'=2);
-	[send3] (b=1|b=2) & (y1<sigma) -> (b'=2);
-	[send4] (b=1|b=2) & (y1<sigma) -> (b'=2);
+	#for i=1:N#
+	[send#i#] (b=1|b=2) & (y1<sigma) -> (b'=2);
+	#end#
 	
 	// finish sending
-	[end1] (b=1) -> (b'=0) & (y1'=0);
-	[end2] (b=1) -> (b'=0) & (y1'=0);
-	[end3] (b=1) -> (b'=0) & (y1'=0);
-	[end4] (b=1) -> (b'=0) & (y1'=0);
+	#for i=1:N#
+	[end#i#] (b=1) -> (b'=0) & (y1'=0);
+	#end#
 	
 	// bus busy
-	[busy1] (b=1|b=2) & (y1>=sigma) -> (b'=b);  
-	[busy2] (b=1|b=2) & (y1>=sigma) -> (b'=b);  
-	[busy3] (b=1|b=2) & (y1>=sigma) -> (b'=b);  
-	[busy4] (b=1|b=2) & (y1>=sigma) -> (b'=b);  
+	#for i=1:N#
+	[busy#i#] (b=1|b=2) & (y1>=sigma) -> (b'=b);  
+	#end#
 	
 	// collision detected
 	[cd] (b=2) & (y2<=sigma) -> (b'=0) & (y1'=0) & (y2'=0);
@@ -97,11 +94,8 @@ module station1
 	[cd] !(s1=1) -> (s1'=s1); // add loop for collision detection when not important
 	
 	// set backoff (no time can pass in this state)
-	// probability depends on which transmission this is (cd1)
-	[] s1=2 & cd1=1 ->  1/2 : (s1'=3) & (bc1'=0) + 1/2 : (s1'=3) & (bc1'=1) ;
-	[] s1=2 & cd1=2 ->  1/4 : (s1'=3) & (bc1'=0) + 1/4 : (s1'=3) & (bc1'=1) + 1/4 : (s1'=3) & (bc1'=2) + 1/4 : (s1'=3) & (bc1'=3) ;
-	[] s1=2 & cd1=3 ->  1/8 : (s1'=3) & (bc1'=0) + 1/8 : (s1'=3) & (bc1'=1) + 1/8 : (s1'=3) & (bc1'=2) + 1/8 : (s1'=3) & (bc1'=3) + 1/8 : (s1'=3) & (bc1'=4) + 1/8 : (s1'=3) & (bc1'=5) + 1/8 : (s1'=3) & (bc1'=6) + 1/8 : (s1'=3) & (bc1'=7) ;
-	[] s1=2 & cd1=4 ->  1/16 : (s1'=3) & (bc1'=0) + 1/16 : (s1'=3) & (bc1'=1) + 1/16 : (s1'=3) & (bc1'=2) + 1/16 : (s1'=3) & (bc1'=3) + 1/16 : (s1'=3) & (bc1'=4) + 1/16 : (s1'=3) & (bc1'=5) + 1/16 : (s1'=3) & (bc1'=6) + 1/16 : (s1'=3) & (bc1'=7) + 1/16 : (s1'=3) & (bc1'=8) + 1/16 : (s1'=3) & (bc1'=9) + 1/16 : (s1'=3) & (bc1'=10) + 1/16 : (s1'=3) & (bc1'=11) + 1/16 : (s1'=3) & (bc1'=12) + 1/16 : (s1'=3) & (bc1'=13) + 1/16 : (s1'=3) & (bc1'=14) + 1/16 : (s1'=3) & (bc1'=15) ;
+	// the number of slots to wait is chosen uniformly, from a range that depends on which transmission this is (cd1)
+	[] s1=2 & cd1>0 -> (s1'=3) & (bc1'=unif([0..floor(pow(2,cd1))-1]));
 	
 	// wait until backoff counter reaches 0 then send again
 	[time] (s1=3) & (x1<slot) -> (x1'=x1+1); // let time pass (in slot)
@@ -117,9 +111,9 @@ endmodule
 //----------------------------------------------------------------------------------------------------------------------------
 
 // construct further stations through renaming
-module station2=station1[s1=s2,x1=x2,cd1=cd2,bc1=bc2,send1=send2,busy1=busy2,end1=end2] endmodule
-module station3=station1[s1=s3,x1=x3,cd1=cd3,bc1=bc3,send1=send3,busy1=busy3,end1=end3] endmodule
-module station4=station1[s1=s4,x1=x4,cd1=cd4,bc1=bc4,send1=send4,busy1=busy4,end1=end4] endmodule
+#for i=2:N#
+module station#i#=station1[s1=s#i#,x1=x#i#,cd1=cd#i#,bc1=bc#i#,send1=send#i#,busy1=busy#i#,end1=end#i#] endmodule
+#end#
 
 //----------------------------------------------------------------------------------------------------------------------------
 
@@ -131,10 +125,10 @@ endrewards
 //----------------------------------------------------------------------------------------------------------------------------
 
 // labels/formulae
-label "all_delivered" = s1=4&s2=4&s3=4&s4=4;
-label "one_delivered" = s1=4|s2=4|s3=4|s4=4;
-label "collision_max_backoff" = (cd1=K & s1=1 & b=2)|(cd2=K & s2=1 & b=2)|(cd3=K & s3=1 & b=2)|(cd4=K & s4=1 & b=2);
-formula min_backoff_after_success = min(s1=4?cd1:K+1,s2=4?cd2:K+1,s3=4?cd3:K+1,s4=4?cd4:K+1);
-formula min_collisions = min(cd1,cd2,cd3,cd4);
-formula max_collisions = max(cd1,cd2,cd3,cd4);
+label "all_delivered" = #& i=1:N#s#i#=4#end#;
+label "one_delivered" = #| i=1:N#s#i#=4#end#;
+label "collision_max_backoff" = #| i=1:N#(cd#i#=K & s#i#=1 & b=2)#end#;
+formula min_backoff_after_success = min(#, i=1:N#s#i#=4?cd#i#:K+1#end#);
+formula min_collisions = min(#, i=1:N#cd#i##end#);
+formula max_collisions = max(#, i=1:N#cd#i##end#);
 

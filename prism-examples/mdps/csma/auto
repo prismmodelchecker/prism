@@ -1,12 +1,12 @@
 #!/bin/csh
 
-prism csma2_2.prism csma.props -const k=1 -s
-prism csma2_4.prism csma.props -const k=1 -s
-prism csma2_6.prism csma.props -const k=1 -s
-prism csma3_2.prism csma.props -const k=1 -s
-prism csma3_4.prism csma.props -const k=1 -s
-#prism csma3_6.prism csma.props -const k=1 -s
-prism csma4_2.prism csma.props -const k=1 -s
-#prism csma4_4.prism csma.props -const k=1 -s
-#prism csma4_6.prism csma.props -const k=1 -s
+prism csma2.prism csma.props -const K=2,k=1 -s
+prism csma2.prism csma.props -const K=4,k=1 -s
+prism csma2.prism csma.props -const K=6,k=1 -s
+prism csma3.prism csma.props -const K=2,k=1 -s
+prism csma3.prism csma.props -const K=4,k=1 -s
+#prism csma3.prism csma.props -const K=6,k=1 -s
+prism csma4.prism csma.props -const K=2,k=1 -s
+#prism csma4.prism csma.props -const K=4,k=1 -s
+#prism csma4.prism csma.props -const K=6,k=1 -s
 

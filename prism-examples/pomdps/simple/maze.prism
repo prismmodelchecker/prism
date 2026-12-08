@@ -26,16 +26,7 @@ module maze
 	s : [-1..10];
 	
 	// initialisation
-	[] s=-1 -> 0.1 : (s'=0)
-			 + 0.1 : (s'=1)
-			 + 0.1 : (s'=2)
-			 + 0.1 : (s'=3)
-			 + 0.1 : (s'=4)
-			 + 0.1 : (s'=5)
-			 + 0.1 : (s'=6)
-			 + 0.1 : (s'=7)
-			 + 0.1 : (s'=8)
-			 + 0.1 : (s'=9);
+	[] s=-1 -> (s'=unif([0..9])); // uniformly, any non-target state
 	
 	// moving around the maze
 

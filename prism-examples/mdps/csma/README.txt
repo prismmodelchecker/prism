@@ -1,9 +1,9 @@
 This case study concerns the IEEE 802.3 CSMA/CD (Carrier Sense, Multiple Access with Collision Detection) protocol
 
-model files csmaN_K.prism
+model files csmaN.prism
 property file: csma.props
 
-where N is the number of stations and K is the maximum backoff
+where N is the number of stations and the constant K is the maximum backoff
 
 For more information on the probabilistic timed automata see: https://www.prismmodelchecker.org/casestudies/csma/
 

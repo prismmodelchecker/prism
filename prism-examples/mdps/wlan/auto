@@ -1,29 +1,29 @@
 #!/bin/csh
 
-prism wlan0.prism wlan.props -const TRANS_TIME_MAX=10,k=2 -m
-prism wlan1.prism wlan.props -const TRANS_TIME_MAX=10,k=2 -m
-prism wlan2.prism wlan.props -const TRANS_TIME_MAX=10,k=2 -m
-#prism wlan3.prism wlan.props -const TRANS_TIME_MAX=10,k=2 -m
-#prism wlan4.prism wlan.props -const TRANS_TIME_MAX=10,k=2 -m
-#prism wlan5.prism wlan.props -const TRANS_TIME_MAX=10,k=2 -m
-#prism wlan6.prism wlan.props -const TRANS_TIME_MAX=10,k=2 -m
+prism wlan.prism wlan.props -const MAX_BACKOFF=0,TRANS_TIME_MAX=10,k=2 -m
+prism wlan.prism wlan.props -const MAX_BACKOFF=1,TRANS_TIME_MAX=10,k=2 -m
+prism wlan.prism wlan.props -const MAX_BACKOFF=2,TRANS_TIME_MAX=10,k=2 -m
+#prism wlan.prism wlan.props -const MAX_BACKOFF=3,TRANS_TIME_MAX=10,k=2 -m
+#prism wlan.prism wlan.props -const MAX_BACKOFF=4,TRANS_TIME_MAX=10,k=2 -m
+#prism wlan.prism wlan.props -const MAX_BACKOFF=5,TRANS_TIME_MAX=10,k=2 -m
+#prism wlan.prism wlan.props -const MAX_BACKOFF=6,TRANS_TIME_MAX=10,k=2 -m
 
 
 # probability collide
-prism wlan0_collide.prism wlan_collide.props -const COL=2,TRANS_TIME_MAX=10,k=2
-prism wlan1_collide.prism wlan_collide.props -const COL=2,TRANS_TIME_MAX=10,k=2
-prism wlan2_collide.prism wlan_collide.props -const COL=2,TRANS_TIME_MAX=10,k=2
-#prism wlan3_collide.prism wlan_collide.props -const COL=2,TRANS_TIME_MAX=10,k=2
-#prism wlan4_collide.prism wlan_collide.props -const COL=2,TRANS_TIME_MAX=10,k=2
-#prism wlan5_collide.prism wlan_collide.props -const COL=2,TRANS_TIME_MAX=10,k=2
-#prism wlan6_collide.prism wlan_collide.props -const COL=2,TRANS_TIME_MAX=10,k=2
+prism wlan_collide.prism wlan_collide.props -const MAX_BACKOFF=0,COL=2,TRANS_TIME_MAX=10,k=2
+prism wlan_collide.prism wlan_collide.props -const MAX_BACKOFF=1,COL=2,TRANS_TIME_MAX=10,k=2
+prism wlan_collide.prism wlan_collide.props -const MAX_BACKOFF=2,COL=2,TRANS_TIME_MAX=10,k=2
+#prism wlan_collide.prism wlan_collide.props -const MAX_BACKOFF=3,COL=2,TRANS_TIME_MAX=10,k=2
+#prism wlan_collide.prism wlan_collide.props -const MAX_BACKOFF=4,COL=2,TRANS_TIME_MAX=10,k=2
+#prism wlan_collide.prism wlan_collide.props -const MAX_BACKOFF=5,COL=2,TRANS_TIME_MAX=10,k=2
+#prism wlan_collide.prism wlan_collide.props -const MAX_BACKOFF=6,COL=2,TRANS_TIME_MAX=10,k=2
 
 # time bounded
-prism wlan0_time_bounded.prism wlan_time_bounded.props -const TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
-prism wlan1_time_bounded.prism wlan_time_bounded.props -const TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
-prism wlan2_time_bounded.prism wlan_time_bounded.props -const TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
-#prism wlan3_time_bounded.prism wlan_time_bounded.props -const TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
-#prism wlan4_time_bounded.prism wlan_time_bounded.props -const TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
-#prism wlan5_time_bounded.prism wlan_time_bounded.props -const TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
-#prism wlan6_time_bounded.prism wlan_time_bounded.props -const TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
+prism wlan_time_bounded.prism wlan_time_bounded.props -const MAX_BACKOFF=0,TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
+prism wlan_time_bounded.prism wlan_time_bounded.props -const MAX_BACKOFF=1,TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
+prism wlan_time_bounded.prism wlan_time_bounded.props -const MAX_BACKOFF=2,TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
+#prism wlan_time_bounded.prism wlan_time_bounded.props -const MAX_BACKOFF=3,TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
+#prism wlan_time_bounded.prism wlan_time_bounded.props -const MAX_BACKOFF=4,TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
+#prism wlan_time_bounded.prism wlan_time_bounded.props -const MAX_BACKOFF=5,TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
+#prism wlan_time_bounded.prism wlan_time_bounded.props -const MAX_BACKOFF=6,TRANS_TIME_MAX=10,DEADLINE=100 -nopre -m -prop 3
 

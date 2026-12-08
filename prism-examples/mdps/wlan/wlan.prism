@@ -2,9 +2,6 @@
 // discrete time model
 // gxn/jzs 20/02/02
 
-// COLLISIONS
-const int COL; // maximum number of collisions
-
 // TIMING CONSTRAINTS
 // we have used the FHSS parameters
 // then scaled by the value of ASLOTTIME
@@ -20,9 +17,8 @@ const SIFS = 1; // due to scaling can be either 0 or 1 which is modelled by a no
 const TIME_MAX = max(ACK_TO,TRANS_TIME_MAX)+1;
 
 // CONTENTION WINDOW
-// CWMIN =15 & CWMAX =31
-// this means that MAX_BACKOFF IS 2
-const MAX_BACKOFF = 1;
+// CWMIN = 15 & CWMAX = 16*2^MAX_BACKOFF-1
+const int MAX_BACKOFF; // maximum value of the backoff counter (6 in the standard)
 
 //-----------------------------------------------------------------//
 // THE MEDIUM/CHANNEL
@@ -34,9 +30,6 @@ formula busy = c1>0 | c2>0;
 formula free = c1=0 & c2=0;
 
 module medium
-	
-	// number of collisions
-	col : [0..COL];
 	
 	// medium status 
 	c1 : [0..2];
@@ -52,8 +45,8 @@ module medium
 	
 	// begin sending message and  something is already being sent
 	// in this case both messages become garbled
-	[send1] c1=0 & c2>0 -> (c1'=2) & (c2'=2) & (col'=min(col+1,COL));
-	[send2] c2=0 & c1>0 -> (c1'=2) & (c2'=2) & (col'=min(col+1,COL));
+	[send1] c1=0 & c2>0 -> (c1'=2) & (c2'=2);
+	[send2] c2=0 & c1>0 -> (c1'=2) & (c2'=2);
 	
 	// finish sending message
 	[finish1] c1>0 -> (c1'=0);
@@ -83,11 +76,11 @@ module station1
 	// 12 done
 	// BACKOFF
 	// separate into slots
-	slot1 : [0..1]; 
+	slot1 : [0..max(1,floor(pow(2,MAX_BACKOFF))-1)]; 
 	backoff1 : [0..15];
 	
 	// BACKOFF COUNTER
-	bc1 : [0..MAX_BACKOFF];
+	bc1 : [0..max(1,MAX_BACKOFF)];
 	// SENSE
 	// let time pass
 	[time] s1=1 & x1<DIFS & free -> (x1'=min(x1+1,TIME_MAX));
@@ -105,30 +98,11 @@ module station1
 	[time] s1=3 & x1<DIFS & free -> (x1'=min(x1+1,TIME_MAX));
 	// found channel busy so wait until free
 	[] s1=3 & busy -> (s1'=2) & (x1'=0);
-	// start backoff  first uniformly choose slot
-	// backoff counter 0
-	[] s1=3 & (x1=DIFS | x1=DIFS-1) & bc1=0 -> (s1'=4) & (x1'=0) & (slot1'=0) & (bc1'=min(bc1+1,MAX_BACKOFF));
-	// backoff counter 1
-	[] s1=3 & (x1=DIFS | x1=DIFS-1) & bc1=1 -> 1/2 : (s1'=4) & (x1'=0) & (slot1'=0) & (bc1'=min(bc1+1,MAX_BACKOFF))
-	                                         + 1/2 : (s1'=4) & (x1'=0) & (slot1'=1) & (bc1'=min(bc1+1,MAX_BACKOFF));
+	// start backoff: first uniformly choose slot, from a range that doubles with each backoff (bc1)
+	[] s1=3 & (x1=DIFS | x1=DIFS-1) -> (s1'=4) & (x1'=0) & (slot1'=unif([0..floor(pow(2,bc1))-1])) & (bc1'=min(bc1+1,MAX_BACKOFF));
 	// SET BACKOFF (no time can pass)
 	// chosen slot now set backoff
-	[] s1=4 -> 1/16 : (s1'=5) & (backoff1'=0 )
-	         + 1/16 : (s1'=5) & (backoff1'=1 )
-	         + 1/16 : (s1'=5) & (backoff1'=2 )
-	         + 1/16 : (s1'=5) & (backoff1'=3 )
-	         + 1/16 : (s1'=5) & (backoff1'=4 )
-	         + 1/16 : (s1'=5) & (backoff1'=5 )
-	         + 1/16 : (s1'=5) & (backoff1'=6 )
-	         + 1/16 : (s1'=5) & (backoff1'=7 )
-	         + 1/16 : (s1'=5) & (backoff1'=8 )
-	         + 1/16 : (s1'=5) & (backoff1'=9 )
-	         + 1/16 : (s1'=5) & (backoff1'=10)
-	         + 1/16 : (s1'=5) & (backoff1'=11)
-	         + 1/16 : (s1'=5) & (backoff1'=12)
-	         + 1/16 : (s1'=5) & (backoff1'=13)
-	         + 1/16 : (s1'=5) & (backoff1'=14)
-	         + 1/16 : (s1'=5) & (backoff1'=15);
+	[] s1=4 -> (s1'=5) & (backoff1'=unif([0..15]));
 	// BACKOFF
 	// let time pass
 	[time] s1=5 & x1<ASLOTTIME & free -> (x1'=min(x1+1,TIME_MAX));
@@ -170,7 +144,7 @@ module station1
 	// WAIT FOR SIFS i.e. c1=0
 	// check channel and busy: go into backoff
 	[] s1=10 & c1=0 & x1=0 & busy -> (s1'=2);
-	// chEck channel and free: let time pass
+	// check channel and free: let time pass
 	[time] s1=10 & c1=0 & x1=0 & free -> (x1'=min(x1+1,TIME_MAX));
 	// let time pass
 	// following guard is always false as SIFS=1
@@ -214,3 +188,34 @@ station2=station1[x1=x2,
 endmodule
 // ---------------------------------------------------------------------------- //
 
+// reward structures
+
+// number of collisions
+rewards "collisions"
+	[send1] c1=0 & c2>0 : 1; // station one starts transmitting and station two is already transmitting
+	[send2] c2=0 & c1>0 : 1; // station two starts transmitting and station one is already transmitting
+endrewards
+
+// reward structure for expected time
+// recall one time unit equals ASLOT(=50μs)
+rewards "time"
+	[time] true : 50;
+endrewards
+
+// reward strcuture for expected cost
+// cost (per time unit) is set to:
+// 1 in locations where the channel is free,
+// 10 in locations where the channel is in use and a message is being sent correctly
+// 1000 in locations where a station is sending a garbled message
+// 2000 in locations where both stations are sending garbled messages
+rewards	"cost"
+	[time] c1=0 & c2=0 : 50;
+	[time] c1+c2=1 : 50*10;
+	[time] c1=1 & c2=1 : 50*20;
+	[time] c1=0 & c2=2 & bc1=0 & bc2=0 : 50*10;
+	[time] c1=2 & c2=0 & bc1=0 & bc2=0 : 50*10;
+	[time] c1=2 & c2=2 & bc1=0 & bc2=0 : 50*20;
+	[time] c1=0 & c2=2 & (bc1>0 | bc2>0) : 50*1000;
+	[time] c1=2 & c2=0 & (bc1>0 | bc2>0) : 50*1000;
+	[time] c1=2 & c2=2 & (bc1>0 | bc2>0) : 50*2000;
+endrewards

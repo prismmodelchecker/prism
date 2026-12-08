@@ -23,7 +23,7 @@ global q14  : [0..1];
 // module of process 1
 module process1
 	
-	[] (q1=1) -> 0.5 : (q1'=0) & (q14'=1) + 0.5 : (q1'=0) & (q2'=1);
+	[] (q1=1) -> (q1'=0) & (0.5 : (q14'=1) + 0.5 : (q2'=1));
 	
 endmodule
 

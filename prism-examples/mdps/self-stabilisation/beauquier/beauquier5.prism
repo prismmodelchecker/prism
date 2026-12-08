@@ -9,7 +9,7 @@ module process1
 	d1 : bool; // probabilistic variable
 	p1 : bool; // deterministic variable
 	
-	[] d1=d5 &  p1=p5 -> 0.5 : (d1'=!d1) & (p1'=p1) + 0.5 : (d1'=!d1) & (p1'=!p1);
+	[] d1=d5 &  p1=p5 -> (d1'=!d1) & (p1'=0.5 : p1 + 0.5 : !p1);
 	[] d1=d5 & !p1=p5 -> (d1'=!d1);
 	
 endmodule

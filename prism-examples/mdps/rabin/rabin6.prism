@@ -45,16 +45,15 @@ module process1
 	[] go & p1=0 -> (p1'=1);
 	// make a draw
 	[] go & draw & draw1=0 -> (draw1'=1);
-	[] draw1=1 -> 0.5 : (b1'=1) & (r1'=r) & (b'=max(b,1)) & (draw1'=0)
-	         + 0.25 : (b1'=2) & (r1'=r) & (b'=max(b,2)) & (draw1'=0)
-	         + 0.125 : (b1'=3) & (r1'=r) & (b'=max(b,3)) & (draw1'=0)
-	         + 0.0625 : (b1'=4) & (r1'=r) & (b'=max(b,4)) & (draw1'=0)
-	         + 0.03125 : (b1'=5) & (r1'=r) & (b'=max(b,5)) & (draw1'=0)
-	         + 0.015625 : (b1'=6) & (r1'=r) & (b'=max(b,6)) & (draw1'=0)
-	         + 0.015625 : (b1'=7) & (r1'=r) & (b'=max(b,7)) & (draw1'=0);
+	[] draw1=1 -> (b1' = 0.5 : 1
+	                   + 0.25 : 2
+	                   + 0.125 : 3
+	                   + 0.0625 : 4
+	                   + 0.03125 : 5
+	                   + 0.015625 : 6
+	                   + 0.015625 : 7) & (r1'=r) & (b'=max(b,b1')) & (draw1'=0);
 	// enter critical section and randomly set r to 1 or 2
-	[] go & p1=1 & b=b1 & r=r1 & c=0 -> 0.5 : (r'=1) & (c'=1) & (b'=0) & (b1'=0) & (r1'=0) & (p1'=2)
-	                                  + 0.5 : (r'=2) & (c'=1) & (b'=0) & (b1'=0) & (r1'=0) & (p1'=2);
+	[] go & p1=1 & b=b1 & r=r1 & c=0 -> (r' = 0.5:1 + 0.5:2) & (c'=1) & (b'=0) & (b1'=0) & (r1'=0) & (p1'=2);
 	// loop when trying and cannot make a draw or enter critical section
 	// [] go & p1=1 & r1=r & b1<=b & ((c=0 & b1!=b) | c=1) -> (p1'=p1);
 	// leave crictical section
