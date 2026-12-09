@@ -525,26 +525,25 @@ public class MDPQuotient implements ModelTransformation<NondetModel,NondetModel>
 
 			// outgoing actions from ECs
 			if (verbose) JDD.PrintMinterms(parent.getLog(), rew.copy(), "trans rew");
+			// Take the expected reward of each choice (weighting by the original successor
+			// probabilities) and attach it to every successor of the choice in the quotient.
+			// (Summing the reward over the original successors that map to the same
+			// representative would count it more than once when several lie in one EC.)
 			JDDNode rewFromEC = JDD.Times(rew.copy(), inEC.copy());
+			rewFromEC = JDD.SumAbstract(JDD.Times(rewFromEC, originalModel.getTrans().copy()), originalModel.getAllDDColVars());
 			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (1)");
 			rewFromEC = JDD.PermuteVariables(rewFromEC, originalModel.getAllDDRowVars(), actFromStates);
 			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (2)");
 			rewFromEC = JDD.Times(tau(), rewFromEC);
 			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (3)");
-			rewFromEC = JDD.PermuteVariables(rewFromEC, originalModel.getAllDDColVars(), originalModel.getAllDDRowVars());
-			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (4)");
-			rewFromEC = JDD.Times(rewFromEC, map.copy());
-			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (5)");
-			rewFromEC = JDD.SumAbstract(rewFromEC, originalModel.getAllDDRowVars());
-			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (6)");
 			rewFromEC = JDD.Times(rewFromEC, newTrans01.copy());
-			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (7)");
+			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (4)");
 
 			// for the remaining self loops from ECs (to avoid deadlocks), we strip the
 			// transition rewards
 			if (verbose) JDD.PrintMinterms(parent.getLog(), ecRemainingSelfLoops.copy(), "ecRemainingSelfLoops");
 			rewFromEC = JDD.Times(rewFromEC, JDD.Not(ecRemainingSelfLoops.copy()));
-			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (8)");
+			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (5)");
 
 			// transformedRew is the combination of the outgoing actions from the ECs
 			// and the original actions (tagged with notTau)

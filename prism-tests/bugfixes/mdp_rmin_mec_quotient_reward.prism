@@ -1,0 +1,20 @@
+// Rmin through a zero-reward end component, solved by the symbolic engines via an MEC quotient.
+// States 0 and 1 form a zero-reward end component. The only way out is choice [exit] in state 1,
+// which has reward 5 and two successors inside the end component (0 and 1, prob 1/4 each) as well
+// as the target 2 (prob 1/2). The quotient used to sum the reward over every original successor
+// that collapses into the end component's representative, counting it twice (giving 15).
+// Expected: the exit choice is taken twice on average, so 2*5 = 10.
+
+mdp
+
+module m
+	s : [0..2] init 0;
+	[stay] s=0 -> (s'=1);
+	[stay] s=1 -> (s'=0);
+	[exit] s=1 -> 0.25:(s'=0) + 0.25:(s'=1) + 0.5:(s'=2);
+	[done] s=2 -> true;
+endmodule
+
+rewards "r"
+	[exit] true : 5;
+endrewards
