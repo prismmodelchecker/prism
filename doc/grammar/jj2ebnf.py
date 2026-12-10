@@ -212,7 +212,14 @@ def java_kind(text):
     t = text.strip()
     m = re.match(r"if\s*\(\s*!\s*(\w+)\s*\)\s*throw\b", t)
     if m: return ("guard", m.group(1))
-    if re.match(r"throw\b", t): return ("error",)
+    # A block that always throws, i.e. whose last top-level statement is a throw
+    top, depth = "", 0
+    for c in t:
+        if c == "{": depth += 1
+        elif c == "}": depth -= 1
+        elif depth == 0: top += c
+    stmts = [s.strip() for s in top.split(";") if s.strip()]
+    if stmts and re.match(r"throw\b", stmts[-1]): return ("error",)
     return None
 
 
