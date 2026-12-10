@@ -1,0 +1,22 @@
+// Not cyclic dependencies between primed variables: they are in separate branches
+// or terms, or in separate operands of & (also when synchronising).
+
+dtmc
+
+module M
+	s : [0..3] init 0;
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+
+	[] s=0 -> (s'=1) & (y=0 ? (x'=1) & (y'=x'+1) : (y'=1) & (x'=y'));
+	[] s=1 -> (s'=2) & (0.5:(x'=2) & (y'=x') + 0.5:(y'=3) & (x'=y'));
+	// x' depends on z', which depends on y'
+	[a] s=2 -> (s'=3) & (x'=z') & (y'=1);
+	[] s=3 -> true;
+endmodule
+
+module N
+	z : [0..3] init 0;
+
+	[a] true -> (z'=y'+1);
+endmodule

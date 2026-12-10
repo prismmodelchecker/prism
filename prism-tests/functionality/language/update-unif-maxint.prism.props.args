@@ -1,0 +1,5 @@
+-ex
+-m
+-s
+-h
+-sim -simsamples 1000 -simconf 1e-6

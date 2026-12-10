@@ -1,0 +1,12 @@
+// A cyclic dependency between primed variables in one command is an error
+// (if the command is enabled in a reachable state; the symbolic engines
+// report it even if not).
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+
+	[] true -> x'=y' & y'=x';
+endmodule

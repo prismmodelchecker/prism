@@ -1,0 +1,12 @@
+// Negative probabilities in a product of distributions are an error,
+// even when two of them would multiply to a positive one.
+
+dtmc
+
+module M
+	x : [0..1] init 0;
+	y : [0..1] init 0;
+
+	[] x=0 -> (x' = (-0.3):0 + (-0.7):1) & (y' = (-1):1);
+	[] x=1 -> true;
+endmodule

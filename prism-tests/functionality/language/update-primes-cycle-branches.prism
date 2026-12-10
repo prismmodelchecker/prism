@@ -1,0 +1,12 @@
+// Each operand of & is taken as a whole when looking for cyclic dependencies
+// between primed variables: this is an error, although only the first branch
+// of each conditional update is ever used.
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+
+	[] true -> (x<=3 ? (x'=1) : (x'=y')) & (x<=3 ? (y'=x') : (y'=1));
+endmodule

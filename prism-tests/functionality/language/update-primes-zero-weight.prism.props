@@ -1,0 +1,8 @@
+// RESULT: 1
+P=? [ F s=1 & x=1 & z=1 ];
+
+// RESULT: 0.5
+P=? [ F s=2 & x=1 & z=2 ];
+
+// RESULT: 0.5
+P=? [ F s=3 & x=1 & z=0 ];

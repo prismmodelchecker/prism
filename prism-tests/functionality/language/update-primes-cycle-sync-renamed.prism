@@ -1,0 +1,12 @@
+// A cyclic dependency between primed variables in synchronising commands
+// is also found if one module is defined by renaming the other.
+
+dtmc
+
+module M
+	x : [0..1] init 0;
+
+	[a] true -> (x'=y');
+endmodule
+
+module N = M [ x=y, y=x ] endmodule

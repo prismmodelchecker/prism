@@ -1,0 +1,13 @@
+// Each distribution in an update must sum to one (in a DTMC or MDP),
+// also when its probabilities refer to primed variables:
+// here, the distribution for x' sums to 1.5 when z'=1.
+
+mdp
+
+module M
+	b : bool init false;
+	x : [0..1] init 0;
+	z : [0..1] init 0;
+
+	[] !b -> (b'=true) & (z'=0.5:0+0.5:1) & (x'=(0.5+z'/2):0 + 0.5:1);
+endmodule

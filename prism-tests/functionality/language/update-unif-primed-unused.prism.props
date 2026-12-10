@@ -1,0 +1,5 @@
+// From the initial state, with probability 1/2, either n'=1 and x'=unif([1..2]),
+// or n'=2 and x'=unif([2..2]), so x=2 with 1/2 * (1/4 + 1/2) = 3/8;
+// with probability 1/2, back to the initial state, so 3/8 + 1/2 * p = p
+// RESULT: 3/4
+P=? [ (x=0) U (x=2) ];

@@ -1,0 +1,11 @@
+// RESULT: 1/6
+Pmax=? [ F x+z=5 ];
+
+// RESULT: 0
+Pmin=? [ F x+z=5 ];
+
+// RESULT: 5/6
+Pmax=? [ F x+z>=3 ];
+
+// RESULT: 1/2
+Pmax=? [ F s=1 & x=0 ];

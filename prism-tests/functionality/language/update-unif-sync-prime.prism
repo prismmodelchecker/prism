@@ -1,0 +1,17 @@
+// The bounds of unif([a..b]), like probabilities, can only refer to the next values
+// of variables assigned by the same command (here, x is assigned by module M).
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+
+	[a] x=0 -> x' = unif([1..3]);
+	[] x>0 -> true;
+endmodule
+
+module N
+	z : [0..3] init 0;
+
+	[a] true -> z' = unif([0..x']);
+endmodule

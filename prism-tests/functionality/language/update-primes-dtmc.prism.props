@@ -1,0 +1,11 @@
+// RESULT: 8/9
+P=? [ F z=1 ];
+
+// RESULT: 8/81
+P=? [ F z=2 ];
+
+// RESULT: 1/729
+P=? [ F z=4 ];
+
+// RESULT: 1
+P=? [ F x=3 & y=3 ];

@@ -1,0 +1,32 @@
+// Tests the update syntax added in 2026: assignments without brackets,
+// distributions as values (x' = p1:e1 + p2:e2), products (&) of distributions,
+// and weighted sums of updates whose values contain +.
+//
+// From s=0, both paths to s=3 have probability 1/2:
+//  - via s=1 ([b]): x=2, y=1 at s=3;
+//  - via s=2 ([c]): x=1 w.p. 1/4, x=2 w.p. 3/4 at s=3.
+// Then [d] picks x and y independently, each 0 or 1 with probability 1/2,
+// so P(x=1 & y=1 at s=4) = 1/4 from either path.
+// Then [e] increments x (up to 3) with probability 1/2, at each step.
+
+dtmc
+
+module M
+
+	s : [0..4] init 0;
+	x : [0..3] init 0;
+	y : [0..1] init 0;
+	b : bool init false;
+
+	// Old syntax
+	[a] s=0 -> 0.5:(s'=1)&(x'=1) + 0.5:(s'=2);
+	// Assignments without brackets; Boolean value with & (not followed by an assignment)
+	[b] s=1 -> s'=3 & x'=2 & b' = x>0 & s=1 & y'=1;
+	// Distribution as a value
+	[c] s=2 -> s'=3 & x' = 0.25:1 + 0.75:min(x+2,3);
+	// Product of distributions
+	[d] s=3 -> s'=4 & x' = 0.5:0 + 0.5:1 & y' = 0.5:0 + 0.5:1;
+	// Weighted sum of updates without brackets, with + in a value
+	[e] s=4 -> 0.5: s'=4 & x'=min(x,2)+1 + 0.5: s'=4;
+
+endmodule

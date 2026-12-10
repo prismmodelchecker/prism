@@ -1,0 +1,12 @@
+// An empty range in unif([a..b]) whose bounds refer to primed variables is an error,
+// even if another part of the update has probability/rate zero.
+
+ctmc
+
+module M
+	x : [0..1] init 0;
+	y : [0..1] init 0;
+	z : [0..1] init 0;
+
+	[] x=0 -> 1:true + 1:((z'=0) & (x'=unif([1..z'])) & (0:(y'=0)));
+endmodule

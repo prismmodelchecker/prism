@@ -90,9 +90,6 @@ import parser.ast.SystemModule;
 import parser.ast.SystemParallel;
 import parser.ast.SystemReference;
 import parser.ast.SystemRename;
-import parser.ast.Update;
-import parser.ast.UpdateElement;
-import parser.ast.Updates;
 import prism.PrismLangException;
 
 /**
@@ -224,24 +221,6 @@ public class DeepCopy implements ASTVisitor
 
 	@Override
 	public Object visit(Command e) throws PrismLangException
-	{
-		return e.clone().deepCopy(this);
-	}
-
-	@Override
-	public Object visit(Updates e) throws PrismLangException
-	{
-		return e.clone().deepCopy(this);
-	}
-
-	@Override
-	public Object visit(Update e) throws PrismLangException
-	{
-		return e.clone().deepCopy(this);
-	}
-
-	@Override
-	public Object visit(UpdateElement e) throws PrismLangException
 	{
 		return e.clone().deepCopy(this);
 	}

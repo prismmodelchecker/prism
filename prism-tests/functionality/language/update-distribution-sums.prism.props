@@ -1,0 +1,11 @@
+// RESULT: 0.375
+P=? [ F s=1 & x=1 ];
+
+// RESULT: 0.6
+P=? [ F s=2 & y=1 ];
+
+// RESULT: 0.25
+P=? [ F s=3 & x=1 ];
+
+// RESULT: 1
+P=? [ F s=4 & y=0 & z=0 ];

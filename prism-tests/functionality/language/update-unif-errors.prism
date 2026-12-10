@@ -1,0 +1,11 @@
+// An empty range in unif([a..b]) is an error
+// (in the explicit engine, in a reachable state; in the symbolic engines, in any state satisfying the guard).
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+
+	[] x=0 -> x' = unif([2..x]);
+	[] x>0 -> true;
+endmodule

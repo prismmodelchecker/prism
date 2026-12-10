@@ -129,20 +129,6 @@ public class Command extends ASTElement
 	{
 		return update;
 	}
-
-	/**
-	 * Get the update of this command in the old {@link Updates} form
-	 * (probabilities/rates, each with a conjunction of deterministic assignments).
-	 * This is constructed on each call, from the update (see {@link #getUpdate()}),
-	 * expanding distributions and products. It is temporary, for the parts of PRISM
-	 * (model construction) that have not been ported to the new representation.
-	 */
-	public Updates getUpdates() throws PrismLangException
-	{
-		Updates ups = parser.UpdateLowering.lower(update);
-		ups.setParent(this);
-		return ups;
-	}
 	
 	public Module getParent()
 	{

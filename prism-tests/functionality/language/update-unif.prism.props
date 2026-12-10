@@ -1,0 +1,9 @@
+// RESULT: 1/6
+P=? [ F s=2 & d=6 ];
+
+// The mean of 1/d over d=1..6
+// RESULT: 49/120
+P=? [ F s=2 & n=1 ];
+
+// RESULT: 13489/21600
+P=? [ F s=2 & x=0 ];

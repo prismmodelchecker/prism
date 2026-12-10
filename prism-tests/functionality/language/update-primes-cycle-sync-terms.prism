@@ -1,0 +1,16 @@
+// As update-primes-cycle-terms, but for the updates of synchronising commands.
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+	z : [0..3] init 0;
+
+	[a] true -> 0.5:(x'=1)&(z'=y') + 0.5:(x'=2);
+endmodule
+
+module N
+	y : [0..3] init 0;
+
+	[a] true -> (y'=x');
+endmodule

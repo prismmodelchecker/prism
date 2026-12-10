@@ -1,0 +1,20 @@
+// The branch of a conditional update that is not taken is not evaluated,
+// so it can contain an empty range or a negative probability
+// in the states (and for the next values) where it is not taken.
+
+dtmc
+
+module M
+	s : [0..3] init 0;
+	x : [0..1] init 0;
+	y : [0..1] init 0;
+	z : [0..1] init 0;
+
+	// The condition is true in all states
+	[] s=0 -> s'=1 & (s<=3 ? (x'=1) : (x'=unif([1..0])));
+	[] s=1 -> s'=2 & (s<=3 ? (y'=1) : (y'=(s-4):0 + (5-s):1));
+	// The else branch is only taken where z'=1
+	[] s=2 -> s'=3 & z'=0.5:0+0.5:1 & ((z'=0) ? (x'=0) : (x'=unif([1-z'..z'])));
+	[] s=3 & z=0 -> z'=1 & ((z'=0) ? (y'=0) : (y'=(z'-1):0 + (2-z'):1));
+	[] s=3 & z=1 -> true;
+endmodule

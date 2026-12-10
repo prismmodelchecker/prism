@@ -1,0 +1,29 @@
+// Primed variables (next values) on the right-hand side of updates:
+// in values (evaluated in dependency order, also across synchronising modules),
+// in probabilities and in conditions of ?: (with distributions in the branches).
+// Supported by all engines (the symbolic ones translate x' to column variables).
+
+mdp
+
+module M
+	s : [0..2] init 0;
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+
+	// y's distribution depends on the sampled value of x
+	[a] s=0 -> s'=1 & x' = 0.5:0 + 0.5:1 & ((x'=0 ? 0.2 : 0.6):(y'=1) + (x'=0 ? 0.8 : 0.4):(y'=0));
+	// Distribution in a branch of ?:, with a condition on a primed variable
+	[b] s=0 -> s'=2 & x' = 0.25:1 + 0.75:2 & y' = x'=1 ? (0.5:2 + 0.5:3) : 0;
+	// Dependency order: y' needs x', which is assigned after it
+	[c] s=0 -> s'=1 & y' = x'+1 & x' = 2;
+	[] s>0 -> true;
+endmodule
+
+module N
+	z : [0..5] init 0;
+
+	// Synchronising, with values that refer to M's primed variables
+	[a] true -> z' = x' + 2;
+	[b] true -> z' = y';
+	[c] true -> z' = x' + y';
+endmodule

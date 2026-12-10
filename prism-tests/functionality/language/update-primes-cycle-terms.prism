@@ -1,0 +1,13 @@
+// Each operand of & is taken as a whole when looking for cyclic dependencies
+// between primed variables: this is an error, although no combination of
+// terms has a cycle (z' depends on y' and y' on x', but x' on neither).
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+	z : [0..3] init 0;
+
+	[] true -> (0.5:(x'=1)&(z'=y') + 0.5:(x'=2)) & (y'=x');
+endmodule

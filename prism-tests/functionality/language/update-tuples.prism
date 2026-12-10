@@ -1,0 +1,19 @@
+// Tuple assignments: (x',y') = e assigns several variables at once, where e is a tuple,
+// a joint distribution over tuples, a product (&) of distributions, or ? : between them.
+// update-tuples-old.prism is the same model written without them, and gives the same results.
+
+dtmc
+
+module M
+	s : [0..3] init 0;
+	x : [0..2] init 0;
+	y : [0..2] init 0;
+
+	// A joint distribution: x and y are equal
+	[] s=0 -> (s',x',y') = 0.3:(1,0,0) + 0.7:(1,1,1);
+	// A product of distributions, and another assignment that refers to one of the variables
+	[] s=1 -> (s',x') = (1:2) & unif([0..2]) & (y' = 0.5:min(x'+1,2) + 0.5:x');
+	// A conditional choice of tuple
+	[] s=2 -> (s',x',y') = x=y ? (3,0,0) : (0.5:(3,2,2) + 0.5:(1,x,y));
+	[] s=3 -> true;
+endmodule

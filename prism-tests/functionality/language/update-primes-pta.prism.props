@@ -1,0 +1,8 @@
+// RESULT: 1/8
+Pmax=? [ F s=1 ];
+
+// RESULT: 1/2
+Pmax=? [ F s=3 ];
+
+// RESULT: 1
+Pmax=? [ F<=1 s>0 ];

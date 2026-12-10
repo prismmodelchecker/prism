@@ -1,0 +1,2 @@
+// RESULT: Error:so must those its value refers to
+P=? [ X z=1 ];

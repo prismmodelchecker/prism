@@ -1,0 +1,11 @@
+// Each weighted sum must allow probabilities that sum to one. Here, the
+// upper bounds of the outer sum only add up to 0.8, although the bounds for the successors,
+// once multiplied by the nested intervals, do allow a sum of one.
+
+mdp
+
+module M
+	x : [0..2] init 0;
+
+	[] true -> [0.1,0.4]:(x'=[0.5,0.9]:0+[0.5,0.9]:1) + [0.1,0.4]:(x'=2);
+endmodule

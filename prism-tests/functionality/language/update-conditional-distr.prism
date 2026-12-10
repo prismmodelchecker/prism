@@ -1,0 +1,15 @@
+// Distributions in the branches of ?: in the values of assignments
+// (supported by all engines: for the symbolic ones, weights are multiplied by (g ? 1 : 0) or (g ? 0 : 1)).
+
+dtmc
+
+module M
+	s : [0..1] init 0;
+	t : [0..1] init 0;
+	x : [0..3] init 0;
+
+	[] s=0 -> s'=1 & t' = 0.5:0 + 0.5:1;
+	// Nested, and as a term of a distribution
+	[] s=1 & x=0 -> x' = t=0 ? (0.25:1 + 0.75:(t=0 ? (0.5:2 + 0.5:3) : 0)) : 3;
+	[] s=1 & x>0 -> true;
+endmodule

@@ -1,0 +1,15 @@
+// New update syntax in PTAs: a distribution as a value, a primed variable in
+// the condition of ?:, and a distribution in one of its branches.
+
+pta
+
+module M
+	s : [0..3] init 0;
+	n : [0..2] init 0;
+	c : clock;
+
+	invariant (s=0 => c<=2) endinvariant
+
+	[] s=0 & c>=1 -> n' = 0.5:1 + 0.5:2 & s' = n'=1 ? (0.25:1 + 0.75:2) : 3 & c'=0;
+	[] s>0 -> true;
+endmodule

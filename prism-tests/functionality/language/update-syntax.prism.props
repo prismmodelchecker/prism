@@ -1,0 +1,16 @@
+// RESULT: 1/4
+P=? [ X X X (s=4 & x=1 & y=1) ];
+
+// RESULT: 1/2
+P=? [ F b ];
+
+// x=2 at s=3: via s=1 (1/2), or via s=2 with x'=2 (1/2 * 3/4)
+// RESULT: 7/8
+P=? [ F (s=3 & x=2) ];
+
+// RESULT: 1/8
+P=? [ F (s=3 & x=1) ];
+
+// After one [e]: x=2 from x=1 (1/2) with probability 1/2
+// RESULT: 1/4
+P=? [ X X X X (s=4 & x=2) ];

@@ -1,0 +1,23 @@
+// Conditional updates: c ? u1 : u2 chooses between two updates,
+// which may assign different variables, and be products, weighted sums or true.
+// Also: chains, conditional updates inside sums and products, and conditions that
+// refer to primed variables. update-conditional-updates-old.prism is the same model
+// written without them, and gives the same results.
+
+dtmc
+
+const int N = 3;
+
+module M
+	s : [0..3] init 0;
+	x : [0..N] init 0;
+	y : [0..2] init 0;
+
+	// Different variables in the two branches; a weighted sum in a branch
+	[] s=0 -> x<N ? (0.5:(x'=x+1) + 0.5:(y'=min(y+1,2))) : (s'=1);
+	// A chain, and a conditional update inside a product
+	[] s=1 -> (s'=2) & (y=0 ? (x'=0) : y=1 ? (x'=1) : true);
+	// A condition on a primed variable (bracketed, since x'= would start an assignment), inside a sum
+	[] s=2 -> 0.5:((x' = 0.5:0 + 0.5:1) & ((x'=0) ? (s'=3) : (s'=0))) + 0.5:(s'=3);
+	[] s=3 -> true;
+endmodule

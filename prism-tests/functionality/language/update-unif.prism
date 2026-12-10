@@ -1,0 +1,17 @@
+// Uniform distributions over integer ranges, unif([a..b]), in updates:
+// constant bounds (a die), bounds depending on the state, and on primed variables
+// (assigned by the same command). Supported by all engines.
+
+dtmc
+
+module M
+	s : [0..2] init 0;
+	d : [0..6] init 0;
+	n : [0..6] init 0;
+	x : [0..6] init 0;
+
+	[] s=0 -> s'=1 & d' = unif([1..6]);
+	// n is uniform over 1..d, then x is uniform over 0..n-1 (with the new value of n)
+	[] s=1 & d>0 -> s'=2 & n' = unif([1..d]) & x' = unif([0..n'-1]);
+	[] s=2 -> true;
+endmodule

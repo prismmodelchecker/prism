@@ -1,0 +1,2 @@
+// RESULT: Error:dependency between primed variables in updates of commands synchronising
+P=? [ F x=1 ];

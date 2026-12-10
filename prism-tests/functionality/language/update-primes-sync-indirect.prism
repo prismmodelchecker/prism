@@ -1,0 +1,18 @@
+// A primed variable in a probability/rate, condition or range must be assigned by the
+// same command, and so must the primed variables its value refers to: here the weights
+// of z refer to x', whose value refers to y', which another module assigns.
+
+dtmc
+
+module M
+	x : [0..1] init 0;
+	z : [0..1] init 0;
+
+	[a] true -> (x'=y') & (z' = x':1 + (1-x'):0);
+endmodule
+
+module N
+	y : [0..1] init 0;
+
+	[a] true -> (y'=1);
+endmodule

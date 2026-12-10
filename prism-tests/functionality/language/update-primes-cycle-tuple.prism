@@ -1,0 +1,11 @@
+// The value of a tuple assignment determines all of its variables,
+// so it is an error for it to refer to the new value of any of them.
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+
+	[] true -> (x',y') = 0.5:(1,x') + 0.5:(2,0);
+endmodule

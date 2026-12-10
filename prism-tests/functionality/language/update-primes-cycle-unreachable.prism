@@ -1,0 +1,13 @@
+// A cyclic dependency between primed variables is only an error
+// if the command is enabled in a reachable state.
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+
+	[] x<2 -> 0.5:(x'=1) + 0.5:(x'=2);
+	[] x=2 -> true;
+	[] x=3 -> (x'=y') & (y'=x');
+endmodule

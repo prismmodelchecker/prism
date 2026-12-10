@@ -1,0 +1,17 @@
+// A cyclic dependency between primed variables across synchronising modules
+// is an error (found conservatively by the symbolic engines, when the model is
+// loaded, and when the transition is computed by the explicit engine).
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+
+	[a] true -> x'=y';
+endmodule
+
+module N
+	y : [0..3] init 0;
+
+	[a] true -> y'=x';
+endmodule

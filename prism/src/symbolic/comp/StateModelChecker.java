@@ -86,6 +86,9 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	// Whether to report errors in integer-valued operators (e.g. overflow) in the states of interest;
 	// not when translating expressions during model construction, where states may not be reachable
 	protected boolean reportIntegerErrors = true;
+	// DD vars for the next values of variables (primed variables), if they can be translated
+	// (when translating updates during model construction); otherwise null
+	protected JDDVars[] varDDColVarsForPrimes = null;
 
 	// The filter to be applied to the current property
 	protected prism.Filter currentFilter;
@@ -173,6 +176,31 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		                     );
 		probModel.setConstantValues(constantValues);
 		model = probModel;
+	}
+
+	/**
+	 * Allow primed variables (next values, x') in expressions, translated using
+	 * the given (column) DD variables for each variable (e.g., for updates in model construction).
+	 * Pass null to disallow them again.
+	 */
+	public void setVarDDColVarsForPrimes(JDDVars[] varDDColVars)
+	{
+		this.varDDColVarsForPrimes = varDDColVars;
+	}
+
+	/**
+	 * Get the DD variables encoding variable reference {@code var} (with index {@code v}):
+	 * the row variables, or the column variables if it is primed.
+	 */
+	private JDDVars ddVarsFor(ExpressionVar var, int v) throws PrismLangException
+	{
+		if (var.getPrime()) {
+			if (varDDColVarsForPrimes == null) {
+				throw new PrismLangException("Primed variables are only allowed in updates", var);
+			}
+			return varDDColVarsForPrimes[v];
+		}
+		return varDDRowVars[v];
 	}
 
 	/**
@@ -749,28 +777,28 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			switch (op) {
 			case ExpressionBinaryOp.EQ:
 				if (i >= l && i <= h)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], i - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e1, v), i - l, 1);
 				break;
 			case ExpressionBinaryOp.NE:
 				if (i >= l && i <= h)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], i - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e1, v), i - l, 1);
 				dd = JDD.Not(dd);
 				break;
 			case ExpressionBinaryOp.GT:
 				for (j = (long) i + 1; j <= h; j++)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e1, v), j - l, 1);
 				break;
 			case ExpressionBinaryOp.GE:
 				for (j = i; j <= h; j++)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e1, v), j - l, 1);
 				break;
 			case ExpressionBinaryOp.LT:
 				for (j = (long) i - 1; j >= l; j--)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e1, v), j - l, 1);
 				break;
 			case ExpressionBinaryOp.LE:
 				for (j = i; j >= l; j--)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e1, v), j - l, 1);
 				break;
 			default:
 				throw new PrismException("Unknown relational operator");
@@ -811,28 +839,28 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			switch (op) {
 			case ExpressionBinaryOp.EQ:
 				if (i >= l && i <= h)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], i - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e2, v), i - l, 1);
 				break;
 			case ExpressionBinaryOp.NE:
 				if (i >= l && i <= h)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], i - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e2, v), i - l, 1);
 				dd = JDD.Not(dd);
 				break;
 			case ExpressionBinaryOp.GT:
 				for (j = (long) i - 1; j >= l; j--)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e2, v), j - l, 1);
 				break;
 			case ExpressionBinaryOp.GE:
 				for (j = i; j >= l; j--)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e2, v), j - l, 1);
 				break;
 			case ExpressionBinaryOp.LT:
 				for (j = (long) i + 1; j <= h; j++)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e2, v), j - l, 1);
 				break;
 			case ExpressionBinaryOp.LE:
 				for (j = i; j <= h; j++)
-					dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, 1);
+					dd = JDD.SetVectorElement(dd, ddVarsFor(e2, v), j - l, 1);
 				break;
 			default:
 				throw new PrismException("Unknown relational operator");
@@ -1255,7 +1283,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		// create dd
 		dd = JDD.Constant(0);
 		for (long j = l; j <= h; j++) {
-			dd = JDD.SetVectorElement(dd, varDDRowVars[v], j - l, j);
+			dd = JDD.SetVectorElement(dd, ddVarsFor(expr, v), j - l, j);
 		}
 
 		return new StateValuesMTBDD(dd, model);

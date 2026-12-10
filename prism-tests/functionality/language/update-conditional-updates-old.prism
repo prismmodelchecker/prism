@@ -1,0 +1,19 @@
+// update-conditional-updates.prism written without conditional updates (same results)
+
+dtmc
+
+const int N = 3;
+
+module M
+	s : [0..3] init 0;
+	x : [0..N] init 0;
+	y : [0..2] init 0;
+
+	[] s=0 & x<N -> 0.5:(x'=x+1) + 0.5:(y'=min(y+1,2));
+	[] s=0 & x=N -> (s'=1);
+	[] s=1 & y=0 -> (s'=2) & (x'=0);
+	[] s=1 & y=1 -> (s'=2) & (x'=1);
+	[] s=1 & y=2 -> (s'=2);
+	[] s=2 -> 0.25:(x'=0)&(s'=3) + 0.25:(x'=1)&(s'=0) + 0.5:(s'=3);
+	[] s=3 -> true;
+endmodule

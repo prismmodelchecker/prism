@@ -1,0 +1,19 @@
+// A cycle between primed variables in synchronising commands of different modules
+// is found by the symbolic engines also when the commands only synchronise after
+// renaming (the explicit engine does not support system...endsystem).
+
+dtmc
+
+module M
+	x : [0..1] init 0;
+
+	[a] true -> (x'=y');
+endmodule
+
+module N
+	y : [0..1] init 0;
+
+	[b] true -> (y'=x');
+endmodule
+
+system M || (N {b<-a}) endsystem

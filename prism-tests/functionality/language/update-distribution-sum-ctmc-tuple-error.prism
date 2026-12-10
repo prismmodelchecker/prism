@@ -1,0 +1,11 @@
+// Each distribution in the value of a tuple assignment must sum to one, also in a CTMC:
+// here, the distribution sums to 1.1, so the rates would sum to 2.2, not 2.
+
+ctmc
+
+module M
+	x : [0..1] init 0;
+	y : [0..1] init 0;
+
+	[] x=0 -> 2:((x',y') = 0.5:(1,0) + 0.6:(1,1));
+endmodule

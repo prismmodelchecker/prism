@@ -1,0 +1,10 @@
+// Each distribution in the value of an assignment must sum to one, also in a CTMC:
+// rates can only be the weights of updates, as in 2:(x'=1) + 3:(x'=2).
+
+ctmc
+
+module M
+	x : [0..2] init 0;
+
+	[] x=0 -> x' = 2:1 + 3:2;
+endmodule

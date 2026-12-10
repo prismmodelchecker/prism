@@ -1,0 +1,22 @@
+// Primed variables on right-hand sides, in a DTMC:
+// - a term of a weighted sum refers to a variable assigned only by another term
+//   (no cycle, since the two never occur together; a primed variable that is
+//   not assigned in a transition has its current value);
+// - an independent (unsynchronised) command refers to another module's primed
+//   variable, which is then also its current value.
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+
+	[] true -> 0.5:(x'=y') + 0.5:(y'=min(x'+1,3));
+endmodule
+
+module N
+	z : [0..4] init 0;
+
+	[] z=0 -> z' = x' + 1;
+	[] z>0 -> true;
+endmodule

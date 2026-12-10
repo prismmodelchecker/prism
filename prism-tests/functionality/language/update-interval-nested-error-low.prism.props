@@ -1,0 +1,2 @@
+// RESULT: Error:lower bounds sum to 1.1
+Pmaxmax=? [ F x=1 ];

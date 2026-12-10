@@ -1,0 +1,2 @@
+// RESULT: Error:must be assigned by the same command
+P=? [ F z=0 ];
