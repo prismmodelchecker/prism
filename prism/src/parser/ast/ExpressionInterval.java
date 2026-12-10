@@ -27,7 +27,9 @@
 package parser.ast;
 
 import common.Interval;
+import param.BigRational;
 import parser.EvaluateContext;
+import parser.EvaluateContext.EvalMode;
 import parser.visitor.ASTVisitor;
 import parser.visitor.DeepCopy;
 import prism.PrismLangException;
@@ -87,6 +89,15 @@ public class ExpressionInterval extends Expression
 	@Override
 	public Object evaluate(EvaluateContext ec) throws PrismLangException
 	{
+		// Respect the evaluation mode (in exact mode, bounds are BigRationals)
+		if (ec.getEvaluationMode() == EvalMode.EXACT) {
+			BigRational lo = operand1.evaluateBigRational(ec);
+			BigRational hi = operand2.evaluateBigRational(ec);
+			if (lo.compareTo(hi) > 0) {
+				throw new PrismLangException("Invalid interval bounds " + lo + "," + hi, this);
+			}
+			return new Interval<BigRational>(lo, hi);
+		}
 		double lo = operand1.evaluateDouble(ec);
 		double hi = operand2.evaluateDouble(ec);
 		if (lo > hi) {
@@ -150,7 +161,7 @@ public class ExpressionInterval extends Expression
 			return false;
 		if (getClass() != obj.getClass())
 			return false;
-		ExpressionBinaryOp other = (ExpressionBinaryOp) obj;
+		ExpressionInterval other = (ExpressionInterval) obj;
 		if (operand1 == null) {
 			if (other.operand1 != null)
 				return false;
