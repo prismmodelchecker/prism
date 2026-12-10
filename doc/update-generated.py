@@ -12,6 +12,11 @@ and everything between them is replaced. NAME says what goes there:
     keywords   PRISM's reserved keywords (prism -keywords)
     switches   PRISM's command-line switches, grouped as in prism -help (prism -helpjson)
 
+It also regenerates doc/grammar/generated.md, the grammar as PRISM parses it, from
+prism/src/parser/PrismParser.jj (by doc/grammar/jj2ebnf.py). That file is not part of the
+manual: it is a check on the hand-written grammar in Reference/PRISMLanguageSyntax.md,
+which needs reviewing whenever it changes.
+
 Usage: doc/update-generated.py [path to the prism script]   (default: prism/bin/prism, from the repo root)
 Run it after building PRISM, and commit the result. With --check, it changes nothing,
 but lists the files that are out of date and exits with status 1 if there are any.
@@ -25,6 +30,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANUAL = ROOT / "doc" / "manual"
+GRAMMAR = ROOT / "doc" / "grammar"
 REGION = re.compile(r"(<!-- generated: (\w+)[^>]*-->\n)(.*?)(<!-- end generated -->)", re.S)
 
 
@@ -170,6 +176,14 @@ def main():
             stale.append(path.relative_to(ROOT))
             if not check:
                 path.write_text(new)
+    grammar = GRAMMAR / "generated.md"
+    text = subprocess.run([sys.executable, str(GRAMMAR / "jj2ebnf.py"),
+                           str(ROOT / "prism" / "src" / "parser" / "PrismParser.jj")],
+                          capture_output=True, text=True, check=True).stdout
+    if not grammar.exists() or grammar.read_text() != text:
+        stale.append(grammar.relative_to(ROOT))
+        if not check:
+            grammar.write_text(text)
     for p in stale:
         print(("out of date: " if check else "updated: ") + str(p))
     if check and stale:

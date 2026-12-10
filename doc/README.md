@@ -38,7 +38,7 @@ and anything the website adds must be invisible on GitHub rather than broken.
   is reworded: put `<a id="name"></a>` on the line before it. (Not `{#name}` after the heading: GitHub would show it.)
 - **Citations:** `[[KNP11](../Reference/References.md#KNP11)]`. `Reference/References.md` lists every cited paper, by key,
   and is edited by hand: when adding a citation, add an entry there too (the website build warns if the two don't match).
-- **Code:** fenced blocks with a language: `prism` (models and properties, highlighted on the website), `shell`, `text`, `xml`.
+- **Code:** fenced blocks with a language: `prism` (models and properties, highlighted on the website), `ebnf` (grammars, as on `Reference/PRISMLanguageSyntax.md`, also highlighted), `shell`, `text`, `xml`.
   In `shell` blocks, write commands as they are and start each line of output with `#`
   (the website shows a `$` before each command, and the output without the `#`); start a script with `#!`.
   Inline code (keywords, properties, switches, file names) is plain backticks, not syntax highlighted.
@@ -55,6 +55,10 @@ and anything the website adds must be invisible on GitHub rather than broken.
   They sit between `<!-- generated: NAME ... -->` and `<!-- end generated -->` comments and must not be edited by hand:
   after building PRISM, run `doc/update-generated.py` (from the repo root) and commit the result;
   `doc/update-generated.py --check` reports any that are out of date (the regression tests on GitHub run it after building PRISM).
+- **The grammar** on `Reference/PRISMLanguageSyntax.md` is written by hand, to describe the language rather than the parser.
+  `doc/update-generated.py` also regenerates `doc/grammar/generated.md`, the grammar as PRISM parses it,
+  from `prism/src/parser/PrismParser.jj` (by `doc/grammar/jj2ebnf.py`): it is not part of the manual, but when a change to the parser
+  changes it, check whether that page (and the rest of the manual) needs updating too.
 
 ## Renaming, moving and merging pages
 
