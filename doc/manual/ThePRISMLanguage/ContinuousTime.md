@@ -53,7 +53,22 @@ So, the above could be written as:
 ```
 
 In either case, unlike DTMCs, the rates do not need to sum to one.
-The former approach allows the transitions to be labelled with different actions:
+
+An update can also assign a [probability distribution](ModulesAndCommands.md#distributions) to a variable.
+Its probabilities sum to one, as in other models, and split the rate of the update between the possible values.
+So, for example, both of these commands give two transitions, each with rate `lambda/2`:
+
+```prism
+[] guard -> lambda:(x' = 0.5:1 + 0.5:2);
+[] guard -> lambda/2:(x'=1) + lambda/2:(x'=2);
+```
+
+and `[] guard -> lambda:(x' = unif([1..3]));` gives three transitions, each with rate `lambda/3`.
+Rates themselves can only be attached to updates, not to values:
+`2:(x'=1) + 3:(x'=2)` is allowed, but `x' = 2:1 + 3:2` is an error, since `2` and `3` do not sum to one.
+
+Splitting updates across multiple commands, as in the first example above,
+allows the transitions to be labelled with different actions:
 
 ```prism
 [a] guard -> rate_1:update_1;

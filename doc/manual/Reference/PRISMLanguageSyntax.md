@@ -105,7 +105,7 @@ and, for some keywords, extend the model type if features are added that require
 Indeed, some model types do not have explicit keywords (e.g., interval MDPs),
 and are only identified by the features that they use.
 
-- With no keyword, the model is an MDP if any update has a probability (even `1:`),
+- With no keyword, the model is an MDP if any update has a probability (even `1:`) or a distribution,
 and otherwise an [LTS](../ModelTypes/Non-probabilisticModels.md) (labelled transition system).
 - A model with no keyword, or `mdp`, that has [clock](../ModelTypes/Real-timeModels.md#modelling) variables
 is treated as a PTA.
@@ -122,12 +122,12 @@ for example, a `dtmc` with clocks or observables, or a `ctmc` with intervals.
 
 ```ebnf
 var-decl ::= ident ':' var-type ( 'init' expr )? ';'
-var-type ::= '[' expr '..' expr ']' | 'int' | 'bool' | 'clock'
+var-type ::= range | 'int' | 'bool' | 'clock'
 ```
 
 A variable is declared either inside a module (a **local** variable)
 or at the top-level of the model file with the `global` keyword (a **global** variable).
-A range `[a..b]` gives the integers from `a` to `b`, where `a` and `b` are constant integer-valued expressions.
+A [range](#ranges) `[a..b]` gives the integers from `a` to `b`, where `a` and `b` are constant integer-valued expressions.
 Without an initial value (and with no `init ... endinit` block),
 a variable starts at the lower bound of its range, `false`, or 0 (for `int` and `clock`).
 
@@ -148,10 +148,10 @@ renamed-module ::= 'module' ident '=' ident '[' rename ( ',' rename )* ']' 'endm
 rename         ::= rename-name '=' rename-name
 rename-name    ::= ident | 'min' | 'max'
 
-command ::= '[' ident? ']' expr '->' update ';'
+command ::= '[' ident? ']' plain-expr '->' update ';'
 ```
 
-In a `command`, the `ident` is the action label and the `expr` is the guard.
+In a `command`, the `ident` is the action label and the `plain-expr` is the guard.
 
 Constraints:
 - Guards are Boolean.
@@ -165,39 +165,83 @@ Constraints:
 ## Updates
 
 ```ebnf
-update       ::= assignments
-               | weight ':' assignments ( '+' weight ':' assignments )*   /* weighted sum */
-assignments  ::= 'true' | assignment ( '&' assignment )*
-assignment   ::= '(' primed-ident '=' expr ')'
-weight       ::= expr | '[' expr ',' expr ']'   /* a probability or rate, or an interval */
-primed-ident ::= ident "'"     /* no white space before the ' */
+update     ::= 'true'
+             | assignment
+             | update '&' update                              /* product (conjunction) */
+             | weight ':' update ( '+' weight ':' update )*   /* weighted sum */
+             | plain-expr '?' update ':' update               /* conditional */
+             | '(' update ')'
+assignment ::= target '=' expr
+target     ::= primed-ident | '(' primed-ident ( ',' primed-ident )+ ')'
 ```
 
-An update specifies the new values of variables. It is built from the following:
+An update specifies the new values of variables. It takes one of the following forms, which can be nested:
 
 - `true` is the **empty update**, which changes no variables.
-- `(x'=e)` is an **assignment**, where `e` is the new value for `x`, as in `(x'=y+1)`.
-- `a1 & a2 & ...` applies all of the assignments `a1`, `a2`, ..., simultaneously.
-- `p1:u1 + p2:u2 + ...` is a **weighted sum**, which applies one of `u1`, `u2`, ...
-  (each `true` or a list of assignments), chosen according to the weights `p1`, `p2`, ...
+- `x' = e` is an **assignment**, where `e` is either a single value for `x`, as in `x' = y+1`,
+  or a [distribution](#distributions) over its possible values, as in `x' = 0.5:1 + 0.5:2`.
+- `(x',y') = e` is a **tuple assignment**, which assigns several variables together,
+  where `e` is either a tuple of values, as in `(x',y') = (1,2)`,
+  or a joint distribution, as in `(x',y') = 0.5:(0,0) + 0.5:(1,1)`.
+- `u1 & u2` is a **product**, which applies both of the updates `u1` and `u2`, simultaneously.
+- `p1:u1 + p2:u2 + ...` is a **weighted sum**, which applies one of the updates `u1`, `u2`, ...,
+  chosen according to the weights `p1`, `p2`, ...
   These are probabilities or, in a CTMC, rates. They can also be [intervals](../ModelTypes/UncertainModels.md#modelling) `[a,b]`.
+- `c ? u1 : u2` is a **conditional update**, which applies `u1` if the condition `c` is true, and `u2` otherwise.
 
-Values and weights can refer to any variable, including those of other modules.
-A variable `x` in one of these expressions is the value before the update: in `(x'=y) & (y'=x)`, `x` and `y` swap values.
+Values, weights and conditions can refer to any variable, including those of other modules, except for [clocks](#clocks).
+An unprimed variable `x` is the value before the update,
+and a [primed variable](../ThePRISMLanguage/ModulesAndCommands.md#primed-variables) `x'` is the value after it.
 
 See [modules and commands](../ThePRISMLanguage/ModulesAndCommands.md#updates) for an introduction to updates
 and the [semantics reference](PRISMModelSemantics.md#updates) for their precise meaning.
 
+<a id="update-precedence"></a>
+**Precedence**: `&` binds most tightly, then weighted sums, then `? :`. For example:
+
+- `0.5: x'=1 & y'=1 + 0.5: x'=2` is a choice between `x'=1 & y'=1` and `x'=2`;
+- `c ? (x'=1) : (x'=2) & (y'=1)` only assigns `y` if `c` is false.
+
+So a weighted sum or a conditional update must be bracketed to be part of a product or a term of a weighted sum.
+In addition, the branches of a conditional update must be bracketed,
+except for `true`, products of updates that are themselves bracketed (or `true`),
+and a second branch that is another conditional update, as in `c1 ? (x'=1) : c2 ? (x'=2) : (x'=3)`.
+A condition that itself contains `? :` must also be bracketed.
+
+The value of an assignment ends before an `&` that is followed by another assignment, or by a bracketed update containing one.
+So, for Boolean variables, `b1'=b2 & (b3'=b4)` assigns both `b1` and `b3`.
+To compare `b3'` with `b4` instead, bracket the whole value: `b1'=(b2 & (b3'=b4))`.
+
+See also [when brackets are needed](../ThePRISMLanguage/ModulesAndCommands.md#brackets) and the [parsing notes](#parsing-notes).
+
 Constraints on types:
-- Weights are numbers.
+- Weights are numbers and conditions are Boolean.
   In DTMCs, MDPs and POMDPs, weights can also be intervals (making the models IDTMCs, IMDPs or IPOMDPs).
-- The value assigned to a variable has a type that matches the variable's.
+- The value assigned to a variable has a type that matches the variable's,
+  or is a distribution over a matching type.
+- The value in a tuple assignment is a tuple with one component for each variable,
+  each of a type that matches the variable's, or is a distribution over such tuples.
 
 Constraints on the variables that are assigned:
-- A variable is not assigned twice in the same list of assignments.
+- A variable is not assigned on both sides of a product, or twice in the same tuple assignment.
 - A command only assigns variables of its own module and global variables,
   and only commands without an action label assign global variables.
-- Clocks can only be assigned constants (see [Clocks](#clocks)).
+- Clocks can only be assigned constants (see [Clocks](#clocks)), and not in a tuple assignment.
+
+Constraints on primed variables (where the **parameters** of an update are the expressions that determine which update or distribution is used:
+weights, conditions that choose between updates or distributions,
+and the arguments of built-in distributions, such as `a` and `b` in `unif([a..b])`):
+- A primed variable in a parameter is assigned by the same command,
+  and so are any primed variables that its new value depends on.
+- An assigned value or a parameter does not refer to the new value of a variable that it helps to determine,
+  as in `x'=x'+1`, `(x',y')=(1,x')`, `x'=unif([0..x'])` or `(x'=1) ? (x'=1) : true`.
+- The operands of a product `u1 & u2 & ...` do not refer cyclically to primed variables that the others assign, as in `(x'=y') & (y'=x')`.
+  Each operand is taken as a whole, including all terms of a weighted sum and both branches of `? :`
+  (operands that are products themselves are split up).
+  This also applies to the product of the updates of commands that [synchronise](../ThePRISMLanguage/CompositionAndSynchronisation.md#synchronisation-primed).
+
+Breaking one of these is an error if the command is enabled in a reachable state.
+The symbolic engines report it even if the command is never enabled.
 
 There are further conditions on updates that depend on the state, such as probabilities summing to one.
 These are given in the [semantics reference](PRISMModelSemantics.md#conditions-on-updates).
@@ -207,11 +251,11 @@ These are given in the [semantics reference](PRISMModelSemantics.md#conditions-o
 
 ```ebnf
 rewards     ::= 'rewards' ( '"' ident '"' )? reward-item* 'endrewards'
-reward-item ::= ( '[' ident? ']' )? expr ':' expr ';'
+reward-item ::= ( '[' ident? ']' )? plain-expr ':' expr ';'
 ```
 
 A `reward-item` with `[...]` gives transition rewards (for the action `ident`, or for unlabelled commands if `[]`), otherwise state rewards.
-The first `expr` is a Boolean guard, and the second is a numeric reward.
+The `plain-expr` is a Boolean guard, and the `expr` is a numeric reward.
 
 Constraints: the action in a transition reward is one used in the model, and rewards cannot refer to [clocks](#clocks).
 
@@ -229,7 +273,7 @@ clock-constraint ::= clock-comparison ( '&' clock-comparison )*
 clock-comparison ::= 'true' | 'false'
                    | clock clock-op int-expr | int-expr clock-op clock | clock clock-op clock
 clock-op         ::= relop | '='
-int-expr         ::= expr     /* of type int, not referring to clocks */
+int-expr         ::= plain-expr     /* of type int, not referring to clocks */
 ```
 
 Here, `clock` is a clock variable, `relop` is as for [expressions](#expressions), and `int-expr` is an `int`-valued expression that does not refer to clocks,
@@ -316,14 +360,20 @@ Constraints:
 Expressions are used in both models and properties.
 The basic grammar for expressions is given below as `expr<a>`, parameterised by the atoms `a` from which they are built,
 and is used for general-purpose expressions, properties and path formulas.
+An expression is either a [distribution](#distributions) or a `plain-expr<a>`, which is built with the [operators](#operators):
 
 ```ebnf
-expr<a> ::= a
-          | '(' expr<a> ')'
-          | unary-op expr<a>
-          | expr<a> binary-op expr<a>
-          | expr<a> '?' expr<a> ':' expr<a>   /* middle operand: no unbracketed ? : */
-          | function '(' expr<a> ( ',' expr<a> )* ')'
+expr<a>       ::= plain-expr<a> | distribution<a>
+plain-expr<a> ::= a
+                | '(' expr<a> ( ',' expr<a> )* ')'   /* brackets, or a tuple */
+                | unary-op plain-expr<a>
+                | plain-expr<a> binary-op plain-expr<a>
+                | plain-expr<a> '?' plain-expr<a> ':' plain-expr<a>   /* middle operand: no unbracketed ? : */
+                | range<a>
+                | function '(' expr<a> ( ',' expr<a> )* ')'
+range<a>        ::= '[' plain-expr<a> '..' plain-expr<a> ']'
+distribution<a> ::= weight<a> ':' plain-expr<a> ( '+' weight<a> ':' plain-expr<a> )*
+weight<a>       ::= plain-expr<a> | '[' plain-expr<a> ',' plain-expr<a> ']'   /* a probability, or an interval */
 unary-op  ::= '-' | '!'
 binary-op ::= '^' | '*' | '/' | '+' | '-' | relop | '=' | '!='
             | '&' | '|' | '<=>' | '=>'
@@ -331,17 +381,57 @@ relop     ::= '<' | '<=' | '>=' | '>'
 function  ::= ident | 'min' | 'max'
 ```
 
-The [operator precedence](#operators) below resolves the ambiguity in `expr<a>`,
+The [operator precedence](#operators) below resolves the ambiguity in `plain-expr<a>`,
 and the `function`s are the [built-in functions](#functions), described below.
+Wherever the grammar has a `plain-expr`, rather than an `expr`, a distribution must be bracketed.
+These are mostly places where an expression is followed by `:` or `->`, such as the guard of a reward item or a command,
+or where an unbracketed `:` would otherwise be ambiguous, such as weights and bounds.
+So are the contents of the operators `P`, `S`, `R`, `E` and `A` in properties (`prop` and `path`).
 
 General-purpose expressions, e.g., as appearing in models, are defined as:
 
 ```ebnf
-expr ::= expr<atom>
-atom ::= literal | ident
+expr         ::= expr<atom>
+plain-expr   ::= plain-expr<atom>
+range        ::= range<atom>
+weight       ::= weight<atom>
+atom         ::= literal | ident | primed-ident
+primed-ident ::= ident "'"     /* no white space before the ' */
 ```
 
-where identifiers `ident` are variables, constants or formulas.
+where identifiers `ident` are variables, constants or formulas,
+and a primed variable `x'` refers to the [new value](../ThePRISMLanguage/ModulesAndCommands.md#primed-variables) of the variable `x`.
+
+<a id="distributions"></a>
+A list of two or more items in brackets is a [tuple](../ThePRISMLanguage/ModulesAndCommands.md#tuples), as in `(1,2)`.
+A [probability distribution](../ThePRISMLanguage/ModulesAndCommands.md#distributions) `p1:e1 + p2:e2 + ...`
+has value `ei` with probability `pi`.
+The [built-in function](#functions) `unif` also gives a distribution.
+The product `d1 & d2` of two distributions is the joint distribution, over tuples, in which they are independent:
+`(0.5:1 + 0.5:2) & unif([3..4])` has the values `(1,3)`, `(1,4)`, `(2,3)` and `(2,4)`, each with probability 0.25.
+If `d1` or `d2` is itself over tuples, these are concatenated, so `d1 & d2 & d3` is over tuples with three components
+if each of the three is over single values.
+Both operands must be distributions: `1:5` is the one whose value is always 5, as in `unif([1..3]) & (1:5)`.
+A distribution binds less tightly than all the [operators](#operators),
+so a weighted sum must be bracketed when it is an operand of one of them, i.e., of `&` or in a branch of `? :`,
+as in `b ? (0.5:1 + 0.5:2) : 3`.
+Within a distribution, each value `ei` contains only operators with precedences 1 to 4 (arithmetic) unless bracketed,
+and each weight `pi` runs from the start of the distribution, or the `+` before it, to its `:`.
+So `0.5:x+1 + 0.5:x` is a distribution over `x+1` and `x`, and `x>0 ? 0.2 : 0.8 : 1 + ...` has weight `x>0 ? 0.2 : 0.8`.
+
+<a id="ranges"></a>
+A range `[a..b]` is the set of integers from `a` to `b` (inclusive), as in [variable declarations](#variables).
+In an expression, its type is a set of integers, not an integer, so it can only be used where such a set is expected.
+
+Constraints:
+- Primed variables, distributions (including `unif`) and tuples are only allowed in [updates](#updates),
+  not anywhere else (guards, invariants, constants, initial values, formulas, labels, rewards, observables, properties, etc.).
+- Within an update, a distribution is only allowed as the value of an assignment, a value `ei` of another distribution,
+  an operand of a product `&` of distributions, or a branch of `? :` in one of these places.
+  Other operators and functions cannot be applied to it, so `unif([1..2])+1` is not allowed.
+- A tuple is only allowed as the value of a tuple assignment, or within a distribution or a branch of `? :` there.
+  Its components are single values, not distributions or other tuples.
+- In expressions, a range is only allowed as the argument of `unif`, and its bounds are integers.
 
 <a id="literals"></a>
 ### Literals
@@ -372,11 +462,12 @@ from the most strongly binding (1) to least.
 | 5 | `<`, `<=`, `>=`, `>` | relational operators | left |
 | 6 | `=`, `!=` | equality operators | left |
 | 7 | `!` | negation | |
-| 8 | `&` | conjunction | left |
+| 8 | `&` | conjunction, or the product of two [distributions](#distributions) | left |
 | 9 | `\|` | disjunction | left |
 | 10 | `<=>` | if-and-only-if | left |
 | 11 | `=>` | implication | right |
 | 12 | `? :` | condition: `c ? a : b` is `a` if `c` is true and `b` otherwise | right |
+| 13 | `p1:e1 + p2:e2 + ...` | [distribution](#distributions): the values `ei` only contain precedences 1 to 4 | |
 
 So, for example, `-x^2` means `(-x)^2`, and `2^3^2` means `2^(3^2)`.
 A prefix operator (`-` or `!`) can also be the operand of a more tightly binding operator,
@@ -397,6 +488,7 @@ In properties (see below), the [temporal operators](#temporal-operators) bind le
 | `pow(x,y)` | `x` to the power `y` (as `x^y`); if both are integers, `y` cannot be negative |
 | `mod(i,n)` | `i` modulo `n`, for integers, with `n` positive (`mod(-7,3)` is 2) |
 | `log(x,b)` | logarithm of `x` to base `b` |
+| `unif(r)` | in updates only: the [uniform distribution](../ThePRISMLanguage/ModulesAndCommands.md#unif) over the integers in the [range](#ranges) `r`, as in `unif([1..6])` |
 | `multi(p,...)` | in properties only: a [multi-objective](../PropertySpecification/Multi-objectiveProperties.md) query |
 
 Their types, errors and special cases are on the [expression semantics](PRISMExpressionSemantics.md#functions) page.
@@ -409,41 +501,42 @@ It can also contain additional constants and labels that can be used in the prop
 
 ```ebnf
 properties-file ::= ( property | constant | label )*
-property        ::= ( '"' ident '"' ':' )? prop ';'
+property        ::= ( '"' ident '"' ':' )? expr<prop-atom> ';'
 ```
 
 A property can be named, in which case it is preceded by a quoted name and a colon.
+So a property that starts with `"a" :` is named `a`, rather than being a distribution with the label `"a"` as a weight.
 
 A property is an [expression](#expressions) built from `prop-atom` atoms,
 which also allow references to named properties and labels
 and various temporal logic operators (`P`, `R`, etc.):
 
 ```ebnf
-prop      ::= expr<prop-atom>
+prop      ::= plain-expr<prop-atom>
 prop-atom ::= atom | '"' ident '"'
             | p-op | s-op | r-op | e-op | a-op | filter | strategy-op
 
 p-op ::= ( 'P' modifier? p-bound | p-keyword '=?' ) '[' path ']'
-s-op ::= 'S' modifier? ( relop expr | '=?' ) '[' prop ']'
+s-op ::= 'S' modifier? ( relop plain-expr | '=?' ) '[' prop ']'
 r-op ::= ( 'R' modifier? reward-index? p-bound | r-keyword '=?' ) '[' reward-path ']'
 e-op ::= 'E' '[' path ']'
 a-op ::= 'A' '[' path ']'
 
-p-bound  ::= relop expr | optimise? '=?'
+p-bound  ::= relop plain-expr | optimise? '=?'
 optimise ::= ( 'min' | 'max' ) ( 'min' | 'max' )? | 'minmin' | 'minmax' | 'maxmin' | 'maxmax'
 p-keyword ::= 'Pmin' | 'Pmax' | 'Pminmin' | 'Pminmax' | 'Pmaxmin' | 'Pmaxmax'
 r-keyword ::= 'Rmin' | 'Rmax' | 'Rminmin' | 'Rminmax' | 'Rmaxmin' | 'Rmaxmax'
 modifier ::= '(' ident ')'     /* for extensions: not supported by PRISM itself */
 reward-index ::= '{' reward-name '}' ( '/' '{' reward-name '}' )?
-reward-name  ::= '"' ident '"' | expr
+reward-name  ::= '"' ident '"' | plain-expr
 reward-path  ::= path
-               | 'C' discount? ( '<=' expr )?
+               | 'C' discount? ( '<=' plain-expr )?
                | 'F' discount path
-               | 'I' '=' expr
+               | 'I' '=' plain-expr
                | 'S'
-discount ::= '{' 'discount' '=' expr '}'
+discount ::= '{' 'discount' '=' plain-expr '}'
 
-filter    ::= 'filter' '(' filter-op ',' prop ( ',' prop )? ')'
+filter    ::= 'filter' '(' filter-op ',' expr<prop-atom> ( ',' expr<prop-atom> )? ')'
 filter-op ::= ident | 'min' | 'max' | '+' | '&' | '|'
 
 strategy-op ::= ( '<<' coalition '>>' | '[[' coalition ']]' ) ( p-op | r-op | '(' prop ')' )
@@ -461,7 +554,7 @@ it gives a coalition of players (`*` for all) and applies to a `P` or `R` operat
 The contents of `P`, `E` and `A`, and some of those of `R`, are [path formulas](#paths).
 
 Constraints:
-- Bounds (`relop expr`) and discount factors are constant numbers.
+- Bounds (`relop plain-expr`) and discount factors are constant numbers.
 - In `F` with a `discount`, the operand has no unbracketed `U`, `W` or `R`.
 - The contents of `S`, and the states in a filter, are Boolean.
 - Reward indices are constant: a name is that of a reward structure, and a number `i` selects the `i`th one (from 1).
@@ -474,11 +567,11 @@ Constraints:
 ### Path formulas
 
 ```ebnf
-path       ::= expr<path-atom>
+path       ::= plain-expr<path-atom>
 path-atom  ::= prop-atom | '(' path ')'
              | ( 'X' | 'F' | 'G' ) time-bound? path
              | path ( 'U' | 'W' | 'R' ) time-bound? path
-time-bound ::= relop expr | '=' expr | '[' expr ',' expr ']'
+time-bound ::= relop plain-expr | '=' plain-expr | '[' plain-expr ',' plain-expr ']'
 ```
 
 <a id="temporal-operators"></a>
@@ -515,9 +608,20 @@ Constraints:
 - In `R[...]`, a leading `S` is the long-run reward (`R=? [ S ]`).
   To start a path formula with an `S` operator, bracket it: `R=? [ (S>0.5 [ a ]) U b ]`.
 - `[[` and `]]` are single symbols (used by PRISM-games), so `P=? [ P>=1 [ a ]]` is a syntax error: write `P=? [ P>=1 [ a ] ]`.
-- In a command, a weight that starts with `true` is taken as the update `true`, so `true ? 1 : 0 : (x'=1)` is a syntax error:
-  write `(true ? 1 : 0) : (x'=1)`.
+- In an update, the value of an assignment ends before `&` followed by another assignment or a bracketed update containing one:
+  `b' = c & y'=2` and `b' = c & (y'=2)` assign `y`, rather than comparing `y'` with `2`.
+  Within a bracketed value, `&` never starts another update, so `b' = (c & y'=2)` compares `y'` with `2`.
+  Before `&` followed by anything else, including `true` or `(true)`, the value continues, so write `(x'=1) & true`, not `x'=1 & true`.
+  It also continues if the brackets are followed by another operator:
+  `b' = c & (y'=2) | d` only assigns `b`, the value being `(c & (y'=2)) | d`.
+  It also ends before `+` followed by a weight, `:` and an assignment, which starts the next term of a weighted sum of updates;
+  otherwise, `+` followed by a weight and `:` continues a distribution.
+  So in `0.5: x' = 0.5:1 + 0.5:2 + 0.5: y'=1`, the value of `x'` is `0.5:1 + 0.5:2`.
+- Similarly, a weight or condition in an update that starts with a primed variable and `=` is bracketed,
+  since `x'=` starts an assignment. For these and other cases where brackets are needed,
+  see [when brackets are needed](../ThePRISMLanguage/ModulesAndCommands.md#brackets).
 - Inside a path formula, PRISM also accepts path formulas as the arguments of `filter(...)`, which this grammar does not include.
+- PRISM only parses a range in an expression as the argument of a function (and then rejects it, by the constraint above, unless the function is `unif`): elsewhere, it is a syntax error.
 
 <a id="legacy"></a>
 ## Legacy syntax

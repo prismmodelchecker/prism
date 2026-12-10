@@ -104,6 +104,22 @@ action `c` and module `P2` reading the value of `s1` as it updates its own varia
 
 [compose-send-read.prism](../files/compose-send-read.prism "include")
 
+<a id="synchronisation-primed"></a>
+
+In fact, a command can also refer to the *new* values of another module's variables,
+using [primed variables](ModulesAndCommands.md#primed-variables).
+Below, `P1` chooses the value of `s1` at the same time as it is sent:
+both modules move from state `(0,0)` to either `(1,1)` or `(2,2)`, with probability 0.9 or 0.1, respectively.
+
+[compose-send-primes.prism](../files/compose-send-primes.prism "include")
+
+The values assigned by the synchronising commands are evaluated in an order that respects these dependencies,
+and a cycle between them is an error.
+The symbolic engines check this conservatively, for all of the commands with the same action together,
+so they also report a possible cycle between commands that are never enabled at the same time, which the explicit engine allows.
+Primed variables that determine which distribution or update is used (in a probability, rate or condition, or an argument of `unif`)
+must be assigned by the same command, not another module.
+
 <a id="composition-ctmcs"></a>
 ## Composing modules in CTMCs
 
