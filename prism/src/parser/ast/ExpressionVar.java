@@ -38,6 +38,8 @@ public class ExpressionVar extends Expression
 	private String name;
 	// The index of the variable in the model to which it belongs
 	private int index;
+	// Is this a primed reference (x'), i.e., to the next value of the variable?
+	private boolean prime = false;
 	
 	// Constructors
 	
@@ -60,6 +62,14 @@ public class ExpressionVar extends Expression
 		index = i;
 	}
 	
+	/**
+	 * Set whether this is a primed reference (x'), i.e., to the next value of the variable.
+	 */
+	public void setPrime(boolean prime)
+	{
+		this.prime = prime;
+	}
+	
 	// Get method
 	
 	public String getName()
@@ -70,6 +80,14 @@ public class ExpressionVar extends Expression
 	public int getIndex()
 	{
 		return index;
+	}
+	
+	/**
+	 * Is this a primed reference (x'), i.e., to the next value of the variable?
+	 */
+	public boolean getPrime()
+	{
+		return prime;
 	}
 	
 	// Methods required for Expression:
@@ -90,7 +108,7 @@ public class ExpressionVar extends Expression
 	public Object evaluate(EvaluateContext ec) throws PrismLangException
 	{
 		// Extract variable value from the evaluation context
-		Object res = ec.getVarValue(name, index);
+		Object res = prime ? ec.getPrimedVarValue(name, index) : ec.getVarValue(name, index);
 		if (res == null) {
 			throw new PrismLangException("Could not evaluate variable", this);
 		}
@@ -129,7 +147,7 @@ public class ExpressionVar extends Expression
 	@Override
 	public String toString()
 	{
-		return name;
+		return prime ? name + "'" : name;
 	}
 
 	@Override
@@ -139,6 +157,7 @@ public class ExpressionVar extends Expression
 		int result = 1;
 		result = prime * result + index;
 		result = prime * result + ((name == null) ? 0 : name.hashCode());
+		result = prime * result + (this.prime ? 1231 : 1237);
 		return result;
 	}
 
@@ -153,6 +172,8 @@ public class ExpressionVar extends Expression
 			return false;
 		ExpressionVar other = (ExpressionVar) obj;
 		if (index != other.index)
+			return false;
+		if (prime != other.prime)
 			return false;
 		if (name == null) {
 			if (other.name != null)

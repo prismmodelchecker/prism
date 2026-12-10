@@ -45,6 +45,8 @@ public class ModulesFileSemanticCheck extends SemanticCheck
 	private Expression inInvariant = null;
 	private Expression inGuard = null;
 	private LabelList inLabels = null;
+	// Command whose update is currently being checked (if any)
+	private Command inCommand = null;
 	private ASTElement inObservable = null;
 	//private Update inUpdate = null;
 
@@ -225,45 +227,54 @@ public class ModulesFileSemanticCheck extends SemanticCheck
 		inGuard = e.getGuard();
 		e.getGuard().accept(this);
 		inGuard = null;
-		e.getUpdates().accept(this);
+		inCommand = e;
+		e.getUpdate().accept(this);
+		inCommand = null;
 		visitPost(e);
 		return null;
 	}
 	
-	public void visitPre(Update e) throws PrismLangException
+	public void visitPost(ExpressionAssignment e) throws PrismLangException
 	{
-		// Register the fact we are entering an update
-		//inUpdate = e;
+		checkCanModify(e.getVar());
 	}
 
-	public void visitPost(Update e) throws PrismLangException
+	public void visitPost(ExpressionTupleAssignment e) throws PrismLangException
 	{
-		int i, n;
-		String s, var;
-		Command c;
-		parser.ast.Module m;
-		boolean isLocal, isGlobal;
+		for (int i = 0; i < e.getNumVars(); i++) {
+			checkCanModify(e.getVar(i));
+		}
+	}
 
-		// Register the fact we are leaving an update
-		//inUpdate = null;
+	/**
+	 * Check that the update of the current command is allowed to modify variable {@code var}.
+	 */
+	private void checkCanModify(ExpressionIdent varIdent) throws PrismLangException
+	{
+		// Determine containing command/module
+		Command c = inCommand;
+		parser.ast.Module m = c.getParent();
+		// Check that the update is allowed to modify this variable
+		String var = varIdent.getName();
+		boolean isLocal = m.isLocalVariable(var);
+		boolean isGlobal = isLocal ? false : modulesFile.isGlobalVariable(var);
+		if (!isLocal && !isGlobal) {
+			String s = "Module \"" + m.getName() + "\" is not allowed to modify variable \"" + var + "\"";
+			throw new PrismLangException(s, varIdent);
+		}
+		if (isGlobal && !c.getSynch().equals("")) {
+			String s = "Synchronous command cannot modify global variable";
+			throw new PrismLangException(s, varIdent);
+		}
+	}
 
-		// Determine containing command/module/model
-		// (mf should coincide with the stored modulesFile)
-		c = e.getParent().getParent();
-		m = c.getParent();
-		n = e.getNumElements();
-		for (i = 0; i < n; i++) {
-			// Check that the update is allowed to modify this variable
-			var = e.getVar(i);
-			isLocal = m.isLocalVariable(var);
-			isGlobal = isLocal ? false : modulesFile.isGlobalVariable(var);
-			if (!isLocal && !isGlobal) {
-				s = "Module \"" + m.getName() + "\" is not allowed to modify variable \"" + var + "\"";
-				throw new PrismLangException(s, e.getVarIdent(i));
-			}
-			if (isGlobal && !c.getSynch().equals("")) {
-				s = "Synchronous command cannot modify global variable";
-				throw new PrismLangException(s, e.getVarIdent(i));
+	public void visitPost(UpdateWeightedSum e) throws PrismLangException
+	{
+		// Each term of a weighted sum of updates needs a probability/rate
+		int n = e.getNumTerms();
+		for (int i = 0; i < n; i++) {
+			if (e.getWeight(i) == null) {
+				throw new PrismLangException("Missing probability/rate in update", e.getUpdate(i));
 			}
 		}
 	}

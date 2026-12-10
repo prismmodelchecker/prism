@@ -177,6 +177,7 @@ public class PrismParser
 		
 		// (Re)start parser
 		ReInit(str);
+		resetUpdateContext();
 		// Parse
 		try {
 			mf = ModulesFile();
@@ -184,6 +185,7 @@ public class PrismParser
 		catch (ParseException e) {
 			throw generateSyntaxError(e);
 		}
+		checkUpdateOnly(mf);
 		// Override type of model if requested
 		if (typeOverride != null) {
 			mf.setModelTypeInFile(typeOverride);
@@ -203,6 +205,7 @@ public class PrismParser
 		
 		// (Re)start parser
 		ReInit(str);
+		resetUpdateContext();
 		this.modelInfo = modelInfo;
 		// Parse
 		try {
@@ -211,6 +214,7 @@ public class PrismParser
 		catch (ParseException e) {
 			throw generateSyntaxError(e);
 		}
+		checkUpdateOnly(pf);
 
 		return pf;
 	}
@@ -223,6 +227,7 @@ public class PrismParser
 		
 		// (Re)start parser
 		ReInit(str);
+		resetUpdateContext();
 		// Parse
 		try {
 			expr = SingleExpression();
@@ -230,6 +235,7 @@ public class PrismParser
 		catch (ParseException e) {
 			throw generateSyntaxError(e);
 		}
+		checkUpdateOnly(expr);
 		return expr;
 	}
 	
@@ -241,6 +247,7 @@ public class PrismParser
 		
 		// (Re)start parser
 		ReInit(str);
+		resetUpdateContext();
 		// Parse
 		try {
 			expr = SingleLTLFormula();
@@ -248,6 +255,7 @@ public class PrismParser
 		catch (ParseException e) {
 			throw generateSyntaxError(e);
 		}
+		checkUpdateOnly(expr);
 		return expr;
 	}
 	
@@ -259,6 +267,7 @@ public class PrismParser
 		
 		// (Re)start parser
 		ReInit(str);
+		resetUpdateContext();
 		// Parse
 		try {
 			fl = ForLoop();
@@ -394,6 +403,314 @@ public class PrismParser
 		}
 	}
 	
+	//-----------------------------------------------------------------------------------
+	// Context and lookahead for parsing updates (see the Update... productions)
+	//-----------------------------------------------------------------------------------
+
+	// Are we parsing (the value of) an update, where "&" followed by an assignment starts a new update?
+	private static boolean inUpdate = false;
+	// Are we inside a term of a weighted sum, where "+" followed by "weight:" starts the next term?
+	private static boolean stopAtPlus = false;
+
+	private static void resetUpdateContext()
+	{
+		inUpdate = stopAtPlus = false;
+	}
+
+	private static int saveUpdateContext()
+	{
+		return (inUpdate ? 1 : 0) | (stopAtPlus ? 2 : 0);
+	}
+
+	private static void restoreUpdateContext(int saved)
+	{
+		inUpdate = (saved & 1) != 0;
+		stopAtPlus = (saved & 2) != 0;
+	}
+
+	/**
+	 * Check that there are no primed variables (x') or distributions (e.g. 0.5:1+0.5:2 or unif([a..b]))
+	 * in an AST after parsing, except in updates. They are parsed anywhere,
+	 * but (for now) are only allowed within updates, which have already been checked at this point.
+	 */
+	private static void checkUpdateOnly(ASTElement ast) throws PrismLangException
+	{
+		if (ast == null) return;
+		ast.accept(new ASTTraverse()
+		{
+			// Are we inside formula definitions? (for a more helpful error message)
+			boolean inFormula = false;
+
+			// Updates (in commands) are allowed to contain primes, so only check guards
+			public Object visit(Command e) throws PrismLangException
+			{
+				e.getGuard().accept(this);
+				return null;
+			}
+
+			public void visitPre(FormulaList e) throws PrismLangException
+			{
+				inFormula = true;
+			}
+
+			public void visitPost(FormulaList e) throws PrismLangException
+			{
+				inFormula = false;
+			}
+
+			public void visitPost(ExpressionIdent e) throws PrismLangException
+			{
+				if (e.getPrime()) {
+					throw new PrismLangException("Primed variables are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+				}
+			}
+
+			public void visitPost(ExpressionFunc e) throws PrismLangException
+			{
+				if (e.getNameCode() == ExpressionFunc.UNIF)
+					throw new PrismLangException("Distributions are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+			}
+
+			public void visitPost(ExpressionWeighted e) throws PrismLangException
+			{
+				throw new PrismLangException("Distributions are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+			}
+
+			public void visitPost(ExpressionTuple e) throws PrismLangException
+			{
+				throw new PrismLangException("Tuples are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+			}
+		});
+	}
+
+	// The functions below look ahead from the token after prev. They step through tokens one by one
+	// (rather than use getToken(i), which starts again from the current token each time),
+	// so that the time taken is linear in the number of tokens examined.
+
+	/**
+	 * Get the token after t (reading it if needed).
+	 */
+	private static Token nextToken(Token t)
+	{
+		if (t.next == null) t.next = token_source.getNextToken();
+		return t.next;
+	}
+
+	/**
+	 * Look ahead, after token prev, for a colon marking a weight ("p:" in a weighted sum),
+	 * i.e., one at bracket depth 0 that is not part of a conditional ("?:").
+	 * The search stops (unsuccessfully) at the end of the current (sub)expression,
+	 * at an assignment ("x'="), or (if stopAtPlus is set) at a "+".
+	 * Returns the colon, or null if none was found.
+	 */
+	private static Token findWeightColon(Token prev)
+	{
+		int depth = 0, qmarks = 0;
+		for (Token t = nextToken(prev);; prev = t, t = nextToken(t)) {
+			switch (t.kind) {
+			case EOF:
+				return null;
+			case LPARENTH:
+				// A bracketed update (containing "x'=") ends the search
+				if (depth == 0 && isUpdateStartAfter(prev)) return null;
+				depth++;
+				break;
+			case LBRACKET: case LBRACE:
+				depth++;
+				break;
+			case RPARENTH: case RBRACKET: case RBRACE:
+				if (depth == 0) return null;
+				depth--;
+				break;
+			default:
+				if (depth > 0) break;
+				switch (t.kind) {
+				case SEMICOLON: case COMMA: case RARROW:
+				case ENDINIT: case ENDINVARIANT: case ENDMODULE: case ENDOBSERVABLES: case ENDREWARDS: case ENDSYSTEM:
+				case CONST: case FORMULA: case LABEL: case MODULE: case GLOBAL: case REWARDS: case INIT: case INVARIANT:
+				case OBSERVABLE: case OBSERVABLES: case SYSTEM:
+					return null;
+				case DQUOTE:
+					// The name of a (next) property: "name":
+					{
+						Token t2 = nextToken(t), t3 = nextToken(t2);
+						if (t2.kind == REG_IDENT && t3.kind == DQUOTE && nextToken(t3).kind == COLON) return null;
+					}
+					break;
+				case QMARK:
+					qmarks++;
+					break;
+				case COLON:
+					if (qmarks == 0) return t;
+					qmarks--;
+					break;
+				case PLUS:
+					if (stopAtPlus) return null;
+					break;
+				case REG_IDENTPRIME:
+					if (nextToken(t).kind == EQ) return null;
+					break;
+				}
+			}
+		}
+	}
+
+	/**
+	 * Is there a range "[a..b]" after token prev? i.e., is there a ".." inside the brackets,
+	 * not nested in other brackets (an interval "[a,b]" has a "," instead).
+	 */
+	private static boolean isRangeAfter(Token prev)
+	{
+		Token t = nextToken(prev);
+		if (t.kind != LBRACKET) return false;
+		int depth = 0;
+		for (t = nextToken(t);; t = nextToken(t)) {
+			switch (t.kind) {
+			case EOF: case SEMICOLON:
+				return false;
+			case LPARENTH: case LBRACKET: case LBRACE:
+				depth++;
+				break;
+			case RPARENTH: case RBRACKET: case RBRACE:
+				if (depth == 0) return false;
+				depth--;
+				break;
+			case DOTS:
+				if (depth == 0) return true;
+				break;
+			case COMMA:
+				if (depth == 0) return false;
+				break;
+			}
+		}
+	}
+
+	/**
+	 * Does an update start after token prev, i.e., an assignment "x'=..."
+	 * or a bracketed group containing one? A bracketed group is only an update
+	 * if it is followed by something that can follow an update ("&", "+", ";", ")"),
+	 * so that, e.g., "(x'=0 ? 0.2 : 0.8):" is a weight that refers to a primed variable.
+	 */
+	private static boolean isUpdateStartAfter(Token prev)
+	{
+		Token t = nextToken(prev);
+		if (t.kind == REG_IDENTPRIME) {
+			return nextToken(t).kind == EQ;
+		}
+		// A tuple assignment "(x',y')=..."
+		if (isTupleAssignmentAfter(prev)) {
+			return true;
+		}
+		if (t.kind == LPARENTH && !isFunctionName(prev)) {
+			int depth = 0;
+			boolean found = false;
+			for (;; prev = t, t = nextToken(t)) {
+				switch (t.kind) {
+				case EOF:
+					return false;
+				case LPARENTH: case LBRACKET: case LBRACE:
+					depth++;
+					break;
+				case RPARENTH: case RBRACKET: case RBRACE:
+					depth--;
+					if (depth == 0) {
+						if (!found) return false;
+						int next = nextToken(t).kind;
+						return next == AND || next == PLUS || next == SEMICOLON || next == RPARENTH || next == EOF;
+					}
+					break;
+				case REG_IDENTPRIME:
+					if (nextToken(t).kind == EQ) found = true;
+					break;
+				}
+				if (isTupleAssignmentAfter(prev)) found = true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Does a tuple assignment "(x1',...,xn')=..." start after token prev?
+	 * (Not, e.g., the arguments of a function, as in "max(x1',x2')=1", or a tuple as a value.)
+	 */
+	private static boolean isTupleAssignmentAfter(Token prev)
+	{
+		Token t = nextToken(prev);
+		if (t.kind != LPARENTH || isFunctionName(prev)) return false;
+		int n = 0;
+		do {
+			t = nextToken(t);
+			if (t.kind != REG_IDENTPRIME) return false;
+			n++;
+			t = nextToken(t);
+		} while (t.kind == COMMA);
+		return n > 1 && t.kind == RPARENTH && nextToken(t).kind == EQ;
+	}
+
+	/**
+	 * Is a token the name of a function, so that a "(" after it starts its arguments?
+	 */
+	private static boolean isFunctionName(Token t)
+	{
+		return t.kind == REG_IDENT || t.kind == MIN || t.kind == MAX;
+	}
+
+	/**
+	 * Does a conditional update "c ? u1 : u2" start after token prev, i.e.,
+	 * is there a "?" (at bracket depth 0) before the end of the current (sub)update,
+	 * an assignment ("x'=") or a bracketed update? (Weights, which may themselves be conditional,
+	 * as in "c ? 0.2 : 0.8 : u", are looked for first, with {@link #findWeightColon}.)
+	 */
+	private static boolean isUpdateConditionalAfter(Token prev)
+	{
+		int depth = 0;
+		for (Token t = nextToken(prev);; prev = t, t = nextToken(t)) {
+			switch (t.kind) {
+			case EOF:
+				return false;
+			case LPARENTH:
+				if (depth == 0 && isUpdateStartAfter(prev)) return false;
+				depth++;
+				break;
+			case LBRACKET: case LBRACE:
+				depth++;
+				break;
+			case RPARENTH: case RBRACKET: case RBRACE:
+				if (depth == 0) return false;
+				depth--;
+				break;
+			default:
+				if (depth > 0) break;
+				switch (t.kind) {
+				case QMARK:
+					return true;
+				case SEMICOLON: case COMMA: case RARROW: case COLON:
+					return false;
+				case PLUS:
+					if (stopAtPlus) return false;
+					break;
+				case REG_IDENTPRIME:
+					if (nextToken(t).kind == EQ) return false;
+					break;
+				}
+			}
+		}
+	}
+
+	/**
+	 * Does a weighted term "p:e" of a value-level weighted sum start after token prev
+	 * (rather than a weighted update "p:x'=...")? In "p:(...)", a bracketed group containing "x'="
+	 * could be either: it is taken as an update only if we are inside a term of a weighted sum
+	 * of updates (inUpdateTerm), since otherwise "+ p:" cannot start another one.
+	 */
+	private static boolean isValueWeightAfter(Token prev, boolean inUpdateTerm)
+	{
+		Token colon = findWeightColon(prev);
+		if (colon == null) return false;
+		if (!inUpdateTerm && nextToken(colon).kind == LPARENTH && !isTupleAssignmentAfter(colon)) return true;
+		return !isUpdateStartAfter(colon);
+	}
+
 	//-----------------------------------------------------------------------------------
 	// A few classes for temporary storage of bits of the AST
 	//-----------------------------------------------------------------------------------
@@ -665,7 +982,9 @@ Property Property() :
 	// Note also use of lookahead (to colon) to distinguish (optional) name from label reference
 	( { begin = getToken(1); }
 	( LOOKAHEAD(<DQUOTE> Identifier() <DQUOTE> <COLON>) <DQUOTE> name = Identifier() <DQUOTE> <COLON> )?
-	expr = ExpressionITE(true, false)
+	// The property may be a distribution (only allowed in some places, which is checked after parsing)
+	( LOOKAHEAD({ findWeightColon(getToken(0)) != null }) expr = ExpressionWeightedSum(true, false)
+	| expr = ExpressionITE(true, false) )
 	{ prop = new Property(expr, name, getPrecedingCommentBlock(begin)); }
 	)
 	{ prop.setPosition(begin, getToken(0)); return prop; }
@@ -678,7 +997,7 @@ Expression SingleExpression() :
 	Expression ret;
 }
 {
-	( ret = Expression(false, false) <EOF> ) { return ret; }
+	( ret = ExpressionOrDistribution(false, false) <EOF> ) { return ret; }
 }
 
 // A single LTL formula
@@ -714,13 +1033,13 @@ ModelType ModulesFileType() :
 
 // Formula definition
 
-void FormulaDef(FormulaList formulaList) :
+void FormulaDef(FormulaList formulaList) throws PrismLangException :
 {
 	ExpressionIdent name = null;
 	Expression expr = null;
 }
 {
-	( <FORMULA> name = IdentifierExpression() <EQ> expr = Expression(false, false) <SEMICOLON> )
+	( <FORMULA> name = IdentifierExpression() <EQ> expr = ExpressionOrDistribution(false, false) <SEMICOLON> )
 	{ formulaList.addFormula(name, expr); }
 }
 
@@ -733,7 +1052,7 @@ void LabelDef(LabelList labelList) throws PrismLangException :
 }
 {
 	// Lookahead required because of the error handling clause below
-	LOOKAHEAD(<LABEL> <DQUOTE>) <LABEL> ( <DQUOTE> name = IdentifierExpression() <DQUOTE> <EQ> expr = Expression(false, false) <SEMICOLON> )
+	LOOKAHEAD(<LABEL> <DQUOTE>) <LABEL> ( <DQUOTE> name = IdentifierExpression() <DQUOTE> <EQ> expr = ExpressionOrDistribution(false, false) <SEMICOLON> )
 	{ labelList.addLabel(name, expr); }
 	// Error handling
 	| LOOKAHEAD(<LABEL>) ( <LABEL> name = IdentifierExpression() ) { throw new PrismLangException("Label names must be enclosed in double-quotes", name); }
@@ -753,7 +1072,7 @@ void ConstantDef(ConstantList constantList) :
 	| (<RATE> | <PROB> ) { type=TypeDouble.getInstance(); } )
 	// Name and (optional) initial value
 	name = IdentifierExpression()
-	( <EQ> expr = Expression(false, false) )? <SEMICOLON>
+	( <EQ> expr = ExpressionOrDistribution(false, false) )? <SEMICOLON>
 	{ constantList.addConstant(name, expr, type); }
 }
 
@@ -783,7 +1102,7 @@ Declaration Declaration() :
 	( { begin = getToken(1); } name = Identifier() <COLON> declType = DeclarationVarType()
 		{ decl = new Declaration(name, declType); }
 	// Optional inital value
-	( <INIT> init = Expression(false, false)
+	( <INIT> init = ExpressionOrDistribution(false, false)
 	{ decl.setStart(init); } )?
 	// Terminating ;
 	<SEMICOLON> )
@@ -819,7 +1138,7 @@ DeclarationType DeclarationVarType() :
 
 // Module
 
-parser.ast.Module Module() :
+parser.ast.Module Module() throws PrismLangException :
 {
 	ExpressionIdent name = null;
 	Declaration var = null;
@@ -831,7 +1150,7 @@ parser.ast.Module Module() :
 {
 	begin = <MODULE> name = IdentifierExpression() { module = new parser.ast.Module(name.getName()); }
 	( var = Declaration() { module.addDeclaration(var); } )*
-	( <INVARIANT> invar = Expression(false, false) <ENDINVARIANT> { module.setInvariant(invar); } )?
+	( <INVARIANT> invar = ExpressionOrDistribution(false, false) <ENDINVARIANT> { module.setInvariant(invar); } )?
 	( comm = Command() { module.addCommand(comm); } )*
 	<ENDMODULE>
 	{ module.setPosition(begin, getToken(0)); module.setNameASTElement(name); return module; }
@@ -839,11 +1158,10 @@ parser.ast.Module Module() :
 
 // Command
 
-Command Command() :
+Command Command() throws PrismLangException :
 {
 	String synch = null;
-	Expression guard = null;
-	Updates updates = null;
+	Expression guard = null, update = null;
 	Command comm = new Command();
 	Token begin = null;
 }
@@ -851,66 +1169,291 @@ Command Command() :
 	// Synchronisation action-label
 	begin = <LBRACKET> ( synch = Identifier() { comm.setSynch(synch); } )? <RBRACKET>
 	// Guard/updates
-	guard = Expression(false, false) { comm.setGuard(guard); } <RARROW> updates = Updates() { comm.setUpdates(updates); } <SEMICOLON>
-	{ comm.setPosition(begin, getToken(0)); return comm; }
+	guard = Expression(false, false) { comm.setGuard(guard); } <RARROW> update = UpdateTop() <SEMICOLON>
+	{
+		comm.setUpdate(update);
+		comm.setPosition(begin, getToken(0)); return comm;
+	}
 }
 
-// Updates
+// Update (of a command)
+// Updates are: assignments (x'=e), products (u1 & u2) and weighted sums (p1:u1 + p2:u2),
+// and the values assigned may be distributions (x' = p1:e1 + p2:e2).
+// Assignments need no brackets: the parser context (inUpdate, stopAtPlus)
+// and lookahead (findWeightColon, isUpdateStartAfter) decide where values end.
 
-Updates Updates() :
+Expression UpdateTop() throws PrismLangException :
 {
-	Expression prob;
-	Update update;
-	Updates updates = new Updates();
+	Expression ret;
+	int saved;
+}
+{
+	{ saved = saveUpdateContext(); inUpdate = true; stopAtPlus = false; }
+	ret = UpdateSum()
+	{ restoreUpdateContext(saved); return ret; }
+}
+
+// Update: weighted sum of updates (or a single, unweighted one)
+
+Expression UpdateSum() throws PrismLangException :
+{
+	Expression w = null, u = null, first = null;
+	UpdateWeightedSum sum = null;
 	Token begin = null;
 }
 {
 	{ begin = getToken(1); }
 	(
-		// Single update with probability 1
-		// (lookahead required because update and probability can both start with "(")
-		LOOKAHEAD(Update()) update = Update()
-		{ updates.addUpdate(null, update); }
+		LOOKAHEAD({ findWeightColon(getToken(0)) != null })
+		w = Weight(false, false) <COLON> u = UpdateTermProduct() { sum = new UpdateWeightedSum(); sum.addTerm(w, u); }
 	|
-		// Several probabilistic updates
-		( prob = ProbOrRateOrInterval() <COLON> update = Update() { updates.addUpdate(prob, update); }
-		( <PLUS> prob = ProbOrRateOrInterval() <COLON> update = Update() { updates.addUpdate(prob, update); } )* )
+		LOOKAHEAD({ isUpdateConditionalAfter(getToken(0)) })
+		first = UpdateConditional()
+	|
+		first = UpdateProduct()
 	)
-	{ updates.setPosition(begin, getToken(0)); return updates; }
+	(
+		<PLUS> w = Weight(false, false) <COLON> u = UpdateTermProduct()
+		{
+			// A first term without a weight is kept (with a null weight), and reported later
+			if (sum == null) { sum = new UpdateWeightedSum(); sum.addTerm(null, first); }
+			sum.addTerm(w, u);
+		}
+	)*
+	{
+		if (sum == null) return first;
+		sum.setPosition(begin, getToken(0)); return sum;
+	}
 }
 
-Expression ProbOrRateOrInterval() :
+// Weight (probability, rate or interval) in a weighted sum
+
+Expression Weight(boolean prop, boolean pathprop) :
 {
-	Expression prob;
+	Expression w;
+	int saved;
 }
 {
-	( prob = Expression(false, false) | prob = ExpressionInterval(false, false) )
-	{ return prob; }
+	{ saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false; }
+	( w = Expression(prop, pathprop) | w = ExpressionInterval(prop, pathprop) )
+	{ restoreUpdateContext(saved); return w; }
 }
 
-Update Update() :
+// Update: product of updates, as a term of a weighted sum
+
+Expression UpdateTermProduct() throws PrismLangException :
 {
-	Update update = new Update();
+	Expression u;
+	int saved;
+}
+{
+	{ saved = saveUpdateContext(); stopAtPlus = true; }
+	u = UpdateProduct()
+	{ restoreUpdateContext(saved); return u; }
+}
+
+// Update: product (u1 & u2 & ...)
+
+Expression UpdateProduct() throws PrismLangException :
+{
+	Expression u;
+	UpdateAnd and = null;
 	Token begin = null;
 }
 {
 	{ begin = getToken(1); }
-	// Conjunction of update elements
-	(( UpdateElement(update) ( <AND> UpdateElement(update) )* )
-	// Empty conjunction: true
-	| <TRUE> )
-	{ update.setPosition(begin, getToken(0)); return update; }
+	u = UpdateAtom()
+	(
+		<AND> { if (and == null) { and = new UpdateAnd(); and.addOperand(u); } }
+		u = UpdateAtom() { and.addOperand(u); }
+	)*
+	{
+		if (and == null) return u;
+		and.setPosition(begin, getToken(0)); return and;
+	}
 }
 
-void UpdateElement(Update update) :
+// Update: conditional (c ? u1 : u2), where each branch is a product of bracketed updates
+// (or true), and the else branch may be another conditional update
+
+Expression UpdateConditional() throws PrismLangException :
 {
-	ExpressionIdent var = null;
-	Expression expr = null;
+	Expression c, u1, u2;
+	UpdateConditional ret;
+	Token begin = null;
+	int saved;
+}
+{
+	{ begin = getToken(1); saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false; }
+	c = ExpressionImplies(false, false)
+	{ restoreUpdateContext(saved); }
+	<QMARK> u1 = UpdateBranch() <COLON>
+	(
+		LOOKAHEAD({ isUpdateConditionalAfter(getToken(0)) })
+		u2 = UpdateConditional()
+	|
+		u2 = UpdateBranch()
+	)
+	{ ret = new UpdateConditional(c, u1, u2); ret.setPosition(begin, getToken(0)); return ret; }
+}
+
+// Update: branch of a conditional update (product of bracketed updates or true)
+
+Expression UpdateBranch() throws PrismLangException :
+{
+	Expression u;
+	UpdateAnd and = null;
 	Token begin = null;
 }
 {
-	begin = <LPARENTH> var = IdentifierPrime() <EQ> expr = Expression(false, false) <RPARENTH>
-	{ UpdateElement ue = new UpdateElement(var, expr); ue.setPosition(begin, getToken(0)); update.addElement(ue); }
+	{ begin = getToken(1); }
+	u = UpdateBracketedAtom()
+	(
+		<AND> { if (and == null) { and = new UpdateAnd(); and.addOperand(u); } }
+		u = UpdateBracketedAtom() { and.addOperand(u); }
+	)*
+	{
+		if (and == null) return u;
+		and.setPosition(begin, getToken(0)); return and;
+	}
+}
+
+// Update: bracketed update or true (an assignment without brackets is reported as an error)
+
+Expression UpdateBracketedAtom() throws PrismLangException :
+{
+	Expression ret;
+	Token begin = null;
+	int saved;
+}
+{
+	(
+		begin = <TRUE> { ret = new UpdateAnd(); ret.setPosition(begin); }
+	|
+		LOOKAHEAD(<LPARENTH> <REG_IDENTPRIME> <COMMA>)
+		begin = <LPARENTH> {
+			ExpressionIdent tmp = new ExpressionIdent(begin.image);
+			tmp.setPosition(begin);
+			throw new PrismLangException("The branches of ? : between updates need brackets, e.g., c ? ((x',y')=(1,2)) : true", tmp);
+		}
+	|
+		<LPARENTH> { saved = saveUpdateContext(); inUpdate = true; stopAtPlus = false; }
+		ret = UpdateSum()
+		<RPARENTH> { restoreUpdateContext(saved); }
+	|
+		LOOKAHEAD({ getToken(1).kind == REG_IDENTPRIME })
+		begin = <REG_IDENTPRIME> {
+			ExpressionIdent tmp = new ExpressionIdent(begin.image);
+			tmp.setPosition(begin);
+			throw new PrismLangException("The branches of ? : between updates need brackets, e.g., c ? (x'=1) : (x'=2)", tmp);
+		}
+	)
+	{ return ret; }
+}
+
+// Update: atomic (true, assignment or bracketed update)
+
+Expression UpdateAtom() throws PrismLangException :
+{
+	Expression ret;
+	Token begin = null;
+	int saved;
+}
+{
+	(
+		begin = <TRUE> { ret = new UpdateAnd(); ret.setPosition(begin); }
+	|
+		LOOKAHEAD(<LPARENTH> <REG_IDENTPRIME> <COMMA>)
+		ret = TupleAssignment()
+	|
+		<LPARENTH> { saved = saveUpdateContext(); inUpdate = true; stopAtPlus = false; }
+		ret = UpdateSum()
+		<RPARENTH> { restoreUpdateContext(saved); }
+	|
+		ret = Assignment()
+	)
+	{ return ret; }
+}
+
+// Update: assignment (x'=e), where e may be a distribution
+
+Expression Assignment() throws PrismLangException :
+{
+	ExpressionIdent var;
+	Expression value;
+	ExpressionAssignment ret;
+}
+{
+	var = IdentifierPrime() <EQ> value = AssignmentValue()
+	{ ret = new ExpressionAssignment(var, value); ret.setPosition(var, value); return ret; }
+}
+
+// Update: tuple assignment ((x1',...,xn')=e), where e is a tuple or a distribution over tuples
+
+Expression TupleAssignment() throws PrismLangException :
+{
+	List<ExpressionIdent> vars = new ArrayList<>();
+	ExpressionIdent var;
+	Expression value;
+	ExpressionTupleAssignment ret;
+	Token begin = null;
+}
+{
+	begin = <LPARENTH> var = IdentifierPrime() { vars.add(var); }
+	( <COMMA> var = IdentifierPrime() { vars.add(var); } )+
+	<RPARENTH> <EQ> value = AssignmentValue()
+	{ ret = new ExpressionTupleAssignment(vars, value); ret.setPosition(begin, getToken(0)); return ret; }
+}
+
+// Value of an assignment, which may be a distribution (weighted sum)
+
+Expression AssignmentValue() throws PrismLangException :
+{
+	Expression value;
+}
+{
+	value = ExpressionOrDistribution(false, false)
+	{ return value; }
+}
+
+// Expression, or a distribution (weighted sum p1:e1 + p2:e2 + ...) at the top level.
+// This is used where an expression is followed by a delimiter (";", ",", ")", EOF or a keyword),
+// so that the ":" of a weight cannot be confused with another one (as in "guard : reward" or "c ? a : b").
+// Elsewhere, a distribution must be bracketed (see ExpressionParenthElement).
+// Distributions are parsed anywhere, but only allowed in some places, which is checked after parsing.
+
+Expression ExpressionOrDistribution(boolean prop, boolean pathprop) :
+{
+	Expression ret;
+}
+{
+	(
+		LOOKAHEAD({ findWeightColon(getToken(0)) != null }) ret = ExpressionWeightedSum(prop, pathprop)
+	|
+		ret = Expression(prop, pathprop)
+	)
+	{ return ret; }
+}
+
+// Distribution: weighted sum of values (p1:e1 + p2:e2 + ...)
+// Terms are arithmetic expressions (anything else needs brackets);
+// a "+" followed by "weight:" starts the next term.
+
+Expression ExpressionWeightedSum(boolean prop, boolean pathprop) :
+{
+	ExpressionWeighted ret = new ExpressionWeighted();
+	Expression w, v;
+	Token begin = null;
+	int saved;
+}
+{
+	{ begin = getToken(1); saved = saveUpdateContext(); stopAtPlus = true; }
+	w = Weight(prop, pathprop) <COLON> v = ExpressionPlusMinus(prop, pathprop) { ret.addTerm(w, v); }
+	(
+		LOOKAHEAD({ getToken(1).kind == PLUS && isValueWeightAfter(getToken(1), (saved & 2) != 0) })
+		<PLUS> w = Weight(prop, pathprop) <COLON> v = ExpressionPlusMinus(prop, pathprop) { ret.addTerm(w, v); }
+	)*
+	{ restoreUpdateContext(saved); ret.setPosition(begin, getToken(0)); return ret; }
 }
 
 // Module renaming
@@ -959,7 +1502,7 @@ RewardStruct RewardStruct() :
 	( LOOKAHEAD(<DQUOTE>) <DQUOTE> name = Identifier() <DQUOTE> { rs.setName(name); } )?
 	// Reward structure items
 	( { begin2 = getToken(1); s = null; } ( <LBRACKET> { s = ""; } ( s=Identifier() )? <RBRACKET> )?
-	guard = Expression(false, false) <COLON> value = Expression(false, false) <SEMICOLON>
+	guard = Expression(false, false) <COLON> value = ExpressionOrDistribution(false, false) <SEMICOLON>
 	{ rsi = new RewardStructItem(s, guard, value); rsi.setPosition(begin2, getToken(0)); rs.addItem(rsi); } )*
 	<ENDREWARDS>
 	{ rs.setPosition(begin, getToken(0)); return rs; }
@@ -972,7 +1515,7 @@ Expression Init() :
 	Expression expr = null;
 }
 {
-	<INIT> expr = Expression(false, false) <ENDINIT> { return expr; }
+	<INIT> expr = ExpressionOrDistribution(false, false) <ENDINIT> { return expr; }
 }
 
 // Observable variables list (for partially observable models)
@@ -1002,7 +1545,7 @@ Observable Observable() :
 }
 {
 	{ begin = getToken(1); }
-	( <OBSERVABLE> <DQUOTE> name = Identifier() <DQUOTE> <EQ> defn = Expression(false, false) <SEMICOLON> )
+	( <OBSERVABLE> <DQUOTE> name = Identifier() <DQUOTE> <EQ> defn = ExpressionOrDistribution(false, false) <SEMICOLON> )
 	{ Observable obs = new Observable(name, defn); obs.setPosition(begin, getToken(0)); return obs; }
 }
 
@@ -1336,7 +1879,9 @@ Expression ExpressionAnd(boolean prop, boolean pathprop) :
 }
 {
 	{ begin = getToken(1); } ret = ExpressionNot(prop, pathprop)
-	( <AND> expr = ExpressionNot(prop, pathprop) { ret = new ExpressionBinaryOp(ExpressionBinaryOp.AND, ret, expr); ret.setPosition(begin, getToken(0)); } )*
+	// Inside an update, "&" followed by an assignment starts a new update, so stop
+	( LOOKAHEAD({ getToken(1).kind == AND && !(inUpdate && isUpdateStartAfter(getToken(1))) })
+	<AND> expr = ExpressionNot(prop, pathprop) { ret = new ExpressionBinaryOp(ExpressionBinaryOp.AND, ret, expr); ret.setPosition(begin, getToken(0)); } )*
 	{ return ret; }
 }
 
@@ -1414,6 +1959,8 @@ Expression ExpressionPlusMinus(boolean prop, boolean pathprop) :
 {
 	{ begin = getToken(1); } ret = ExpressionTimesDivide(prop, pathprop) 
 	(
+		// Inside a term of a weighted sum, "+" followed by "weight:" starts the next term, so stop
+		LOOKAHEAD({ (getToken(1).kind == PLUS || getToken(1).kind == MINUS) && !(getToken(1).kind == PLUS && stopAtPlus && findWeightColon(getToken(1)) != null) })
 		( <PLUS> { op = ExpressionBinaryOp.PLUS; } | <MINUS> { op = ExpressionBinaryOp.MINUS; } )
 		expr = ExpressionTimesDivide(prop, pathprop) { ret = new ExpressionBinaryOp(op, ret, expr); ret.setPosition(begin, getToken(0)); }
 	)*
@@ -1497,6 +2044,8 @@ Expression ExpressionBasic(boolean prop, boolean pathprop) :
 	|
 		ret = ExpressionFuncOrIdent(prop, pathprop)
 	|
+		ret = ExpressionPrimedIdent()
+	|
 		ret = ExpressionFuncMinMax(prop, pathprop)
 	|
 		ret = ExpressionFuncOldStyle(prop, pathprop)
@@ -1541,9 +2090,20 @@ Expression ExpressionFuncOrIdent(boolean prop, boolean pathprop) :
 {
 	// If there is no "(...)", this is an identifier
 	s = Identifier() { ret = new ExpressionIdent(s); begin = getToken(0); }
-	// If there is, it's a function
-	( <LPARENTH> { ret = new ExpressionFunc(s); } ExpressionFuncArgs(prop, pathprop, (ExpressionFunc)ret) <RPARENTH> )?
+	// If there is a "(...)", it's a function
+	[ <LPARENTH> { ret = new ExpressionFunc(s); } ExpressionFuncArgs(prop, pathprop, (ExpressionFunc)ret) <RPARENTH> ]
 	{ ret.setPosition(begin, getToken(0)); return ret; }
+}
+
+// Expression: primed identifier (x'), i.e., the next value of a variable
+// (parsed anywhere, but only allowed within updates: see checkUpdateOnly)
+
+Expression ExpressionPrimedIdent() :
+{
+	ExpressionIdent ret;
+}
+{
+	ret = IdentifierPrime() { ret.setPrime(true); return ret; }
 }
 
 // Expression: min/max function (treated differently because min/max are keywords)
@@ -1579,9 +2139,41 @@ Expression ExpressionFuncOldStyle(boolean prop, boolean pathprop) :
 void ExpressionFuncArgs(boolean prop, boolean pathprop, ExpressionFunc func) :
 {
 	Expression expr;
+	int saved;
 }
 {
-	expr = Expression(prop, pathprop) { func.addOperand(expr); } ( <COMMA> expr = Expression(prop, pathprop) { func.addOperand(expr); })*
+	{ saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false; }
+	expr = ExpressionFuncArg(prop, pathprop) { func.addOperand(expr); } ( <COMMA> expr = ExpressionFuncArg(prop, pathprop) { func.addOperand(expr); })*
+	{ restoreUpdateContext(saved); }
+}
+
+// Function argument: an expression (or distribution), or a range [a..b]
+// (parsed for any function, but only allowed as the argument of unif: see TypeCheck)
+
+Expression ExpressionFuncArg(boolean prop, boolean pathprop) :
+{
+	Expression ret;
+}
+{
+	(
+		LOOKAHEAD({ isRangeAfter(getToken(0)) }) ret = ExpressionRange(prop, pathprop)
+	|
+		ret = ExpressionOrDistribution(prop, pathprop)
+	)
+	{ return ret; }
+}
+
+// Expression: range [a..b]
+
+Expression ExpressionRange(boolean prop, boolean pathprop) :
+{
+	Expression low, high;
+	ExpressionRange ret;
+	Token begin;
+}
+{
+	begin = <LBRACKET> low = Expression(prop, pathprop) <DOTS> high = Expression(prop, pathprop) <RBRACKET>
+	{ ret = new ExpressionRange(low, high); ret.setPosition(begin, getToken(0)); return ret; }
 }
 
 // Expression: literal
@@ -1628,11 +2220,39 @@ Expression ExpressionLiteral(boolean prop, boolean pathprop) :
 Expression ExpressionParenth(boolean prop, boolean pathprop) : 
 {
 	Expression expr, ret;
+	List<Expression> components = null;
 	Token begin = null;
+	int saved;
 }
 {
-	begin = <LPARENTH> expr = Expression(prop, pathprop) <RPARENTH>
-	{ ret = new ExpressionUnaryOp(ExpressionUnaryOp.PARENTH, expr); ret.setPosition(begin, getToken(0)); return ret;}
+	// Within brackets, an update cannot start, so "&" is always conjunction, as in x'=(b & (y'=1))
+	begin = <LPARENTH> { saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false; }
+	expr = ExpressionParenthElement(prop, pathprop)
+	// A comma makes it a tuple (e1,...,en)
+	( <COMMA> { if (components == null) { components = new ArrayList<>(); components.add(expr); } }
+	  expr = ExpressionParenthElement(prop, pathprop) { components.add(expr); } )*
+	<RPARENTH> { restoreUpdateContext(saved); }
+	{
+		ret = components == null ? new ExpressionUnaryOp(ExpressionUnaryOp.PARENTH, expr) : new ExpressionTuple(components);
+		ret.setPosition(begin, getToken(0)); return ret;
+	}
+}
+
+// Expression: an element in parentheses, i.e., the expression in (e) or a component of a tuple (e1,...,en)
+
+Expression ExpressionParenthElement(boolean prop, boolean pathprop) :
+{
+	Expression expr;
+}
+{
+	(
+		// A bracketed expression may be a distribution (weighted sum)
+		// (parsed anywhere, but only allowed in some places: see checkUpdateOnly)
+		LOOKAHEAD({ findWeightColon(getToken(0)) != null }) expr = ExpressionWeightedSum(prop, pathprop)
+	|
+		expr = Expression(prop, pathprop)
+	)
+	{ return expr; }
 }
 
 // Expression: interval
@@ -1642,13 +2262,14 @@ Expression ExpressionInterval(boolean prop, boolean pathprop) :
 	ExpressionInterval expr = null;
 	Expression expr1 = null, expr2 = null;
 	Token begin = null;
+	int saved;
 }
 {
-	begin = <LBRACKET>
+	begin = <LBRACKET> { saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false; }
 	expr1 = Expression(prop, pathprop)
  	<COMMA>
  	expr2 = Expression(prop, pathprop)
-	<RBRACKET>
+	<RBRACKET> { restoreUpdateContext(saved); }
 	{ expr = new ExpressionInterval(expr1, expr2); expr.setPosition(begin, getToken(0)); return expr; }
 }
 
@@ -2050,9 +2671,9 @@ Expression ExpressionFilter(boolean prop, boolean pathprop) :
 	| <PLUS> { op = "+"; } | <AND> { op = "&"; } | <OR> { op = "|"; }
 	| op = Identifier() )
 	// operand
-	<COMMA> expr2 = Expression(prop, pathprop)
+	<COMMA> expr2 = ExpressionOrDistribution(prop, pathprop)
 	// (optional filter expression)
-	[ <COMMA> filter = Expression(prop, pathprop) ]
+	[ <COMMA> filter = ExpressionOrDistribution(prop, pathprop) ]
 	// )
 	<RPARENTH>
 	{ expr = new ExpressionFilter(op, expr2, filter); expr.setPosition(begin, getToken(0)); return expr; }

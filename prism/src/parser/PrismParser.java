@@ -145,6 +145,7 @@ public class PrismParser implements PrismParserConstants {
 
                 // (Re)start parser
                 ReInit(str);
+                resetUpdateContext();
                 // Parse
                 try {
                         mf = ModulesFile();
@@ -152,6 +153,7 @@ public class PrismParser implements PrismParserConstants {
                 catch (ParseException e) {
                         throw generateSyntaxError(e);
                 }
+                checkUpdateOnly(mf);
                 // Override type of model if requested
                 if (typeOverride != null) {
                         mf.setModelTypeInFile(typeOverride);
@@ -171,6 +173,7 @@ public class PrismParser implements PrismParserConstants {
 
                 // (Re)start parser
                 ReInit(str);
+                resetUpdateContext();
                 this.modelInfo = modelInfo;
                 // Parse
                 try {
@@ -179,6 +182,7 @@ public class PrismParser implements PrismParserConstants {
                 catch (ParseException e) {
                         throw generateSyntaxError(e);
                 }
+                checkUpdateOnly(pf);
 
                 return pf;
         }
@@ -191,6 +195,7 @@ public class PrismParser implements PrismParserConstants {
 
                 // (Re)start parser
                 ReInit(str);
+                resetUpdateContext();
                 // Parse
                 try {
                         expr = SingleExpression();
@@ -198,6 +203,7 @@ public class PrismParser implements PrismParserConstants {
                 catch (ParseException e) {
                         throw generateSyntaxError(e);
                 }
+                checkUpdateOnly(expr);
                 return expr;
         }
 
@@ -209,6 +215,7 @@ public class PrismParser implements PrismParserConstants {
 
                 // (Re)start parser
                 ReInit(str);
+                resetUpdateContext();
                 // Parse
                 try {
                         expr = SingleLTLFormula();
@@ -216,6 +223,7 @@ public class PrismParser implements PrismParserConstants {
                 catch (ParseException e) {
                         throw generateSyntaxError(e);
                 }
+                checkUpdateOnly(expr);
                 return expr;
         }
 
@@ -227,6 +235,7 @@ public class PrismParser implements PrismParserConstants {
 
                 // (Re)start parser
                 ReInit(str);
+                resetUpdateContext();
                 // Parse
                 try {
                         fl = ForLoop();
@@ -360,6 +369,314 @@ public class PrismParser implements PrismParserConstants {
                                 exMsg += ": " + msg;
                         return new PrismLangException(exMsg, tmp);
                 }
+        }
+
+        //-----------------------------------------------------------------------------------
+        // Context and lookahead for parsing updates (see the Update... productions)
+        //-----------------------------------------------------------------------------------
+
+        // Are we parsing (the value of) an update, where "&" followed by an assignment starts a new update?
+        private static boolean inUpdate = false;
+        // Are we inside a term of a weighted sum, where "+" followed by "weight:" starts the next term?
+        private static boolean stopAtPlus = false;
+
+        private static void resetUpdateContext()
+        {
+                inUpdate = stopAtPlus = false;
+        }
+
+        private static int saveUpdateContext()
+        {
+                return (inUpdate ? 1 : 0) | (stopAtPlus ? 2 : 0);
+        }
+
+        private static void restoreUpdateContext(int saved)
+        {
+                inUpdate = (saved & 1) != 0;
+                stopAtPlus = (saved & 2) != 0;
+        }
+
+        /**
+	 * Check that there are no primed variables (x') or distributions (e.g. 0.5:1+0.5:2 or unif([a..b]))
+	 * in an AST after parsing, except in updates. They are parsed anywhere,
+	 * but (for now) are only allowed within updates, which have already been checked at this point.
+	 */
+        private static void checkUpdateOnly(ASTElement ast) throws PrismLangException
+        {
+                if (ast == null) return;
+                ast.accept(new ASTTraverse()
+                {
+                        // Are we inside formula definitions? (for a more helpful error message)
+                        boolean inFormula = false;
+
+                        // Updates (in commands) are allowed to contain primes, so only check guards
+                        public Object visit(Command e) throws PrismLangException
+                        {
+                                e.getGuard().accept(this);
+                                return null;
+                        }
+
+                        public void visitPre(FormulaList e) throws PrismLangException
+                        {
+                                inFormula = true;
+                        }
+
+                        public void visitPost(FormulaList e) throws PrismLangException
+                        {
+                                inFormula = false;
+                        }
+
+                        public void visitPost(ExpressionIdent e) throws PrismLangException
+                        {
+                                if (e.getPrime()) {
+                                        throw new PrismLangException("Primed variables are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+                                }
+                        }
+
+                        public void visitPost(ExpressionFunc e) throws PrismLangException
+                        {
+                                if (e.getNameCode() == ExpressionFunc.UNIF)
+                                        throw new PrismLangException("Distributions are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+                        }
+
+                        public void visitPost(ExpressionWeighted e) throws PrismLangException
+                        {
+                                throw new PrismLangException("Distributions are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+                        }
+
+                        public void visitPost(ExpressionTuple e) throws PrismLangException
+                        {
+                                throw new PrismLangException("Tuples are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+                        }
+                });
+        }
+
+        // The functions below look ahead from the token after prev. They step through tokens one by one
+        // (rather than use getToken(i), which starts again from the current token each time),
+        // so that the time taken is linear in the number of tokens examined.
+
+        /**
+	 * Get the token after t (reading it if needed).
+	 */
+        private static Token nextToken(Token t)
+        {
+                if (t.next == null) t.next = token_source.getNextToken();
+                return t.next;
+        }
+
+        /**
+	 * Look ahead, after token prev, for a colon marking a weight ("p:" in a weighted sum),
+	 * i.e., one at bracket depth 0 that is not part of a conditional ("?:").
+	 * The search stops (unsuccessfully) at the end of the current (sub)expression,
+	 * at an assignment ("x'="), or (if stopAtPlus is set) at a "+".
+	 * Returns the colon, or null if none was found.
+	 */
+        private static Token findWeightColon(Token prev)
+        {
+                int depth = 0, qmarks = 0;
+                for (Token t = nextToken(prev);; prev = t, t = nextToken(t)) {
+                        switch (t.kind) {
+                        case EOF:
+                                return null;
+                        case LPARENTH:
+                                // A bracketed update (containing "x'=") ends the search
+                                if (depth == 0 && isUpdateStartAfter(prev)) return null;
+                                depth++;
+                                break;
+                        case LBRACKET: case LBRACE:
+                                depth++;
+                                break;
+                        case RPARENTH: case RBRACKET: case RBRACE:
+                                if (depth == 0) return null;
+                                depth--;
+                                break;
+                        default:
+                                if (depth > 0) break;
+                                switch (t.kind) {
+                                case SEMICOLON: case COMMA: case RARROW:
+                                case ENDINIT: case ENDINVARIANT: case ENDMODULE: case ENDOBSERVABLES: case ENDREWARDS: case ENDSYSTEM:
+                                case CONST: case FORMULA: case LABEL: case MODULE: case GLOBAL: case REWARDS: case INIT: case INVARIANT:
+                                case OBSERVABLE: case OBSERVABLES: case SYSTEM:
+                                        return null;
+                                case DQUOTE:
+                                        // The name of a (next) property: "name":
+                                        {
+                                                Token t2 = nextToken(t), t3 = nextToken(t2);
+                                                if (t2.kind == REG_IDENT && t3.kind == DQUOTE && nextToken(t3).kind == COLON) return null;
+                                        }
+                                        break;
+                                case QMARK:
+                                        qmarks++;
+                                        break;
+                                case COLON:
+                                        if (qmarks == 0) return t;
+                                        qmarks--;
+                                        break;
+                                case PLUS:
+                                        if (stopAtPlus) return null;
+                                        break;
+                                case REG_IDENTPRIME:
+                                        if (nextToken(t).kind == EQ) return null;
+                                        break;
+                                }
+                        }
+                }
+        }
+
+        /**
+	 * Is there a range "[a..b]" after token prev? i.e., is there a ".." inside the brackets,
+	 * not nested in other brackets (an interval "[a,b]" has a "," instead).
+	 */
+        private static boolean isRangeAfter(Token prev)
+        {
+                Token t = nextToken(prev);
+                if (t.kind != LBRACKET) return false;
+                int depth = 0;
+                for (t = nextToken(t);; t = nextToken(t)) {
+                        switch (t.kind) {
+                        case EOF: case SEMICOLON:
+                                return false;
+                        case LPARENTH: case LBRACKET: case LBRACE:
+                                depth++;
+                                break;
+                        case RPARENTH: case RBRACKET: case RBRACE:
+                                if (depth == 0) return false;
+                                depth--;
+                                break;
+                        case DOTS:
+                                if (depth == 0) return true;
+                                break;
+                        case COMMA:
+                                if (depth == 0) return false;
+                                break;
+                        }
+                }
+        }
+
+        /**
+	 * Does an update start after token prev, i.e., an assignment "x'=..."
+	 * or a bracketed group containing one? A bracketed group is only an update
+	 * if it is followed by something that can follow an update ("&", "+", ";", ")"),
+	 * so that, e.g., "(x'=0 ? 0.2 : 0.8):" is a weight that refers to a primed variable.
+	 */
+        private static boolean isUpdateStartAfter(Token prev)
+        {
+                Token t = nextToken(prev);
+                if (t.kind == REG_IDENTPRIME) {
+                        return nextToken(t).kind == EQ;
+                }
+                // A tuple assignment "(x',y')=..."
+                if (isTupleAssignmentAfter(prev)) {
+                        return true;
+                }
+                if (t.kind == LPARENTH && !isFunctionName(prev)) {
+                        int depth = 0;
+                        boolean found = false;
+                        for (;; prev = t, t = nextToken(t)) {
+                                switch (t.kind) {
+                                case EOF:
+                                        return false;
+                                case LPARENTH: case LBRACKET: case LBRACE:
+                                        depth++;
+                                        break;
+                                case RPARENTH: case RBRACKET: case RBRACE:
+                                        depth--;
+                                        if (depth == 0) {
+                                                if (!found) return false;
+                                                int next = nextToken(t).kind;
+                                                return next == AND || next == PLUS || next == SEMICOLON || next == RPARENTH || next == EOF;
+                                        }
+                                        break;
+                                case REG_IDENTPRIME:
+                                        if (nextToken(t).kind == EQ) found = true;
+                                        break;
+                                }
+                                if (isTupleAssignmentAfter(prev)) found = true;
+                        }
+                }
+                return false;
+        }
+
+        /**
+	 * Does a tuple assignment "(x1',...,xn')=..." start after token prev?
+	 * (Not, e.g., the arguments of a function, as in "max(x1',x2')=1", or a tuple as a value.)
+	 */
+        private static boolean isTupleAssignmentAfter(Token prev)
+        {
+                Token t = nextToken(prev);
+                if (t.kind != LPARENTH || isFunctionName(prev)) return false;
+                int n = 0;
+                do {
+                        t = nextToken(t);
+                        if (t.kind != REG_IDENTPRIME) return false;
+                        n++;
+                        t = nextToken(t);
+                } while (t.kind == COMMA);
+                return n > 1 && t.kind == RPARENTH && nextToken(t).kind == EQ;
+        }
+
+        /**
+	 * Is a token the name of a function, so that a "(" after it starts its arguments?
+	 */
+        private static boolean isFunctionName(Token t)
+        {
+                return t.kind == REG_IDENT || t.kind == MIN || t.kind == MAX;
+        }
+
+        /**
+	 * Does a conditional update "c ? u1 : u2" start after token prev, i.e.,
+	 * is there a "?" (at bracket depth 0) before the end of the current (sub)update,
+	 * an assignment ("x'=") or a bracketed update? (Weights, which may themselves be conditional,
+	 * as in "c ? 0.2 : 0.8 : u", are looked for first, with {@link #findWeightColon}.)
+	 */
+        private static boolean isUpdateConditionalAfter(Token prev)
+        {
+                int depth = 0;
+                for (Token t = nextToken(prev);; prev = t, t = nextToken(t)) {
+                        switch (t.kind) {
+                        case EOF:
+                                return false;
+                        case LPARENTH:
+                                if (depth == 0 && isUpdateStartAfter(prev)) return false;
+                                depth++;
+                                break;
+                        case LBRACKET: case LBRACE:
+                                depth++;
+                                break;
+                        case RPARENTH: case RBRACKET: case RBRACE:
+                                if (depth == 0) return false;
+                                depth--;
+                                break;
+                        default:
+                                if (depth > 0) break;
+                                switch (t.kind) {
+                                case QMARK:
+                                        return true;
+                                case SEMICOLON: case COMMA: case RARROW: case COLON:
+                                        return false;
+                                case PLUS:
+                                        if (stopAtPlus) return false;
+                                        break;
+                                case REG_IDENTPRIME:
+                                        if (nextToken(t).kind == EQ) return false;
+                                        break;
+                                }
+                        }
+                }
+        }
+
+        /**
+	 * Does a weighted term "p:e" of a value-level weighted sum start after token prev
+	 * (rather than a weighted update "p:x'=...")? In "p:(...)", a bracketed group containing "x'="
+	 * could be either: it is taken as an update only if we are inside a term of a weighted sum
+	 * of updates (inUpdateTerm), since otherwise "+ p:" cannot start another one.
+	 */
+        private static boolean isValueWeightAfter(Token prev, boolean inUpdateTerm)
+        {
+                Token colon = findWeightColon(prev);
+                if (colon == null) return false;
+                if (!inUpdateTerm && nextToken(colon).kind == LPARENTH && !isTupleAssignmentAfter(colon)) return true;
+                return !isUpdateStartAfter(colon);
         }
 
         //-----------------------------------------------------------------------------------
@@ -530,89 +847,12 @@ PropertiesFile PropertiesFile() throws ParseException, PrismLangException {Prope
 begin = getToken(1);
     label_2:
     while (true) {
-      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-      case A:
-      case CONST:
-      case E:
-      case FALSE:
-      case FILTER:
-      case FUNC:
-      case F:
-      case G:
-      case LABEL:
-      case MAX:
-      case MIN:
-      case X:
-      case PMAXMAX:
-      case PMAXMIN:
-      case PMAX:
-      case PMINMAX:
-      case PMINMIN:
-      case PMIN:
-      case P:
-      case PROB:
-      case RATE:
-      case RMAXMAX:
-      case RMAXMIN:
-      case RMAX:
-      case RMINMAX:
-      case RMINMIN:
-      case RMIN:
-      case R:
-      case S:
-      case TRUE:
-      case NOT:
-      case LPARENTH:
-      case DLBRACKET:
-      case DLT:
-      case MINUS:
-      case DQUOTE:
-      case REG_INT:
-      case REG_DOUBLE:
-      case REG_IDENT:{
+      if (jj_2_2(1)) {
         ;
-        break;
-        }
-      default:
-        jj_la1[3] = jj_gen;
+      } else {
         break label_2;
       }
-      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-      case A:
-      case E:
-      case FALSE:
-      case FILTER:
-      case FUNC:
-      case F:
-      case G:
-      case MAX:
-      case MIN:
-      case X:
-      case PMAXMAX:
-      case PMAXMIN:
-      case PMAX:
-      case PMINMAX:
-      case PMINMIN:
-      case PMIN:
-      case P:
-      case RMAXMAX:
-      case RMAXMIN:
-      case RMAX:
-      case RMINMAX:
-      case RMINMIN:
-      case RMIN:
-      case R:
-      case S:
-      case TRUE:
-      case NOT:
-      case LPARENTH:
-      case DLBRACKET:
-      case DLT:
-      case MINUS:
-      case DQUOTE:
-      case REG_INT:
-      case REG_DOUBLE:
-      case REG_IDENT:{
+      if (jj_2_3(1)) {
         prop = Property();
 pf.addProperty(prop);
         label_3:
@@ -624,26 +864,27 @@ pf.addProperty(prop);
             break;
             }
           default:
-            jj_la1[4] = jj_gen;
+            jj_la1[3] = jj_gen;
             break label_3;
           }
         }
-        break;
+      } else {
+        switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+        case LABEL:{
+          LabelDef(pf.getLabelList());
+          break;
+          }
+        case CONST:
+        case PROB:
+        case RATE:{
+          ConstantDef(pf.getConstantList());
+          break;
+          }
+        default:
+          jj_la1[4] = jj_gen;
+          jj_consume_token(-1);
+          throw new ParseException();
         }
-      case LABEL:{
-        LabelDef(pf.getLabelList());
-        break;
-        }
-      case CONST:
-      case PROB:
-      case RATE:{
-        ConstantDef(pf.getConstantList());
-        break;
-        }
-      default:
-        jj_la1[5] = jj_gen;
-        jj_consume_token(-1);
-        throw new ParseException();
       }
     }
     jj_consume_token(0);
@@ -659,89 +900,12 @@ PropertiesFile PropertiesFileSemicolonless() throws ParseException, PrismLangExc
 begin = getToken(1);
     label_4:
     while (true) {
-      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-      case A:
-      case CONST:
-      case E:
-      case FALSE:
-      case FILTER:
-      case FUNC:
-      case F:
-      case G:
-      case LABEL:
-      case MAX:
-      case MIN:
-      case X:
-      case PMAXMAX:
-      case PMAXMIN:
-      case PMAX:
-      case PMINMAX:
-      case PMINMIN:
-      case PMIN:
-      case P:
-      case PROB:
-      case RATE:
-      case RMAXMAX:
-      case RMAXMIN:
-      case RMAX:
-      case RMINMAX:
-      case RMINMIN:
-      case RMIN:
-      case R:
-      case S:
-      case TRUE:
-      case NOT:
-      case LPARENTH:
-      case DLBRACKET:
-      case DLT:
-      case MINUS:
-      case DQUOTE:
-      case REG_INT:
-      case REG_DOUBLE:
-      case REG_IDENT:{
+      if (jj_2_4(1)) {
         ;
-        break;
-        }
-      default:
-        jj_la1[6] = jj_gen;
+      } else {
         break label_4;
       }
-      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-      case A:
-      case E:
-      case FALSE:
-      case FILTER:
-      case FUNC:
-      case F:
-      case G:
-      case MAX:
-      case MIN:
-      case X:
-      case PMAXMAX:
-      case PMAXMIN:
-      case PMAX:
-      case PMINMAX:
-      case PMINMIN:
-      case PMIN:
-      case P:
-      case RMAXMAX:
-      case RMAXMIN:
-      case RMAX:
-      case RMINMAX:
-      case RMINMIN:
-      case RMIN:
-      case R:
-      case S:
-      case TRUE:
-      case NOT:
-      case LPARENTH:
-      case DLBRACKET:
-      case DLT:
-      case MINUS:
-      case DQUOTE:
-      case REG_INT:
-      case REG_DOUBLE:
-      case REG_IDENT:{
+      if (jj_2_5(1)) {
         prop = Property();
         label_5:
         while (true) {
@@ -751,28 +915,29 @@ begin = getToken(1);
             break;
             }
           default:
-            jj_la1[7] = jj_gen;
+            jj_la1[5] = jj_gen;
             break label_5;
           }
           jj_consume_token(SEMICOLON);
         }
 pf.addProperty(prop);
-        break;
+      } else {
+        switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+        case LABEL:{
+          LabelDef(pf.getLabelList());
+          break;
+          }
+        case CONST:
+        case PROB:
+        case RATE:{
+          ConstantDef(pf.getConstantList());
+          break;
+          }
+        default:
+          jj_la1[6] = jj_gen;
+          jj_consume_token(-1);
+          throw new ParseException();
         }
-      case LABEL:{
-        LabelDef(pf.getLabelList());
-        break;
-        }
-      case CONST:
-      case PROB:
-      case RATE:{
-        ConstantDef(pf.getConstantList());
-        break;
-        }
-      default:
-        jj_la1[8] = jj_gen;
-        jj_consume_token(-1);
-        throw new ParseException();
       }
     }
     jj_consume_token(0);
@@ -787,7 +952,7 @@ Property Property() throws ParseException {String name = null;
         Property prop;
         Token begin = null;
 begin = getToken(1);
-    if (jj_2_2(2147483647)) {
+    if (jj_2_6(2147483647)) {
       jj_consume_token(DQUOTE);
       name = Identifier();
       jj_consume_token(DQUOTE);
@@ -795,7 +960,55 @@ begin = getToken(1);
     } else {
       ;
     }
-    expr = ExpressionITE(true, false);
+    if (findWeightColon(getToken(0)) != null) {
+      expr = ExpressionWeightedSum(true, false);
+    } else {
+      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+      case A:
+      case E:
+      case FALSE:
+      case FILTER:
+      case FUNC:
+      case F:
+      case G:
+      case MAX:
+      case MIN:
+      case X:
+      case PMAXMAX:
+      case PMAXMIN:
+      case PMAX:
+      case PMINMAX:
+      case PMINMIN:
+      case PMIN:
+      case P:
+      case RMAXMAX:
+      case RMAXMIN:
+      case RMAX:
+      case RMINMAX:
+      case RMINMIN:
+      case RMIN:
+      case R:
+      case S:
+      case TRUE:
+      case NOT:
+      case LPARENTH:
+      case DLBRACKET:
+      case DLT:
+      case MINUS:
+      case DQUOTE:
+      case REG_INT:
+      case REG_DOUBLE:
+      case REG_IDENTPRIME:
+      case REG_IDENT:{
+        expr = ExpressionITE(true, false);
+        break;
+        }
+      default:
+        jj_la1[7] = jj_gen;
+        jj_consume_token(-1);
+        throw new ParseException();
+      }
+    }
 prop = new Property(expr, name, getPrecedingCommentBlock(begin));
 prop.setPosition(begin, getToken(0)); {if ("" != null) return prop;}
     throw new Error("Missing return statement in function");
@@ -804,7 +1017,7 @@ prop.setPosition(begin, getToken(0)); {if ("" != null) return prop;}
 // A single expression
   static final public 
 Expression SingleExpression() throws ParseException {Expression ret;
-    ret = Expression(false, false);
+    ret = ExpressionOrDistribution(false, false);
     jj_consume_token(0);
 {if ("" != null) return ret;}
     throw new Error("Missing return statement in function");
@@ -839,7 +1052,7 @@ ModelType ModulesFileType() throws ParseException {ModelType modelType = null;
         break;
         }
       default:
-        jj_la1[9] = jj_gen;
+        jj_la1[8] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -858,7 +1071,7 @@ modelType=ModelType.DTMC;
         break;
         }
       default:
-        jj_la1[10] = jj_gen;
+        jj_la1[9] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -877,7 +1090,7 @@ modelType=ModelType.MDP;
         break;
         }
       default:
-        jj_la1[11] = jj_gen;
+        jj_la1[10] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -900,7 +1113,7 @@ modelType=ModelType.POPTA;
       break;
       }
     default:
-      jj_la1[12] = jj_gen;
+      jj_la1[11] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -910,12 +1123,12 @@ modelType=ModelType.POPTA;
 
 // Formula definition
   static final public 
-void FormulaDef(FormulaList formulaList) throws ParseException {ExpressionIdent name = null;
+void FormulaDef(FormulaList formulaList) throws ParseException, PrismLangException {ExpressionIdent name = null;
         Expression expr = null;
     jj_consume_token(FORMULA);
     name = IdentifierExpression();
     jj_consume_token(EQ);
-    expr = Expression(false, false);
+    expr = ExpressionOrDistribution(false, false);
     jj_consume_token(SEMICOLON);
 formulaList.addFormula(name, expr);
 }
@@ -924,16 +1137,16 @@ formulaList.addFormula(name, expr);
   static final public 
 void LabelDef(LabelList labelList) throws ParseException, PrismLangException {ExpressionIdent name = null;
         Expression expr = null;
-    if (jj_2_3(2147483647)) {
+    if (jj_2_7(2147483647)) {
       jj_consume_token(LABEL);
       jj_consume_token(DQUOTE);
       name = IdentifierExpression();
       jj_consume_token(DQUOTE);
       jj_consume_token(EQ);
-      expr = Expression(false, false);
+      expr = ExpressionOrDistribution(false, false);
       jj_consume_token(SEMICOLON);
 labelList.addLabel(name, expr);
-    } else if (jj_2_4(2147483647)) {
+    } else if (jj_2_8(2147483647)) {
       jj_consume_token(LABEL);
       name = IdentifierExpression();
 {if (true) throw new PrismLangException("Label names must be enclosed in double-quotes", name);}
@@ -972,14 +1185,14 @@ type=TypeBool.getInstance();
           break;
           }
         default:
-          jj_la1[13] = jj_gen;
+          jj_la1[12] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
         break;
         }
       default:
-        jj_la1[14] = jj_gen;
+        jj_la1[13] = jj_gen;
         ;
       }
       break;
@@ -996,7 +1209,7 @@ type=TypeBool.getInstance();
         break;
         }
       default:
-        jj_la1[15] = jj_gen;
+        jj_la1[14] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -1004,7 +1217,7 @@ type=TypeDouble.getInstance();
       break;
       }
     default:
-      jj_la1[16] = jj_gen;
+      jj_la1[15] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -1013,11 +1226,11 @@ type=TypeDouble.getInstance();
     switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
     case EQ:{
       jj_consume_token(EQ);
-      expr = Expression(false, false);
+      expr = ExpressionOrDistribution(false, false);
       break;
       }
     default:
-      jj_la1[17] = jj_gen;
+      jj_la1[16] = jj_gen;
       ;
     }
     jj_consume_token(SEMICOLON);
@@ -1048,12 +1261,12 @@ decl = new Declaration(name, declType);
     switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
     case INIT:{
       jj_consume_token(INIT);
-      init = Expression(false, false);
+      init = ExpressionOrDistribution(false, false);
 decl.setStart(init);
       break;
       }
     default:
-      jj_la1[18] = jj_gen;
+      jj_la1[17] = jj_gen;
       ;
     }
     jj_consume_token(SEMICOLON);
@@ -1093,7 +1306,7 @@ declType = new DeclarationClock();
       break;
       }
     default:
-      jj_la1[19] = jj_gen;
+      jj_la1[18] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -1103,7 +1316,7 @@ declType.setPosition(begin, getToken(0)); {if ("" != null) return declType;}
 
 // Module
   static final public 
-parser.ast.Module Module() throws ParseException {ExpressionIdent name = null;
+parser.ast.Module Module() throws ParseException, PrismLangException {ExpressionIdent name = null;
         Declaration var = null;
         Expression invar;
         Command comm = null;
@@ -1120,7 +1333,7 @@ module = new parser.ast.Module(name.getName());
         break;
         }
       default:
-        jj_la1[20] = jj_gen;
+        jj_la1[19] = jj_gen;
         break label_6;
       }
       var = Declaration();
@@ -1129,13 +1342,13 @@ module.addDeclaration(var);
     switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
     case INVARIANT:{
       jj_consume_token(INVARIANT);
-      invar = Expression(false, false);
+      invar = ExpressionOrDistribution(false, false);
       jj_consume_token(ENDINVARIANT);
 module.setInvariant(invar);
       break;
       }
     default:
-      jj_la1[21] = jj_gen;
+      jj_la1[20] = jj_gen;
       ;
     }
     label_7:
@@ -1146,7 +1359,7 @@ module.setInvariant(invar);
         break;
         }
       default:
-        jj_la1[22] = jj_gen;
+        jj_la1[21] = jj_gen;
         break label_7;
       }
       comm = Command();
@@ -1159,9 +1372,8 @@ module.setPosition(begin, getToken(0)); module.setNameASTElement(name); {if ("" 
 
 // Command
   static final public 
-Command Command() throws ParseException {String synch = null;
-        Expression guard = null;
-        Updates updates = null;
+Command Command() throws ParseException, PrismLangException {String synch = null;
+        Expression guard = null, update = null;
         Command comm = new Command();
         Token begin = null;
     // Synchronisation action-label
@@ -1173,7 +1385,7 @@ comm.setSynch(synch);
       break;
       }
     default:
-      jj_la1[23] = jj_gen;
+      jj_la1[22] = jj_gen;
       ;
     }
     jj_consume_token(RBRACKET);
@@ -1181,95 +1393,83 @@ comm.setSynch(synch);
             guard = Expression(false, false);
 comm.setGuard(guard);
     jj_consume_token(RARROW);
-    updates = Updates();
-comm.setUpdates(updates);
+    update = UpdateTop();
     jj_consume_token(SEMICOLON);
-comm.setPosition(begin, getToken(0)); {if ("" != null) return comm;}
+comm.setUpdate(update);
+                comm.setPosition(begin, getToken(0)); {if ("" != null) return comm;}
     throw new Error("Missing return statement in function");
 }
 
-// Updates
+// Update (of a command)
+// Updates are: assignments (x'=e), products (u1 & u2) and weighted sums (p1:u1 + p2:u2),
+// and the values assigned may be distributions (x' = p1:e1 + p2:e2).
+// Assignments need no brackets: the parser context (inUpdate, stopAtPlus)
+// and lookahead (findWeightColon, isUpdateStartAfter) decide where values end.
   static final public 
-Updates Updates() throws ParseException {Expression prob;
-        Update update;
-        Updates updates = new Updates();
+Expression UpdateTop() throws ParseException, PrismLangException {Expression ret;
+        int saved;
+saved = saveUpdateContext(); inUpdate = true; stopAtPlus = false;
+    ret = UpdateSum();
+restoreUpdateContext(saved); {if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Update: weighted sum of updates (or a single, unweighted one)
+  static final public 
+Expression UpdateSum() throws ParseException, PrismLangException {Expression w = null, u = null, first = null;
+        UpdateWeightedSum sum = null;
         Token begin = null;
 begin = getToken(1);
-    if (jj_2_5(2147483647)) {
-      update = Update();
-updates.addUpdate(null, update);
+    if (findWeightColon(getToken(0)) != null) {
+      w = Weight(false, false);
+      jj_consume_token(COLON);
+      u = UpdateTermProduct();
+sum = new UpdateWeightedSum(); sum.addTerm(w, u);
+    } else if (isUpdateConditionalAfter(getToken(0))) {
+      first = UpdateConditional();
     } else {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-      case A:
-      case E:
-      case FALSE:
-      case FILTER:
-      case FUNC:
-      case F:
-      case G:
-      case MAX:
-      case MIN:
-      case X:
-      case PMAXMAX:
-      case PMAXMIN:
-      case PMAX:
-      case PMINMAX:
-      case PMINMIN:
-      case PMIN:
-      case P:
-      case RMAXMAX:
-      case RMAXMIN:
-      case RMAX:
-      case RMINMAX:
-      case RMINMIN:
-      case RMIN:
-      case R:
-      case S:
       case TRUE:
-      case NOT:
       case LPARENTH:
-      case LBRACKET:
-      case DLBRACKET:
-      case DLT:
-      case MINUS:
-      case DQUOTE:
-      case REG_INT:
-      case REG_DOUBLE:
-      case REG_IDENT:{
-        prob = ProbOrRateOrInterval();
-        jj_consume_token(COLON);
-        update = Update();
-updates.addUpdate(prob, update);
-        label_8:
-        while (true) {
-          switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-          case PLUS:{
-            ;
-            break;
-            }
-          default:
-            jj_la1[24] = jj_gen;
-            break label_8;
-          }
-          jj_consume_token(PLUS);
-          prob = ProbOrRateOrInterval();
-          jj_consume_token(COLON);
-          update = Update();
-updates.addUpdate(prob, update);
-        }
+      case REG_IDENTPRIME:{
+        first = UpdateProduct();
         break;
         }
       default:
-        jj_la1[25] = jj_gen;
+        jj_la1[23] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
     }
-updates.setPosition(begin, getToken(0)); {if ("" != null) return updates;}
+    label_8:
+    while (true) {
+      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+      case PLUS:{
+        ;
+        break;
+        }
+      default:
+        jj_la1[24] = jj_gen;
+        break label_8;
+      }
+      jj_consume_token(PLUS);
+      w = Weight(false, false);
+      jj_consume_token(COLON);
+      u = UpdateTermProduct();
+// A first term without a weight is kept (with a null weight), and reported later
+                        if (sum == null) { sum = new UpdateWeightedSum(); sum.addTerm(null, first); }
+                        sum.addTerm(w, u);
+    }
+if (sum == null) {if ("" != null) return first;}
+                sum.setPosition(begin, getToken(0)); {if ("" != null) return sum;}
     throw new Error("Missing return statement in function");
 }
 
-  static final public Expression ProbOrRateOrInterval() throws ParseException {Expression prob;
+// Weight (probability, rate or interval) in a weighted sum
+  static final public 
+Expression Weight(boolean prop, boolean pathprop) throws ParseException {Expression w;
+        int saved;
+saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false;
     switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
     case A:
     case E:
@@ -1305,67 +1505,341 @@ updates.setPosition(begin, getToken(0)); {if ("" != null) return updates;}
     case DQUOTE:
     case REG_INT:
     case REG_DOUBLE:
+    case REG_IDENTPRIME:
     case REG_IDENT:{
-      prob = Expression(false, false);
+      w = Expression(prop, pathprop);
       break;
       }
     case LBRACKET:{
-      prob = ExpressionInterval(false, false);
+      w = ExpressionInterval(prop, pathprop);
       break;
       }
     default:
-      jj_la1[26] = jj_gen;
+      jj_la1[25] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
-{if ("" != null) return prob;}
+restoreUpdateContext(saved); {if ("" != null) return w;}
     throw new Error("Missing return statement in function");
 }
 
-  static final public Update Update() throws ParseException {Update update = new Update();
+// Update: product of updates, as a term of a weighted sum
+  static final public 
+Expression UpdateTermProduct() throws ParseException, PrismLangException {Expression u;
+        int saved;
+saved = saveUpdateContext(); stopAtPlus = true;
+    u = UpdateProduct();
+restoreUpdateContext(saved); {if ("" != null) return u;}
+    throw new Error("Missing return statement in function");
+}
+
+// Update: product (u1 & u2 & ...)
+  static final public 
+Expression UpdateProduct() throws ParseException, PrismLangException {Expression u;
+        UpdateAnd and = null;
         Token begin = null;
 begin = getToken(1);
-    switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-    case LPARENTH:{
-      UpdateElement(update);
-      label_9:
-      while (true) {
-        switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-        case AND:{
-          ;
-          break;
-          }
-        default:
-          jj_la1[27] = jj_gen;
-          break label_9;
+    u = UpdateAtom();
+    label_9:
+    while (true) {
+      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+      case AND:{
+        ;
+        break;
         }
-        jj_consume_token(AND);
-        UpdateElement(update);
+      default:
+        jj_la1[26] = jj_gen;
+        break label_9;
       }
-      break;
+      jj_consume_token(AND);
+if (and == null) { and = new UpdateAnd(); and.addOperand(u); }
+      u = UpdateAtom();
+and.addOperand(u);
+    }
+if (and == null) {if ("" != null) return u;}
+                and.setPosition(begin, getToken(0)); {if ("" != null) return and;}
+    throw new Error("Missing return statement in function");
+}
+
+// Update: conditional (c ? u1 : u2), where each branch is a product of bracketed updates
+// (or true), and the else branch may be another conditional update
+  static final public 
+Expression UpdateConditional() throws ParseException, PrismLangException {Expression c, u1, u2;
+        UpdateConditional ret;
+        Token begin = null;
+        int saved;
+begin = getToken(1); saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false;
+    c = ExpressionImplies(false, false);
+restoreUpdateContext(saved);
+    jj_consume_token(QMARK);
+    u1 = UpdateBranch();
+    jj_consume_token(COLON);
+    if (isUpdateConditionalAfter(getToken(0))) {
+      u2 = UpdateConditional();
+    } else if (jj_2_9(1)) {
+      u2 = UpdateBranch();
+    } else {
+      jj_consume_token(-1);
+      throw new ParseException();
+    }
+ret = new UpdateConditional(c, u1, u2); ret.setPosition(begin, getToken(0)); {if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Update: branch of a conditional update (product of bracketed updates or true)
+  static final public 
+Expression UpdateBranch() throws ParseException, PrismLangException {Expression u;
+        UpdateAnd and = null;
+        Token begin = null;
+begin = getToken(1);
+    u = UpdateBracketedAtom();
+    label_10:
+    while (true) {
+      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+      case AND:{
+        ;
+        break;
+        }
+      default:
+        jj_la1[27] = jj_gen;
+        break label_10;
       }
+      jj_consume_token(AND);
+if (and == null) { and = new UpdateAnd(); and.addOperand(u); }
+      u = UpdateBracketedAtom();
+and.addOperand(u);
+    }
+if (and == null) {if ("" != null) return u;}
+                and.setPosition(begin, getToken(0)); {if ("" != null) return and;}
+    throw new Error("Missing return statement in function");
+}
+
+// Update: bracketed update or true (an assignment without brackets is reported as an error)
+  static final public 
+Expression UpdateBracketedAtom() throws ParseException, PrismLangException {Expression ret;
+        Token begin = null;
+        int saved;
+    switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
     case TRUE:{
-      jj_consume_token(TRUE);
+      begin = jj_consume_token(TRUE);
+ret = new UpdateAnd(); ret.setPosition(begin);
       break;
       }
     default:
       jj_la1[28] = jj_gen;
-      jj_consume_token(-1);
-      throw new ParseException();
+      if (jj_2_10(2147483647)) {
+        begin = jj_consume_token(LPARENTH);
+ExpressionIdent tmp = new ExpressionIdent(begin.image);
+                        tmp.setPosition(begin);
+                        {if (true) throw new PrismLangException("The branches of ? : between updates need brackets, e.g., c ? ((x',y')=(1,2)) : true", tmp);}
+      } else {
+        switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+        case LPARENTH:{
+          jj_consume_token(LPARENTH);
+saved = saveUpdateContext(); inUpdate = true; stopAtPlus = false;
+          ret = UpdateSum();
+          jj_consume_token(RPARENTH);
+restoreUpdateContext(saved);
+          break;
+          }
+        default:
+          jj_la1[29] = jj_gen;
+          if (getToken(1).kind == REG_IDENTPRIME) {
+            begin = jj_consume_token(REG_IDENTPRIME);
+ExpressionIdent tmp = new ExpressionIdent(begin.image);
+                        tmp.setPosition(begin);
+                        {if (true) throw new PrismLangException("The branches of ? : between updates need brackets, e.g., c ? (x'=1) : (x'=2)", tmp);}
+          } else {
+            jj_consume_token(-1);
+            throw new ParseException();
+          }
+        }
+      }
     }
-update.setPosition(begin, getToken(0)); {if ("" != null) return update;}
+{if ("" != null) return ret;}
     throw new Error("Missing return statement in function");
 }
 
-  static final public void UpdateElement(Update update) throws ParseException {ExpressionIdent var = null;
-        Expression expr = null;
+// Update: atomic (true, assignment or bracketed update)
+  static final public 
+Expression UpdateAtom() throws ParseException, PrismLangException {Expression ret;
+        Token begin = null;
+        int saved;
+    switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+    case TRUE:{
+      begin = jj_consume_token(TRUE);
+ret = new UpdateAnd(); ret.setPosition(begin);
+      break;
+      }
+    default:
+      jj_la1[30] = jj_gen;
+      if (jj_2_11(2147483647)) {
+        ret = TupleAssignment();
+      } else {
+        switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+        case LPARENTH:{
+          jj_consume_token(LPARENTH);
+saved = saveUpdateContext(); inUpdate = true; stopAtPlus = false;
+          ret = UpdateSum();
+          jj_consume_token(RPARENTH);
+restoreUpdateContext(saved);
+          break;
+          }
+        case REG_IDENTPRIME:{
+          ret = Assignment();
+          break;
+          }
+        default:
+          jj_la1[31] = jj_gen;
+          jj_consume_token(-1);
+          throw new ParseException();
+        }
+      }
+    }
+{if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Update: assignment (x'=e), where e may be a distribution
+  static final public 
+Expression Assignment() throws ParseException, PrismLangException {ExpressionIdent var;
+        Expression value;
+        ExpressionAssignment ret;
+    var = IdentifierPrime();
+    jj_consume_token(EQ);
+    value = AssignmentValue();
+ret = new ExpressionAssignment(var, value); ret.setPosition(var, value); {if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Update: tuple assignment ((x1',...,xn')=e), where e is a tuple or a distribution over tuples
+  static final public 
+Expression TupleAssignment() throws ParseException, PrismLangException {List<ExpressionIdent> vars = new ArrayList<>();
+        ExpressionIdent var;
+        Expression value;
+        ExpressionTupleAssignment ret;
         Token begin = null;
     begin = jj_consume_token(LPARENTH);
     var = IdentifierPrime();
-    jj_consume_token(EQ);
-    expr = Expression(false, false);
+vars.add(var);
+    label_11:
+    while (true) {
+      jj_consume_token(COMMA);
+      var = IdentifierPrime();
+vars.add(var);
+      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+      case COMMA:{
+        ;
+        break;
+        }
+      default:
+        jj_la1[32] = jj_gen;
+        break label_11;
+      }
+    }
     jj_consume_token(RPARENTH);
-UpdateElement ue = new UpdateElement(var, expr); ue.setPosition(begin, getToken(0)); update.addElement(ue);
+    jj_consume_token(EQ);
+    value = AssignmentValue();
+ret = new ExpressionTupleAssignment(vars, value); ret.setPosition(begin, getToken(0)); {if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Value of an assignment, which may be a distribution (weighted sum)
+  static final public 
+Expression AssignmentValue() throws ParseException, PrismLangException {Expression value;
+    value = ExpressionOrDistribution(false, false);
+{if ("" != null) return value;}
+    throw new Error("Missing return statement in function");
+}
+
+// Expression, or a distribution (weighted sum p1:e1 + p2:e2 + ...) at the top level.
+// This is used where an expression is followed by a delimiter (";", ",", ")", EOF or a keyword),
+// so that the ":" of a weight cannot be confused with another one (as in "guard : reward" or "c ? a : b").
+// Elsewhere, a distribution must be bracketed (see ExpressionParenthElement).
+// Distributions are parsed anywhere, but only allowed in some places, which is checked after parsing.
+  static final public 
+Expression ExpressionOrDistribution(boolean prop, boolean pathprop) throws ParseException {Expression ret;
+    if (findWeightColon(getToken(0)) != null) {
+      ret = ExpressionWeightedSum(prop, pathprop);
+    } else {
+      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+      case A:
+      case E:
+      case FALSE:
+      case FILTER:
+      case FUNC:
+      case F:
+      case G:
+      case MAX:
+      case MIN:
+      case X:
+      case PMAXMAX:
+      case PMAXMIN:
+      case PMAX:
+      case PMINMAX:
+      case PMINMIN:
+      case PMIN:
+      case P:
+      case RMAXMAX:
+      case RMAXMIN:
+      case RMAX:
+      case RMINMAX:
+      case RMINMIN:
+      case RMIN:
+      case R:
+      case S:
+      case TRUE:
+      case NOT:
+      case LPARENTH:
+      case DLBRACKET:
+      case DLT:
+      case MINUS:
+      case DQUOTE:
+      case REG_INT:
+      case REG_DOUBLE:
+      case REG_IDENTPRIME:
+      case REG_IDENT:{
+        ret = Expression(prop, pathprop);
+        break;
+        }
+      default:
+        jj_la1[33] = jj_gen;
+        jj_consume_token(-1);
+        throw new ParseException();
+      }
+    }
+{if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Distribution: weighted sum of values (p1:e1 + p2:e2 + ...)
+// Terms are arithmetic expressions (anything else needs brackets);
+// a "+" followed by "weight:" starts the next term.
+  static final public 
+Expression ExpressionWeightedSum(boolean prop, boolean pathprop) throws ParseException {ExpressionWeighted ret = new ExpressionWeighted();
+        Expression w, v;
+        Token begin = null;
+        int saved;
+begin = getToken(1); saved = saveUpdateContext(); stopAtPlus = true;
+    w = Weight(prop, pathprop);
+    jj_consume_token(COLON);
+    v = ExpressionPlusMinus(prop, pathprop);
+ret.addTerm(w, v);
+    label_12:
+    while (true) {
+      if (getToken(1).kind == PLUS && isValueWeightAfter(getToken(1), (saved & 2) != 0)) {
+        ;
+      } else {
+        break label_12;
+      }
+      jj_consume_token(PLUS);
+      w = Weight(prop, pathprop);
+      jj_consume_token(COLON);
+      v = ExpressionPlusMinus(prop, pathprop);
+ret.addTerm(w, v);
+    }
+restoreUpdateContext(saved); ret.setPosition(begin, getToken(0)); {if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
 }
 
 // Module renaming
@@ -1380,7 +1854,7 @@ RenamedModule RenamedModule() throws ParseException {ExpressionIdent name = null
 rm = new RenamedModule(name.getName(), base.getName());
     jj_consume_token(LBRACKET);
     Rename(rm);
-    label_10:
+    label_13:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case COMMA:{
@@ -1388,8 +1862,8 @@ rm = new RenamedModule(name.getName(), base.getName());
         break;
         }
       default:
-        jj_la1[29] = jj_gen;
-        break label_10;
+        jj_la1[34] = jj_gen;
+        break label_13;
       }
       jj_consume_token(COMMA);
       Rename(rm);
@@ -1416,7 +1890,7 @@ RewardStruct RewardStruct() throws ParseException {String name = null, s = null;
         RewardStructItem rsi;
         Token begin = null, begin2 = null;
     begin = jj_consume_token(REWARDS);
-    if (jj_2_6(2147483647)) {
+    if (jj_2_12(2147483647)) {
       jj_consume_token(DQUOTE);
       name = Identifier();
       jj_consume_token(DQUOTE);
@@ -1424,7 +1898,7 @@ rs.setName(name);
     } else {
       ;
     }
-    label_11:
+    label_14:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case A:
@@ -1462,13 +1936,14 @@ rs.setName(name);
       case DQUOTE:
       case REG_INT:
       case REG_DOUBLE:
+      case REG_IDENTPRIME:
       case REG_IDENT:{
         ;
         break;
         }
       default:
-        jj_la1[30] = jj_gen;
-        break label_11;
+        jj_la1[35] = jj_gen;
+        break label_14;
       }
 begin2 = getToken(1); s = null;
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -1481,19 +1956,19 @@ s = "";
           break;
           }
         default:
-          jj_la1[31] = jj_gen;
+          jj_la1[36] = jj_gen;
           ;
         }
         jj_consume_token(RBRACKET);
         break;
         }
       default:
-        jj_la1[32] = jj_gen;
+        jj_la1[37] = jj_gen;
         ;
       }
       guard = Expression(false, false);
       jj_consume_token(COLON);
-      value = Expression(false, false);
+      value = ExpressionOrDistribution(false, false);
       jj_consume_token(SEMICOLON);
 rsi = new RewardStructItem(s, guard, value); rsi.setPosition(begin2, getToken(0)); rs.addItem(rsi);
     }
@@ -1506,7 +1981,7 @@ rs.setPosition(begin, getToken(0)); {if ("" != null) return rs;}
   static final public 
 Expression Init() throws ParseException {Expression expr = null;
     jj_consume_token(INIT);
-    expr = Expression(false, false);
+    expr = ExpressionOrDistribution(false, false);
     jj_consume_token(ENDINIT);
 {if ("" != null) return expr;}
     throw new Error("Missing return statement in function");
@@ -1522,7 +1997,7 @@ begin = getToken(1);
 obsVars = new ObservableVars();
     exprVar = IdentifierExpression();
 obsVars.addVar(exprVar);
-    label_12:
+    label_15:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case COMMA:{
@@ -1530,8 +2005,8 @@ obsVars.addVar(exprVar);
         break;
         }
       default:
-        jj_la1[33] = jj_gen;
-        break label_12;
+        jj_la1[38] = jj_gen;
+        break label_15;
       }
       jj_consume_token(COMMA);
       exprVar = IdentifierExpression();
@@ -1553,7 +2028,7 @@ begin = getToken(1);
     name = Identifier();
     jj_consume_token(DQUOTE);
     jj_consume_token(EQ);
-    defn = Expression(false, false);
+    defn = ExpressionOrDistribution(false, false);
     jj_consume_token(SEMICOLON);
 Observable obs = new Observable(name, defn); obs.setPosition(begin, getToken(0)); {if ("" != null) return obs;}
     throw new Error("Missing return statement in function");
@@ -1564,7 +2039,7 @@ Observable obs = new Observable(name, defn); obs.setPosition(begin, getToken(0))
 void SystemEndsystem(ModulesFile mf) throws ParseException {String name = null;
         SystemDefn sysdef;
     jj_consume_token(SYSTEM);
-    if (jj_2_7(2147483647)) {
+    if (jj_2_13(2147483647)) {
       jj_consume_token(DQUOTE);
       name = Identifier();
       jj_consume_token(DQUOTE);
@@ -1597,12 +2072,12 @@ SystemDefn SystemFullParallel() throws ParseException {SystemDefn sys1 = null, s
 begin = getToken(1);
     sys1 = SystemParallel();
 par = new SystemFullParallel(); par.addOperand(sys1);
-    label_13:
+    label_16:
     while (true) {
       if (getToken(1).kind == OR && getToken(2).kind == OR && getToken(3).kind != OR) {
         ;
       } else {
-        break label_13;
+        break label_16;
       }
       jj_consume_token(OR);
       jj_consume_token(OR);
@@ -1627,12 +2102,12 @@ SystemDefn SystemInterleaved() throws ParseException {SystemDefn sys1 = null, sy
 begin = getToken(1);
     sys1 = SystemFullParallel();
 par = new SystemInterleaved(); par.addOperand(sys1);
-    label_14:
+    label_17:
     while (true) {
-      if (jj_2_8(2147483647)) {
+      if (jj_2_14(2147483647)) {
         ;
       } else {
-        break label_14;
+        break label_17;
       }
       jj_consume_token(OR);
       jj_consume_token(OR);
@@ -1658,19 +2133,19 @@ SystemDefn SystemParallel() throws ParseException {SystemDefn sys1 = null, sys2 
         Token begin;
 begin = getToken(1);
     sys1 = SystemHideRename();
-    label_15:
+    label_18:
     while (true) {
-      if (jj_2_9(2147483647)) {
+      if (jj_2_15(2147483647)) {
         ;
       } else {
-        break label_15;
+        break label_18;
       }
 par = new SystemParallel(); par.setOperand1(sys1);
       jj_consume_token(OR);
       jj_consume_token(LBRACKET);
       s = Identifier();
 par.addAction(s);
-      label_16:
+      label_19:
       while (true) {
         switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
         case COMMA:{
@@ -1678,8 +2153,8 @@ par.addAction(s);
           break;
           }
         default:
-          jj_la1[34] = jj_gen;
-          break label_16;
+          jj_la1[39] = jj_gen;
+          break label_19;
         }
         jj_consume_token(COMMA);
         s = Identifier();
@@ -1703,7 +2178,7 @@ SystemDefn SystemHideRename() throws ParseException {SystemDefn sys = null;
         Token begin;
 begin = getToken(1);
     sys = SystemAtomic();
-    label_17:
+    label_20:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case LBRACE:
@@ -1712,8 +2187,8 @@ begin = getToken(1);
         break;
         }
       default:
-        jj_la1[35] = jj_gen;
-        break label_17;
+        jj_la1[40] = jj_gen;
+        break label_20;
       }
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case DIVIDE:{
@@ -1722,7 +2197,7 @@ hide = new SystemHide(sys);
         jj_consume_token(LBRACE);
         s1 = Identifier();
 hide.addAction(s1);
-        label_18:
+        label_21:
         while (true) {
           switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
           case COMMA:{
@@ -1730,8 +2205,8 @@ hide.addAction(s1);
             break;
             }
           default:
-            jj_la1[36] = jj_gen;
-            break label_18;
+            jj_la1[41] = jj_gen;
+            break label_21;
           }
           jj_consume_token(COMMA);
           s1 = Identifier();
@@ -1748,7 +2223,7 @@ rename = new SystemRename(sys);
         jj_consume_token(RENAME);
         s2 = Identifier();
 rename.addRename(s1, s2);
-        label_19:
+        label_22:
         while (true) {
           switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
           case COMMA:{
@@ -1756,8 +2231,8 @@ rename.addRename(s1, s2);
             break;
             }
           default:
-            jj_la1[37] = jj_gen;
-            break label_19;
+            jj_la1[42] = jj_gen;
+            break label_22;
           }
           jj_consume_token(COMMA);
           s1 = Identifier();
@@ -1770,7 +2245,7 @@ sys = rename;
         break;
         }
       default:
-        jj_la1[38] = jj_gen;
+        jj_la1[43] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -1806,7 +2281,7 @@ sys = new SystemBrackets(sys);
       break;
       }
     default:
-      jj_la1[39] = jj_gen;
+      jj_la1[44] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -1877,7 +2352,7 @@ exprTemp.setOperator(ExpressionTemporal.P_R);
         break;
         }
       default:
-        jj_la1[40] = jj_gen;
+        jj_la1[45] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -1892,7 +2367,7 @@ exprTemp.setOperator(ExpressionTemporal.P_R);
         break;
         }
       default:
-        jj_la1[41] = jj_gen;
+        jj_la1[46] = jj_gen;
         ;
       }
       // Binary temporal operators are right associative: "a U b U c" = "a U (b U c)"
@@ -1901,7 +2376,7 @@ exprTemp.setOperand2(expr); exprTemp.setPosition(begin, getToken(0)); ret = expr
       break;
       }
     default:
-      jj_la1[42] = jj_gen;
+      jj_la1[47] = jj_gen;
       ;
     }
 {if ("" != null) return ret;}
@@ -1949,12 +2424,13 @@ exprTemp.setOperand2(expr); exprTemp.setPosition(begin, getToken(0)); ret = expr
     case DQUOTE:
     case REG_INT:
     case REG_DOUBLE:
+    case REG_IDENTPRIME:
     case REG_IDENT:{
       ret = ExpressionITE(prop, pathprop);
       break;
       }
     default:
-      jj_la1[43] = jj_gen;
+      jj_la1[48] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -1986,7 +2462,7 @@ exprTemp.setOperator(ExpressionTemporal.P_G);
       break;
       }
     default:
-      jj_la1[44] = jj_gen;
+      jj_la1[49] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -2001,7 +2477,7 @@ exprTemp.setOperator(ExpressionTemporal.P_G);
       break;
       }
     default:
-      jj_la1[45] = jj_gen;
+      jj_la1[50] = jj_gen;
       ;
     }
     expr = ExpressionTemporalUnary(prop, pathprop);
@@ -2016,7 +2492,7 @@ void TimeBound(ExpressionTemporal exprTemp) throws ParseException {Expression lB
     switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
     case LE:{
       jj_consume_token(LE);
-      if (jj_2_10(2147483647)) {
+      if (jj_2_16(2147483647)) {
         uBound = IdentifierExpression();
       } else {
         switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -2054,12 +2530,13 @@ void TimeBound(ExpressionTemporal exprTemp) throws ParseException {Expression lB
         case DQUOTE:
         case REG_INT:
         case REG_DOUBLE:
+        case REG_IDENTPRIME:
         case REG_IDENT:{
           uBound = Expression(false, false);
           break;
           }
         default:
-          jj_la1[46] = jj_gen;
+          jj_la1[51] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -2069,7 +2546,7 @@ exprTemp.setUpperBound(uBound, false);
       }
     case LT:{
       jj_consume_token(LT);
-      if (jj_2_11(2147483647)) {
+      if (jj_2_17(2147483647)) {
         uBound = IdentifierExpression();
       } else {
         switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -2107,12 +2584,13 @@ exprTemp.setUpperBound(uBound, false);
         case DQUOTE:
         case REG_INT:
         case REG_DOUBLE:
+        case REG_IDENTPRIME:
         case REG_IDENT:{
           uBound = Expression(false, false);
           break;
           }
         default:
-          jj_la1[47] = jj_gen;
+          jj_la1[52] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -2122,7 +2600,7 @@ exprTemp.setUpperBound(uBound, true);
       }
     case GE:{
       jj_consume_token(GE);
-      if (jj_2_12(2147483647)) {
+      if (jj_2_18(2147483647)) {
         lBound = IdentifierExpression();
       } else {
         switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -2160,12 +2638,13 @@ exprTemp.setUpperBound(uBound, true);
         case DQUOTE:
         case REG_INT:
         case REG_DOUBLE:
+        case REG_IDENTPRIME:
         case REG_IDENT:{
           lBound = Expression(false, false);
           break;
           }
         default:
-          jj_la1[48] = jj_gen;
+          jj_la1[53] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -2175,7 +2654,7 @@ exprTemp.setLowerBound(lBound, false);
       }
     case GT:{
       jj_consume_token(GT);
-      if (jj_2_13(2147483647)) {
+      if (jj_2_19(2147483647)) {
         lBound = IdentifierExpression();
       } else {
         switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -2213,12 +2692,13 @@ exprTemp.setLowerBound(lBound, false);
         case DQUOTE:
         case REG_INT:
         case REG_DOUBLE:
+        case REG_IDENTPRIME:
         case REG_IDENT:{
           lBound = Expression(false, false);
           break;
           }
         default:
-          jj_la1[49] = jj_gen;
+          jj_la1[54] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -2242,7 +2722,7 @@ exprTemp.setEqualBounds(lBound);
       break;
       }
     default:
-      jj_la1[50] = jj_gen;
+      jj_la1[55] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -2264,7 +2744,7 @@ ret = new ExpressionITE(ret, left, right); ret.setPosition(begin, getToken(0));
       break;
       }
     default:
-      jj_la1[51] = jj_gen;
+      jj_la1[56] = jj_gen;
       ;
     }
 {if ("" != null) return ret;}
@@ -2285,7 +2765,7 @@ ret = new ExpressionBinaryOp(ExpressionBinaryOp.IMPLIES, ret, expr); ret.setPosi
       break;
       }
     default:
-      jj_la1[52] = jj_gen;
+      jj_la1[57] = jj_gen;
       ;
     }
 {if ("" != null) return ret;}
@@ -2298,7 +2778,7 @@ Expression ExpressionIff(boolean prop, boolean pathprop) throws ParseException {
         Token begin = null;
 begin = getToken(1);
     ret = ExpressionOr(prop, pathprop);
-    label_20:
+    label_23:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case IFF:{
@@ -2306,8 +2786,8 @@ begin = getToken(1);
         break;
         }
       default:
-        jj_la1[53] = jj_gen;
-        break label_20;
+        jj_la1[58] = jj_gen;
+        break label_23;
       }
       jj_consume_token(IFF);
       expr = ExpressionOr(prop, pathprop);
@@ -2323,7 +2803,7 @@ Expression ExpressionOr(boolean prop, boolean pathprop) throws ParseException {E
         Token begin = null;
 begin = getToken(1);
     ret = ExpressionAnd(prop, pathprop);
-    label_21:
+    label_24:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case OR:{
@@ -2331,8 +2811,8 @@ begin = getToken(1);
         break;
         }
       default:
-        jj_la1[54] = jj_gen;
-        break label_21;
+        jj_la1[59] = jj_gen;
+        break label_24;
       }
       jj_consume_token(OR);
       expr = ExpressionAnd(prop, pathprop);
@@ -2348,16 +2828,12 @@ Expression ExpressionAnd(boolean prop, boolean pathprop) throws ParseException {
         Token begin = null;
 begin = getToken(1);
     ret = ExpressionNot(prop, pathprop);
-    label_22:
+    label_25:
     while (true) {
-      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-      case AND:{
+      if (getToken(1).kind == AND && !(inUpdate && isUpdateStartAfter(getToken(1)))) {
         ;
-        break;
-        }
-      default:
-        jj_la1[55] = jj_gen;
-        break label_22;
+      } else {
+        break label_25;
       }
       jj_consume_token(AND);
       expr = ExpressionNot(prop, pathprop);
@@ -2409,12 +2885,13 @@ Expression ExpressionNot(boolean prop, boolean pathprop) throws ParseException {
     case DQUOTE:
     case REG_INT:
     case REG_DOUBLE:
+    case REG_IDENTPRIME:
     case REG_IDENT:{
       ret = ExpressionEquality(prop, pathprop);
       break;
       }
     default:
-      jj_la1[56] = jj_gen;
+      jj_la1[60] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -2440,7 +2917,7 @@ Expression ExpressionEquality(boolean prop, boolean pathprop) throws ParseExcept
         Token begin = null;
 begin = getToken(1);
     ret = ExpressionRelop(prop, pathprop);
-    label_23:
+    label_26:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case EQ:
@@ -2449,8 +2926,8 @@ begin = getToken(1);
         break;
         }
       default:
-        jj_la1[57] = jj_gen;
-        break label_23;
+        jj_la1[61] = jj_gen;
+        break label_26;
       }
       op = EqNeq();
       expr = ExpressionRelop(prop, pathprop);
@@ -2467,7 +2944,7 @@ Expression ExpressionRelop(boolean prop, boolean pathprop) throws ParseException
         Token begin = null;
 begin = getToken(1);
     ret = ExpressionPlusMinus(prop, pathprop);
-    label_24:
+    label_27:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case LT:
@@ -2478,8 +2955,8 @@ begin = getToken(1);
         break;
         }
       default:
-        jj_la1[58] = jj_gen;
-        break label_24;
+        jj_la1[62] = jj_gen;
+        break label_27;
       }
       op = LtGt();
       expr = ExpressionPlusMinus(prop, pathprop);
@@ -2503,17 +2980,12 @@ Expression ExpressionPlusMinus(boolean prop, boolean pathprop) throws ParseExcep
         Token begin = null;
 begin = getToken(1);
     ret = ExpressionTimesDivide(prop, pathprop);
-    label_25:
+    label_28:
     while (true) {
-      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
-      case PLUS:
-      case MINUS:{
+      if ((getToken(1).kind == PLUS || getToken(1).kind == MINUS) && !(getToken(1).kind == PLUS && stopAtPlus && findWeightColon(getToken(1)) != null)) {
         ;
-        break;
-        }
-      default:
-        jj_la1[59] = jj_gen;
-        break label_25;
+      } else {
+        break label_28;
       }
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case PLUS:{
@@ -2527,7 +2999,7 @@ op = ExpressionBinaryOp.MINUS;
         break;
         }
       default:
-        jj_la1[60] = jj_gen;
+        jj_la1[63] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -2545,7 +3017,7 @@ Expression ExpressionTimesDivide(boolean prop, boolean pathprop) throws ParseExc
         Token begin = null;
 begin = getToken(1);
     ret = ExpressionPower(prop, pathprop);
-    label_26:
+    label_29:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case TIMES:
@@ -2554,8 +3026,8 @@ begin = getToken(1);
         break;
         }
       default:
-        jj_la1[61] = jj_gen;
-        break label_26;
+        jj_la1[64] = jj_gen;
+        break label_29;
       }
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case TIMES:{
@@ -2569,7 +3041,7 @@ op = ExpressionBinaryOp.DIVIDE;
         break;
         }
       default:
-        jj_la1[62] = jj_gen;
+        jj_la1[65] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -2595,7 +3067,7 @@ ret = new ExpressionBinaryOp(ExpressionBinaryOp.POW, ret, expr); ret.setPosition
       break;
       }
     default:
-      jj_la1[63] = jj_gen;
+      jj_la1[66] = jj_gen;
       ;
     }
 {if ("" != null) return ret;}
@@ -2663,12 +3135,13 @@ ret = new ExpressionUnaryOp(ExpressionUnaryOp.MINUS, expr); ret.setPosition(begi
     case DQUOTE:
     case REG_INT:
     case REG_DOUBLE:
+    case REG_IDENTPRIME:
     case REG_IDENT:{
       ret = ExpressionBasic(prop, pathprop);
       break;
       }
     default:
-      jj_la1[64] = jj_gen;
+      jj_la1[67] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -2689,6 +3162,10 @@ Expression ExpressionBasic(boolean prop, boolean pathprop) throws ParseException
       }
     case REG_IDENT:{
       ret = ExpressionFuncOrIdent(prop, pathprop);
+      break;
+      }
+    case REG_IDENTPRIME:{
+      ret = ExpressionPrimedIdent();
       break;
       }
     case MAX:
@@ -2751,7 +3228,7 @@ Expression ExpressionBasic(boolean prop, boolean pathprop) throws ParseException
       break;
       }
     default:
-      jj_la1[65] = jj_gen;
+      jj_la1[68] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -2783,10 +3260,19 @@ ret = new ExpressionFunc(s);
       break;
       }
     default:
-      jj_la1[66] = jj_gen;
+      jj_la1[69] = jj_gen;
       ;
     }
 ret.setPosition(begin, getToken(0)); {if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Expression: primed identifier (x'), i.e., the next value of a variable
+// (parsed anywhere, but only allowed within updates: see checkUpdateOnly)
+  static final public 
+Expression ExpressionPrimedIdent() throws ParseException {ExpressionIdent ret;
+    ret = IdentifierPrime();
+ret.setPrime(true); {if ("" != null) return ret;}
     throw new Error("Missing return statement in function");
 }
 
@@ -2807,7 +3293,7 @@ s = "max";
       break;
       }
     default:
-      jj_la1[67] = jj_gen;
+      jj_la1[70] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -2842,7 +3328,7 @@ s = "max";
       break;
       }
     default:
-      jj_la1[68] = jj_gen;
+      jj_la1[71] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -2857,9 +3343,11 @@ func.setPosition(begin, getToken(0)); {if ("" != null) return func;}
 // Arguments for a function in an expression
   static final public 
 void ExpressionFuncArgs(boolean prop, boolean pathprop, ExpressionFunc func) throws ParseException {Expression expr;
-    expr = Expression(prop, pathprop);
+        int saved;
+saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false;
+    expr = ExpressionFuncArg(prop, pathprop);
 func.addOperand(expr);
-    label_27:
+    label_30:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case COMMA:{
@@ -2867,13 +3355,44 @@ func.addOperand(expr);
         break;
         }
       default:
-        jj_la1[69] = jj_gen;
-        break label_27;
+        jj_la1[72] = jj_gen;
+        break label_30;
       }
       jj_consume_token(COMMA);
-      expr = Expression(prop, pathprop);
+      expr = ExpressionFuncArg(prop, pathprop);
 func.addOperand(expr);
     }
+restoreUpdateContext(saved);
+}
+
+// Function argument: an expression (or distribution), or a range [a..b]
+// (parsed for any function, but only allowed as the argument of unif: see TypeCheck)
+  static final public 
+Expression ExpressionFuncArg(boolean prop, boolean pathprop) throws ParseException {Expression ret;
+    if (isRangeAfter(getToken(0))) {
+      ret = ExpressionRange(prop, pathprop);
+    } else if (jj_2_20(1)) {
+      ret = ExpressionOrDistribution(prop, pathprop);
+    } else {
+      jj_consume_token(-1);
+      throw new ParseException();
+    }
+{if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Expression: range [a..b]
+  static final public 
+Expression ExpressionRange(boolean prop, boolean pathprop) throws ParseException {Expression low, high;
+        ExpressionRange ret;
+        Token begin;
+    begin = jj_consume_token(LBRACKET);
+    low = Expression(prop, pathprop);
+    jj_consume_token(DOTS);
+    high = Expression(prop, pathprop);
+    jj_consume_token(RBRACKET);
+ret = new ExpressionRange(low, high); ret.setPosition(begin, getToken(0)); {if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
 }
 
 // Expression: literal
@@ -2919,7 +3438,7 @@ ret = new ExpressionLiteral(TypeBool.getInstance(), Boolean.valueOf(false));
       break;
       }
     default:
-      jj_la1[70] = jj_gen;
+      jj_la1[73] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -2930,11 +3449,89 @@ ret.setPosition(getToken(0)); {if ("" != null) return ret;}
 // Expression: parentheses
   static final public 
 Expression ExpressionParenth(boolean prop, boolean pathprop) throws ParseException {Expression expr, ret;
+        List<Expression> components = null;
         Token begin = null;
-    begin = jj_consume_token(LPARENTH);
-    expr = Expression(prop, pathprop);
+        int saved;
+    // Within brackets, an update cannot start, so "&" is always conjunction, as in x'=(b & (y'=1))
+            begin = jj_consume_token(LPARENTH);
+saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false;
+    expr = ExpressionParenthElement(prop, pathprop);
+    label_31:
+    while (true) {
+      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+      case COMMA:{
+        ;
+        break;
+        }
+      default:
+        jj_la1[74] = jj_gen;
+        break label_31;
+      }
+      jj_consume_token(COMMA);
+if (components == null) { components = new ArrayList<>(); components.add(expr); }
+      expr = ExpressionParenthElement(prop, pathprop);
+components.add(expr);
+    }
     jj_consume_token(RPARENTH);
-ret = new ExpressionUnaryOp(ExpressionUnaryOp.PARENTH, expr); ret.setPosition(begin, getToken(0)); {if ("" != null) return ret;}
+restoreUpdateContext(saved);
+ret = components == null ? new ExpressionUnaryOp(ExpressionUnaryOp.PARENTH, expr) : new ExpressionTuple(components);
+                ret.setPosition(begin, getToken(0)); {if ("" != null) return ret;}
+    throw new Error("Missing return statement in function");
+}
+
+// Expression: an element in parentheses, i.e., the expression in (e) or a component of a tuple (e1,...,en)
+  static final public 
+Expression ExpressionParenthElement(boolean prop, boolean pathprop) throws ParseException {Expression expr;
+    if (findWeightColon(getToken(0)) != null) {
+      expr = ExpressionWeightedSum(prop, pathprop);
+    } else {
+      switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
+      case A:
+      case E:
+      case FALSE:
+      case FILTER:
+      case FUNC:
+      case F:
+      case G:
+      case MAX:
+      case MIN:
+      case X:
+      case PMAXMAX:
+      case PMAXMIN:
+      case PMAX:
+      case PMINMAX:
+      case PMINMIN:
+      case PMIN:
+      case P:
+      case RMAXMAX:
+      case RMAXMIN:
+      case RMAX:
+      case RMINMAX:
+      case RMINMIN:
+      case RMIN:
+      case R:
+      case S:
+      case TRUE:
+      case NOT:
+      case LPARENTH:
+      case DLBRACKET:
+      case DLT:
+      case MINUS:
+      case DQUOTE:
+      case REG_INT:
+      case REG_DOUBLE:
+      case REG_IDENTPRIME:
+      case REG_IDENT:{
+        expr = Expression(prop, pathprop);
+        break;
+        }
+      default:
+        jj_la1[75] = jj_gen;
+        jj_consume_token(-1);
+        throw new ParseException();
+      }
+    }
+{if ("" != null) return expr;}
     throw new Error("Missing return statement in function");
 }
 
@@ -2943,11 +3540,14 @@ ret = new ExpressionUnaryOp(ExpressionUnaryOp.PARENTH, expr); ret.setPosition(be
 Expression ExpressionInterval(boolean prop, boolean pathprop) throws ParseException {ExpressionInterval expr = null;
         Expression expr1 = null, expr2 = null;
         Token begin = null;
+        int saved;
     begin = jj_consume_token(LBRACKET);
+saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false;
     expr1 = Expression(prop, pathprop);
     jj_consume_token(COMMA);
     expr2 = Expression(prop, pathprop);
     jj_consume_token(RBRACKET);
+restoreUpdateContext(saved);
 expr = new ExpressionInterval(expr1, expr2); expr.setPosition(begin, getToken(0)); {if ("" != null) return expr;}
     throw new Error("Missing return statement in function");
 }
@@ -2979,7 +3579,7 @@ if (!prop) {if (true) throw generateParseException();}
         break;
         }
       default:
-        jj_la1[71] = jj_gen;
+        jj_la1[76] = jj_gen;
         ;
       }
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -3022,7 +3622,7 @@ relOp = "minmax="; isBool = false;
           break;
           }
         default:
-          jj_la1[72] = jj_gen;
+          jj_la1[77] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -3052,7 +3652,7 @@ relOp = "maxmax="; isBool = false;
           break;
           }
         default:
-          jj_la1[73] = jj_gen;
+          jj_la1[78] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -3087,7 +3687,7 @@ relOp = "maxmax="; isBool = false;
         break;
         }
       default:
-        jj_la1[74] = jj_gen;
+        jj_la1[79] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -3136,7 +3736,7 @@ relOp = "maxmax="; isBool = false;
       break;
       }
     default:
-      jj_la1[75] = jj_gen;
+      jj_la1[80] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -3148,7 +3748,7 @@ relOp = "maxmax="; isBool = false;
       break;
       }
     default:
-      jj_la1[76] = jj_gen;
+      jj_la1[81] = jj_gen;
       ;
     }
     jj_consume_token(RBRACKET);
@@ -3179,7 +3779,7 @@ Filter Filter() throws ParseException {Filter filter;
     expr = Expression(true, false);
 filter = new Filter(expr);
     jj_consume_token(RBRACE);
-    label_28:
+    label_32:
     while (true) {
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case LBRACE:{
@@ -3187,8 +3787,8 @@ filter = new Filter(expr);
         break;
         }
       default:
-        jj_la1[77] = jj_gen;
-        break label_28;
+        jj_la1[82] = jj_gen;
+        break label_32;
       }
       jj_consume_token(LBRACE);
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -3203,7 +3803,7 @@ filter.setMaxRequested(true);
         break;
         }
       default:
-        jj_la1[78] = jj_gen;
+        jj_la1[83] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -3235,7 +3835,7 @@ if (!prop) {if (true) throw generateParseException();}
       break;
       }
     default:
-      jj_la1[79] = jj_gen;
+      jj_la1[84] = jj_gen;
       ;
     }
     switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -3255,7 +3855,7 @@ relOp = "="; isBool = false;
       break;
       }
     default:
-      jj_la1[80] = jj_gen;
+      jj_la1[85] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -3267,7 +3867,7 @@ relOp = "="; isBool = false;
       break;
       }
     default:
-      jj_la1[81] = jj_gen;
+      jj_la1[86] = jj_gen;
       ;
     }
     jj_consume_token(RBRACKET);
@@ -3312,7 +3912,7 @@ if (!prop) {if (true) throw generateParseException();}
         break;
         }
       default:
-        jj_la1[82] = jj_gen;
+        jj_la1[87] = jj_gen;
         ;
       }
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -3321,7 +3921,7 @@ if (!prop) {if (true) throw generateParseException();}
         break;
         }
       default:
-        jj_la1[83] = jj_gen;
+        jj_la1[88] = jj_gen;
         ;
       }
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
@@ -3364,7 +3964,7 @@ relOp = "minmax="; isBool = false;
           break;
           }
         default:
-          jj_la1[84] = jj_gen;
+          jj_la1[89] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -3394,7 +3994,7 @@ relOp = "maxmax="; isBool = false;
           break;
           }
         default:
-          jj_la1[85] = jj_gen;
+          jj_la1[90] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -3429,7 +4029,7 @@ relOp = "maxmax="; isBool = false;
         break;
         }
       default:
-        jj_la1[86] = jj_gen;
+        jj_la1[91] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -3478,7 +4078,7 @@ relOp = "maxmax="; isBool = false;
       break;
       }
     default:
-      jj_la1[87] = jj_gen;
+      jj_la1[92] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -3490,7 +4090,7 @@ relOp = "maxmax="; isBool = false;
       break;
       }
     default:
-      jj_la1[88] = jj_gen;
+      jj_la1[93] = jj_gen;
       ;
     }
     jj_consume_token(RBRACKET);
@@ -3517,7 +4117,7 @@ ret.setModifier(modifier == null ? null : modifier.getName());
 void RewardIndex(ExpressionReward exprRew) throws ParseException {Object index = null;
         Object indexDiv = null;
     jj_consume_token(LBRACE);
-    if (jj_2_14(2147483647)) {
+    if (jj_2_21(2147483647)) {
       jj_consume_token(DQUOTE);
       index = Identifier();
       jj_consume_token(DQUOTE);
@@ -3557,12 +4157,13 @@ void RewardIndex(ExpressionReward exprRew) throws ParseException {Object index =
       case DQUOTE:
       case REG_INT:
       case REG_DOUBLE:
+      case REG_IDENTPRIME:
       case REG_IDENT:{
         index = Expression(false, false);
         break;
         }
       default:
-        jj_la1[89] = jj_gen;
+        jj_la1[94] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -3572,7 +4173,7 @@ void RewardIndex(ExpressionReward exprRew) throws ParseException {Object index =
     case DIVIDE:{
       jj_consume_token(DIVIDE);
       jj_consume_token(LBRACE);
-      if (jj_2_15(2147483647)) {
+      if (jj_2_22(2147483647)) {
         jj_consume_token(DQUOTE);
         indexDiv = Identifier();
         jj_consume_token(DQUOTE);
@@ -3612,12 +4213,13 @@ void RewardIndex(ExpressionReward exprRew) throws ParseException {Object index =
         case DQUOTE:
         case REG_INT:
         case REG_DOUBLE:
+        case REG_IDENTPRIME:
         case REG_IDENT:{
           indexDiv = Expression(false, false);
           break;
           }
         default:
-          jj_la1[90] = jj_gen;
+          jj_la1[95] = jj_gen;
           jj_consume_token(-1);
           throw new ParseException();
         }
@@ -3626,7 +4228,7 @@ void RewardIndex(ExpressionReward exprRew) throws ParseException {Object index =
       break;
       }
     default:
-      jj_la1[91] = jj_gen;
+      jj_la1[96] = jj_gen;
       ;
     }
 exprRew.setRewardStructIndex(index);
@@ -3646,7 +4248,7 @@ Expression ExpressionRewardContents(boolean prop, boolean pathprop) throws Parse
         Expression ret = null;
         Token begin;
 begin = getToken(1);
-    if (jj_2_17(2147483647)) {
+    if (jj_2_24(2147483647)) {
       expr = ExpressionSS(prop, true);
 ret = expr;
     } else {
@@ -3659,7 +4261,7 @@ ret = new ExpressionTemporal(ExpressionTemporal.R_S, null, null);
       case C:{
         begin = jj_consume_token(C);
 exprTemp = new ExpressionTemporal(ExpressionTemporal.R_C, null, null); ret = exprTemp;
-        if (jj_2_16(2147483647) && (getToken(2).image.equals("discount"))) {
+        if (jj_2_23(2147483647) && (getToken(2).image.equals("discount"))) {
           ExpressionTemporalOptions(exprTemp);
         } else {
           ;
@@ -3672,7 +4274,7 @@ exprTemp.setUpperBound(expr);
           break;
           }
         default:
-          jj_la1[92] = jj_gen;
+          jj_la1[97] = jj_gen;
           ;
         }
         break;
@@ -3685,8 +4287,8 @@ exprTemp = new ExpressionTemporal(ExpressionTemporal.R_I, null, null); exprTemp.
         break;
         }
       default:
-        jj_la1[93] = jj_gen;
-        if (jj_2_18(2147483647)) {
+        jj_la1[98] = jj_gen;
+        if (jj_2_25(2147483647)) {
           begin = jj_consume_token(F);
 exprTemp = new ExpressionTemporal(ExpressionTemporal.P_F, null, null); ret = exprTemp;
           ExpressionTemporalOptions(exprTemp);
@@ -3728,13 +4330,14 @@ exprTemp.setOperand2(expr);
           case DQUOTE:
           case REG_INT:
           case REG_DOUBLE:
+          case REG_IDENTPRIME:
           case REG_IDENT:{
             expr = Expression(prop, true);
 ret = expr;
             break;
             }
           default:
-            jj_la1[94] = jj_gen;
+            jj_la1[99] = jj_gen;
             jj_consume_token(-1);
             throw new ParseException();
           }
@@ -3817,7 +4420,7 @@ ret = new ExpressionStrategy(false);
       break;
       }
     default:
-      jj_la1[95] = jj_gen;
+      jj_la1[100] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -3858,7 +4461,7 @@ ret = new ExpressionStrategy(false);
         break;
         }
       default:
-        jj_la1[96] = jj_gen;
+        jj_la1[101] = jj_gen;
         jj_consume_token(-1);
         throw new ParseException();
       }
@@ -3871,7 +4474,7 @@ ret.addOperand(expr);
       break;
       }
     default:
-      jj_la1[97] = jj_gen;
+      jj_la1[102] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -3891,13 +4494,13 @@ exprStrat.setCoalitionAllPlayers();
       break;
       }
     default:
-      jj_la1[100] = jj_gen;
+      jj_la1[105] = jj_gen;
       switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
       case REG_INT:
       case REG_IDENT:{
         s = ExpressionStrategyCoalitionPlayer();
 coalition.add(s);
-        label_29:
+        label_33:
         while (true) {
           switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
           case COMMA:{
@@ -3905,8 +4508,8 @@ coalition.add(s);
             break;
             }
           default:
-            jj_la1[98] = jj_gen;
-            break label_29;
+            jj_la1[103] = jj_gen;
+            break label_33;
           }
           jj_consume_token(COMMA);
           s = ExpressionStrategyCoalitionPlayer();
@@ -3915,7 +4518,7 @@ coalition.add(s);
         break;
         }
       default:
-        jj_la1[99] = jj_gen;
+        jj_la1[104] = jj_gen;
         ;
       }
 exprStrat.setCoalition(coalition);
@@ -3935,7 +4538,7 @@ String ExpressionStrategyCoalitionPlayer() throws ParseException {String s;
       break;
       }
     default:
-      jj_la1[101] = jj_gen;
+      jj_la1[106] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -3962,7 +4565,7 @@ s = "init";
       break;
       }
     default:
-      jj_la1[102] = jj_gen;
+      jj_la1[107] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -4013,20 +4616,20 @@ op = "|";
       break;
       }
     default:
-      jj_la1[103] = jj_gen;
+      jj_la1[108] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
     jj_consume_token(COMMA);
-    expr2 = Expression(prop, pathprop);
+    expr2 = ExpressionOrDistribution(prop, pathprop);
     switch ((jj_ntk==-1)?jj_ntk_f():jj_ntk) {
     case COMMA:{
       jj_consume_token(COMMA);
-      filter = Expression(prop, pathprop);
+      filter = ExpressionOrDistribution(prop, pathprop);
       break;
       }
     default:
-      jj_la1[104] = jj_gen;
+      jj_la1[109] = jj_gen;
       ;
     }
     jj_consume_token(RPARENTH);
@@ -4075,7 +4678,7 @@ ident="max";
       break;
       }
     default:
-      jj_la1[105] = jj_gen;
+      jj_la1[110] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -4112,7 +4715,7 @@ int EqNeq() throws ParseException {
       break;
       }
     default:
-      jj_la1[106] = jj_gen;
+      jj_la1[111] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -4144,7 +4747,7 @@ int LtGt() throws ParseException {
       break;
       }
     default:
-      jj_la1[107] = jj_gen;
+      jj_la1[112] = jj_gen;
       jj_consume_token(-1);
       throw new ParseException();
     }
@@ -4170,7 +4773,7 @@ begin = getToken(1);
       break;
       }
     default:
-      jj_la1[108] = jj_gen;
+      jj_la1[113] = jj_gen;
       ;
     }
     jj_consume_token(0);
@@ -4327,1749 +4930,1020 @@ fl.setLHS(s);
     finally { jj_save(17, xla); }
   }
 
-  static private boolean jj_3_16()
+  static private boolean jj_2_19(int xla)
  {
-    if (jj_scan_token(LBRACE)) return true;
-    if (jj_scan_token(REG_IDENT)) return true;
-    if (jj_scan_token(EQ)) return true;
-    return false;
+    jj_la = xla; jj_lastpos = jj_scanpos = token;
+    try { return (!jj_3_19()); }
+    catch(LookaheadSuccess ls) { return true; }
+    finally { jj_save(18, xla); }
   }
 
-  static private boolean jj_3R_ExpressionBasic_1513_17_144()
+  static private boolean jj_2_20(int xla)
  {
-    if (jj_3R_ExpressionExists_1934_9_156()) return true;
-    return false;
+    jj_la = xla; jj_lastpos = jj_scanpos = token;
+    try { return (!jj_3_20()); }
+    catch(LookaheadSuccess ls) { return true; }
+    finally { jj_save(19, xla); }
   }
 
-  static private boolean jj_3R_ExpressionBasic_1511_17_143()
+  static private boolean jj_2_21(int xla)
  {
-    if (jj_3R_ExpressionReward_1798_9_155()) return true;
-    return false;
+    jj_la = xla; jj_lastpos = jj_scanpos = token;
+    try { return (!jj_3_21()); }
+    catch(LookaheadSuccess ls) { return true; }
+    finally { jj_save(20, xla); }
   }
 
-  static private boolean jj_3R_ExpressionRewardContents_1898_11_227()
+  static private boolean jj_2_22(int xla)
  {
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
+    jj_la = xla; jj_lastpos = jj_scanpos = token;
+    try { return (!jj_3_22()); }
+    catch(LookaheadSuccess ls) { return true; }
+    finally { jj_save(21, xla); }
   }
 
-  static private boolean jj_3_4()
+  static private boolean jj_2_23(int xla)
  {
-    if (jj_scan_token(LABEL)) return true;
-    return false;
+    jj_la = xla; jj_lastpos = jj_scanpos = token;
+    try { return (!jj_3_23()); }
+    catch(LookaheadSuccess ls) { return true; }
+    finally { jj_save(22, xla); }
   }
 
-  static private boolean jj_3R_ExpressionBasic_1509_17_142()
+  static private boolean jj_2_24(int xla)
  {
-    if (jj_3R_ExpressionSS_1754_9_34()) return true;
-    return false;
+    jj_la = xla; jj_lastpos = jj_scanpos = token;
+    try { return (!jj_3_24()); }
+    catch(LookaheadSuccess ls) { return true; }
+    finally { jj_save(23, xla); }
   }
 
-  static private boolean jj_3R_SystemHideRename_1131_11_79()
+  static private boolean jj_2_25(int xla)
  {
-    if (jj_scan_token(LBRACE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(RENAME)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_SystemHideRename_1134_19_93()) { jj_scanpos = xsp; break; }
-    }
-    if (jj_scan_token(RBRACE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRewardContents_1896_11_226()
- {
-    if (jj_scan_token(F)) return true;
-    if (jj_3R_ExpressionTemporalOptions_1911_9_246()) return true;
-    if (jj_3R_ExpressionTemporalUnary_1230_9_56()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1507_17_141()
- {
-    if (jj_3R_ExpressionProb_1675_9_154()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRewardContents_1892_13_245()
- {
-    if (jj_scan_token(LE)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRewardContents_1891_13_244()
- {
-    if (jj_3R_ExpressionTemporalOptions_1911_9_246()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRewardContents_1893_11_225()
- {
-    if (jj_scan_token(I)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3_3()
- {
-    if (jj_scan_token(LABEL)) return true;
-    if (jj_scan_token(DQUOTE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1504_17_140()
- {
-    if (jj_3R_ExpressionParenth_1634_9_153()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1502_17_139()
- {
-    if (jj_3R_ExpressionFuncOldStyle_1572_9_152()) return true;
-    return false;
-  }
-
-  static private boolean jj_3_17()
- {
-    if (jj_3R_ExpressionSS_1754_9_34()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRewardContents_1890_11_224()
- {
-    if (jj_scan_token(C)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionRewardContents_1891_13_244()) jj_scanpos = xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionRewardContents_1892_13_245()) jj_scanpos = xsp;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemHideRename_1125_9_78()
- {
-    if (jj_scan_token(DIVIDE)) return true;
-    if (jj_scan_token(LBRACE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_SystemHideRename_1127_81_92()) { jj_scanpos = xsp; break; }
-    }
-    if (jj_scan_token(RBRACE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemHideRename_1125_9_70()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_SystemHideRename_1125_9_78()) {
-    jj_scanpos = xsp;
-    if (jj_3R_SystemHideRename_1131_11_79()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1500_17_138()
- {
-    if (jj_3R_ExpressionFuncMinMax_1558_9_151()) return true;
-    return false;
-  }
-
-  static private boolean jj_3_15()
- {
-    if (jj_scan_token(DQUOTE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1498_17_137()
- {
-    if (jj_3R_ExpressionFuncOrIdent_1543_9_150()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemHideRename_1122_9_59()
- {
-    if (jj_3R_SystemAtomic_1150_9_69()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_SystemHideRename_1125_9_70()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1496_17_136()
- {
-    if (jj_3R_ExpressionLiteral_1594_9_149()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRewardContents_1884_11_223()
- {
-    if (jj_scan_token(S)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1826_69_188()
- {
-    if (jj_3R_Filter_1730_9_48()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemFullParallel_1057_71_51()
- {
-    if (jj_scan_token(OR)) return true;
-    if (jj_scan_token(OR)) return true;
-    if (jj_3R_SystemParallel_1102_9_50()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRewardContents_1883_9_222()
- {
-    if (jj_3R_ExpressionSS_1754_9_34()) return true;
-    return false;
-  }
-
-  static private boolean jj_3_9()
- {
-    if (jj_scan_token(OR)) return true;
-    if (jj_scan_token(LBRACKET)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_RewardIndex_1857_33_253()
- {
-    if (jj_scan_token(DQUOTE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(DQUOTE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRewardContents_1880_9_187()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionRewardContents_1883_9_222()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionRewardContents_1884_11_223()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionRewardContents_1890_11_224()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionRewardContents_1893_11_225()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionRewardContents_1896_11_226()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionRewardContents_1898_11_227()) return true;
-    }
-    }
-    }
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1495_9_135()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionBasic_1496_17_136()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1498_17_137()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1500_17_138()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1502_17_139()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1504_17_140()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1507_17_141()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1509_17_142()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1511_17_143()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1513_17_144()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1515_17_145()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1517_17_146()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1519_17_147()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionBasic_1521_17_148()) return true;
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3_14()
- {
-    if (jj_scan_token(DQUOTE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionUnaryMinus_1483_17_134()
- {
-    if (jj_3R_ExpressionBasic_1495_9_135()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemParallel_1104_11_60()
- {
-    if (jj_scan_token(OR)) return true;
-    if (jj_scan_token(LBRACKET)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_SystemParallel_1105_65_71()) { jj_scanpos = xsp; break; }
-    }
-    if (jj_scan_token(RBRACKET)) return true;
-    if (jj_scan_token(OR)) return true;
-    if (jj_3R_SystemHideRename_1122_9_59()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTimesDivide_1434_64_130()
- {
-    if (jj_scan_token(DIVIDE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionUnaryMinus_1481_17_133()
- {
-    if (jj_3R_ExpressionTemporalUnaryOp_1248_9_72()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionUnaryMinus_1479_17_132()
- {
-    if (jj_3R_ExpressionNotOp_1367_9_112()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_RewardIndex_1855_22_249()
- {
-    if (jj_scan_token(DQUOTE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(DQUOTE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemParallel_1102_9_50()
- {
-    if (jj_3R_SystemHideRename_1122_9_59()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_SystemParallel_1104_11_60()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_RewardIndex_1857_11_251()
- {
-    if (jj_scan_token(DIVIDE)) return true;
-    if (jj_scan_token(LBRACE)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_RewardIndex_1857_33_253()) {
-    jj_scanpos = xsp;
-    if (jj_3R_RewardIndex_1857_101_254()) return true;
-    }
-    if (jj_scan_token(RBRACE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionUnaryMinus_1465_17_131()
- {
-    if (jj_scan_token(MINUS)) return true;
-    if (jj_3R_ExpressionUnaryMinus_1464_9_127()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_RewardIndex_1855_9_237()
- {
-    if (jj_scan_token(LBRACE)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_RewardIndex_1855_22_249()) {
-    jj_scanpos = xsp;
-    if (jj_3R_RewardIndex_1855_87_250()) return true;
-    }
-    if (jj_scan_token(RBRACE)) return true;
-    xsp = jj_scanpos;
-    if (jj_3R_RewardIndex_1857_11_251()) jj_scanpos = xsp;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionPlusMinus_1417_62_126()
- {
-    if (jj_scan_token(MINUS)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionUnaryMinus_1464_9_127()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionUnaryMinus_1465_17_131()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionUnaryMinus_1479_17_132()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionUnaryMinus_1481_17_133()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionUnaryMinus_1483_17_134()) return true;
-    }
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_SystemInterleaved_1078_9_36()
- {
-    if (jj_3R_SystemFullParallel_1054_9_44()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_SystemInterleaved_1080_70_45()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionPower_1451_17_128()
- {
-    if (jj_scan_token(POWER)) return true;
-    if (jj_3R_ExpressionPower_1449_9_123()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionPower_1449_9_123()
- {
-    if (jj_3R_ExpressionUnaryMinus_1464_9_127()) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionPower_1451_17_128()) jj_scanpos = xsp;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1811_26_243()
- {
-    if (jj_scan_token(MAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3_2()
- {
-    if (jj_scan_token(DQUOTE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(DQUOTE)) return true;
-    if (jj_scan_token(COLON)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1810_26_242()
- {
-    if (jj_scan_token(MIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTimesDivide_1434_19_129()
- {
-    if (jj_scan_token(TIMES)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1809_26_241()
- {
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1824_10_186()
- {
-    if (jj_scan_token(RMAXMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTimesDivide_1434_17_124()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionTimesDivide_1434_19_129()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionTimesDivide_1434_64_130()) return true;
-    }
-    if (jj_3R_ExpressionPower_1449_9_123()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1807_26_240()
- {
-    if (jj_scan_token(MAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1816_17_221()
- {
-    if (jj_scan_token(MAXMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1823_10_185()
- {
-    if (jj_scan_token(RMAXMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1806_26_239()
- {
-    if (jj_scan_token(MIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1815_17_220()
- {
-    if (jj_scan_token(MAXMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1822_10_184()
- {
-    if (jj_scan_token(RMINMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1805_26_238()
- {
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1814_17_219()
- {
-    if (jj_scan_token(MINMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1821_10_183()
- {
-    if (jj_scan_token(RMINMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1813_17_218()
- {
-    if (jj_scan_token(MINMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1820_10_182()
- {
-    if (jj_scan_token(RMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1819_10_181()
- {
-    if (jj_scan_token(RMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemFullParallel_1054_9_44()
- {
-    if (jj_3R_SystemParallel_1102_9_50()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_SystemFullParallel_1057_71_51()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1809_17_217()
- {
-    if (jj_scan_token(MAX)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionReward_1809_26_241()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1810_26_242()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1811_26_243()) return true;
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTimesDivide_1432_9_119()
- {
-    if (jj_3R_ExpressionPower_1449_9_123()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_ExpressionTimesDivide_1434_17_124()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1805_17_216()
- {
-    if (jj_scan_token(MIN)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionReward_1805_26_238()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1806_26_239()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1807_26_240()) return true;
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1804_17_215()
- {
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1803_18_214()
- {
-    if (jj_3R_LtGt_2132_9_46()) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1802_18_213()
- {
-    if (jj_3R_RewardIndex_1855_9_237()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1801_19_212()
- {
-    if (jj_scan_token(LPARENTH)) return true;
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionPlusMinus_1417_19_125()
- {
-    if (jj_scan_token(PLUS)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionPlusMinus_1417_17_120()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionPlusMinus_1417_19_125()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionPlusMinus_1417_62_126()) return true;
-    }
-    if (jj_3R_ExpressionTimesDivide_1432_9_119()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionSS_1762_55_41()
- {
-    if (jj_3R_Filter_1730_9_48()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemDefn_1041_9_32()
- {
-    if (jj_3R_SystemInterleaved_1078_9_36()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1800_10_180()
- {
-    if (jj_scan_token(R)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionReward_1801_19_212()) jj_scanpos = xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionReward_1802_18_213()) jj_scanpos = xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionReward_1803_18_214()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1804_17_215()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1805_17_216()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1809_17_217()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1813_17_218()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1814_17_219()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1815_17_220()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1816_17_221()) return true;
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionReward_1798_9_155()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionReward_1800_10_180()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1819_10_181()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1820_10_182()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1821_10_183()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1822_10_184()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1823_10_185()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionReward_1824_10_186()) return true;
-    }
-    }
-    }
-    }
-    }
-    }
-    if (jj_scan_token(LBRACKET)) return true;
-    if (jj_3R_ExpressionRewardContents_1880_9_187()) return true;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionReward_1826_69_188()) jj_scanpos = xsp;
-    if (jj_scan_token(RBRACKET)) return true;
-    return false;
-  }
-
-  static private boolean jj_3_7()
- {
-    if (jj_scan_token(DQUOTE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(DQUOTE)) return true;
-    if (jj_3R_SystemDefn_1041_9_32()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionPlusMinus_1415_9_116()
- {
-    if (jj_3R_ExpressionTimesDivide_1432_9_119()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_ExpressionPlusMinus_1417_17_120()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRelop_1395_11_117()
- {
-    if (jj_3R_LtGt_2132_9_46()) return true;
-    if (jj_3R_ExpressionPlusMinus_1415_9_116()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionRelop_1394_9_114()
- {
-    if (jj_3R_ExpressionPlusMinus_1415_9_116()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_ExpressionRelop_1395_11_117()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionSS_1757_19_37()
- {
-    if (jj_scan_token(LPARENTH)) return true;
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionSS_1758_18_38()
- {
-    if (jj_3R_LtGt_2132_9_46()) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionSS_1759_17_39()
- {
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionEquality_1381_11_115()
- {
-    if (jj_3R_EqNeq_2122_9_118()) return true;
-    if (jj_3R_ExpressionRelop_1394_9_114()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionEquality_1380_9_113()
- {
-    if (jj_3R_ExpressionRelop_1394_9_114()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_ExpressionEquality_1381_11_115()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionSS_1754_9_34()
- {
-    if (jj_scan_token(S)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionSS_1757_19_37()) jj_scanpos = xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionSS_1758_18_38()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionSS_1759_17_39()) return true;
-    }
-    if (jj_scan_token(LBRACKET)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionSS_1762_55_41()) jj_scanpos = xsp;
-    if (jj_scan_token(RBRACKET)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_LtGt_2135_9_55()
- {
-    if (jj_scan_token(LE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_LtGt_2134_9_54()
- {
-    if (jj_scan_token(GE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionNotOp_1367_9_112()
- {
-    if (jj_scan_token(NOT)) return true;
-    if (jj_3R_ExpressionNot_1351_9_108()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_LtGt_2133_9_53()
- {
-    if (jj_scan_token(LT)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_LtGt_2132_9_52()
- {
-    if (jj_scan_token(GT)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_LtGt_2132_9_46()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_LtGt_2132_9_52()) {
-    jj_scanpos = xsp;
-    if (jj_3R_LtGt_2133_9_53()) {
-    jj_scanpos = xsp;
-    if (jj_3R_LtGt_2134_9_54()) {
-    jj_scanpos = xsp;
-    if (jj_3R_LtGt_2135_9_55()) return true;
-    }
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionNot_1354_17_111()
- {
-    if (jj_3R_ExpressionEquality_1380_9_113()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1701_51_179()
- {
-    if (jj_3R_Filter_1730_9_48()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionNot_1352_17_110()
- {
-    if (jj_3R_ExpressionNotOp_1367_9_112()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_Filter_1733_19_68()
- {
-    if (jj_scan_token(MAX)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1269_99_103()
- {
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_Filter_1732_19_67()
- {
-    if (jj_scan_token(MIN)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1268_99_101()
- {
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1267_99_99()
- {
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_EqNeq_2123_9_122()
- {
-    if (jj_scan_token(NE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1266_99_97()
- {
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_EqNeq_2122_9_118()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_EqNeq_2122_9_121()) {
-    jj_scanpos = xsp;
-    if (jj_3R_EqNeq_2123_9_122()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_EqNeq_2122_9_121()
- {
-    if (jj_scan_token(EQ)) return true;
-    return false;
-  }
-
-  static private boolean jj_3_1()
- {
-    if (jj_scan_token(MODULE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(EQ)) return true;
-    return false;
-  }
-
-  static private boolean jj_3_6()
- {
-    if (jj_scan_token(DQUOTE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionNot_1351_9_108()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionNot_1352_17_110()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionNot_1354_17_111()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_Filter_1731_11_58()
- {
-    if (jj_scan_token(LBRACE)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_Filter_1732_19_67()) {
-    jj_scanpos = xsp;
-    if (jj_3R_Filter_1733_19_68()) return true;
-    }
-    if (jj_scan_token(RBRACE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_Filter_1730_9_48()
- {
-    if (jj_scan_token(LBRACE)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    if (jj_scan_token(RBRACE)) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_Filter_1731_11_58()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionAnd_1339_11_109()
- {
-    if (jj_scan_token(AND)) return true;
-    if (jj_3R_ExpressionNot_1351_9_108()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionAnd_1338_9_106()
- {
-    if (jj_3R_ExpressionNot_1351_9_108()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_ExpressionAnd_1339_11_109()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_IdentifierPrime_2104_9_49()
- {
-    if (jj_scan_token(REG_IDENTPRIME)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFilter_2050_56_199()
- {
-    if (jj_scan_token(OR)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionOr_1326_11_107()
- {
-    if (jj_scan_token(OR)) return true;
-    if (jj_3R_ExpressionAnd_1338_9_106()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionOr_1325_9_104()
- {
-    if (jj_3R_ExpressionAnd_1338_9_106()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_ExpressionOr_1326_11_107()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1686_26_236()
- {
-    if (jj_scan_token(MAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1685_26_235()
- {
-    if (jj_scan_token(MIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1684_26_234()
- {
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1699_10_178()
- {
-    if (jj_scan_token(PMAXMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1682_26_233()
- {
-    if (jj_scan_token(MAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1691_17_211()
- {
-    if (jj_scan_token(MAXMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1698_10_177()
- {
-    if (jj_scan_token(PMAXMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_IdentifierExpression_2082_9_33()
- {
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1681_26_232()
- {
-    if (jj_scan_token(MIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1690_17_210()
- {
-    if (jj_scan_token(MAXMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1697_10_176()
- {
-    if (jj_scan_token(PMINMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionIff_1313_11_105()
- {
-    if (jj_scan_token(IFF)) return true;
-    if (jj_3R_ExpressionOr_1325_9_104()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1680_26_231()
- {
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1689_17_209()
- {
-    if (jj_scan_token(MINMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1696_10_175()
- {
-    if (jj_scan_token(PMINMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1688_17_208()
- {
-    if (jj_scan_token(MINMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1695_10_174()
- {
-    if (jj_scan_token(PMAX)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1694_10_173()
- {
-    if (jj_scan_token(PMIN)) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionIff_1312_9_94()
- {
-    if (jj_3R_ExpressionOr_1325_9_104()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_ExpressionIff_1313_11_105()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1678_25_204()
- {
-    if (jj_3R_LtGt_2132_9_46()) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1677_26_203()
- {
-    if (jj_scan_token(LPARENTH)) return true;
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1684_17_207()
- {
-    if (jj_scan_token(MAX)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionProb_1684_26_234()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1685_26_235()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1686_26_236()) return true;
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFilter_2050_34_198()
- {
-    if (jj_scan_token(AND)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFilter_2049_35_196()
- {
-    if (jj_scan_token(MAX)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_Update_899_36_43()
- {
-    if (jj_scan_token(AND)) return true;
-    if (jj_3R_UpdateElement_912_9_42()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1680_17_206()
- {
-    if (jj_scan_token(MIN)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionProb_1680_26_231()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1681_26_232()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1682_26_233()) return true;
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_Identifier_2071_9_30()
- {
-    if (jj_scan_token(REG_IDENT)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1679_17_205()
- {
-    if (jj_scan_token(EQ)) return true;
-    if (jj_scan_token(QMARK)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionImplies_1300_11_95()
- {
-    if (jj_scan_token(IMPLIES)) return true;
-    if (jj_3R_ExpressionImplies_1299_9_84()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionLabel_2028_47_194()
- {
-    if (jj_scan_token(INIT)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionImplies_1299_9_84()
- {
-    if (jj_3R_ExpressionIff_1312_9_94()) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionImplies_1300_11_95()) jj_scanpos = xsp;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1677_10_172()
- {
-    if (jj_scan_token(P)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionProb_1677_26_203()) jj_scanpos = xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionProb_1678_25_204()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1679_17_205()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1680_17_206()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1684_17_207()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1688_17_208()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1689_17_209()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1690_17_210()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1691_17_211()) return true;
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_UpdateElement_912_9_42()
- {
-    if (jj_scan_token(LPARENTH)) return true;
-    if (jj_3R_IdentifierPrime_2104_9_49()) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionITE_1285_17_85()
- {
-    if (jj_scan_token(QMARK)) return true;
-    if (jj_3R_ExpressionImplies_1299_9_84()) return true;
-    if (jj_scan_token(COLON)) return true;
-    if (jj_3R_ExpressionITE_1283_9_73()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionProb_1675_9_154()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionProb_1677_10_172()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1694_10_173()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1695_10_174()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1696_10_175()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1697_10_176()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1698_10_177()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionProb_1699_10_178()) return true;
-    }
-    }
-    }
-    }
-    }
-    }
-    if (jj_scan_token(LBRACKET)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionProb_1701_51_179()) jj_scanpos = xsp;
-    if (jj_scan_token(RBRACKET)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFilter_2055_11_201()
- {
-    if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3_13()
- {
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
-    if (jj_scan_token(LPARENTH)) return true;
-    return false;
+    jj_la = xla; jj_lastpos = jj_scanpos = token;
+    try { return (!jj_3_25()); }
+    catch(LookaheadSuccess ls) { return true; }
+    finally { jj_save(24, xla); }
   }
 
   static private boolean jj_3_12()
  {
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
+    if (jj_scan_token(DQUOTE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionInterval_2268_9_98()
+ {
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(RBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionParenthElement_2253_17_237()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionParenthElement_2251_17_236()
+ {
+    if (jj_3R_ExpressionWeightedSum_1450_9_63()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionParenthElement_2248_9_218()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    jj_lookingAhead = true;
+    jj_semLA = findWeightColon(getToken(0)) != null;
+    jj_lookingAhead = false;
+    if (!jj_semLA || jj_3R_ExpressionParenthElement_2251_17_236()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionParenthElement_2253_17_237()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionParenth_2232_11_219()
+ {
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_ExpressionParenthElement_2248_9_218()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionParenth_2229_9_182()
+ {
     if (jj_scan_token(LPARENTH)) return true;
+    if (jj_3R_ExpressionParenthElement_2248_9_218()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionParenth_2232_11_219()) { jj_scanpos = xsp; break; }
+    }
+    if (jj_scan_token(RPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionWeightedSum_1453_17_286()
+ {
+    if (jj_scan_token(PLUS)) return true;
+    if (jj_3R_Weight_1237_9_74()) return true;
+    if (jj_scan_token(COLON)) return true;
+    if (jj_3R_ExpressionPlusMinus_1960_9_142()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionWeightedSum_1450_9_63()
+ {
+    if (jj_3R_Weight_1237_9_74()) return true;
+    if (jj_scan_token(COLON)) return true;
+    if (jj_3R_ExpressionPlusMinus_1960_9_142()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionWeightedSum_1453_17_286()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncArgs_2146_79_235()
+ {
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_ExpressionFuncArg_2158_9_234()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionLiteral_2213_9_193()
+ {
+    if (jj_scan_token(FALSE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionLiteral_2211_9_192()
+ {
+    if (jj_scan_token(TRUE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionOrDistribution_1433_17_53()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionOrDistribution_1431_17_52()
+ {
+    if (jj_3R_ExpressionWeightedSum_1450_9_63()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncOldStyle_2132_83_217()
+ {
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionLiteral_2200_9_191()
+ {
+    if (jj_scan_token(REG_DOUBLE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionOrDistribution_1430_9_43()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    jj_lookingAhead = true;
+    jj_semLA = findWeightColon(getToken(0)) != null;
+    jj_lookingAhead = false;
+    if (!jj_semLA || jj_3R_ExpressionOrDistribution_1431_17_52()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionOrDistribution_1433_17_53()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionLiteral_2187_9_190()
+ {
+    if (jj_scan_token(REG_INT)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionLiteral_2186_9_177()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionLiteral_2187_9_190()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionLiteral_2200_9_191()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionLiteral_2211_9_192()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionLiteral_2213_9_193()) return true;
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncOldStyle_2132_60_216()
+ {
+    if (jj_scan_token(MAX)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRange_2175_9_285()
+ {
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(DOTS)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(RBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3_20()
+ {
+    if (jj_3R_ExpressionOrDistribution_1430_9_43()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncArg_2159_17_266()
+ {
+    if (jj_3R_ExpressionRange_2175_9_285()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncOldStyle_2132_37_215()
+ {
+    if (jj_scan_token(MIN)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncArg_2158_9_234()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    jj_lookingAhead = true;
+    jj_semLA = isRangeAfter(getToken(0));
+    jj_lookingAhead = false;
+    if (!jj_semLA || jj_3R_ExpressionFuncArg_2159_17_266()) {
+    jj_scanpos = xsp;
+    if (jj_3_20()) return true;
+    }
     return false;
   }
 
   static private boolean jj_3_11()
  {
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
     if (jj_scan_token(LPARENTH)) return true;
+    if (jj_scan_token(REG_IDENTPRIME)) return true;
+    if (jj_scan_token(COMMA)) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionFilter_2051_11_200()
+  static private boolean jj_3R_ExpressionFuncMinMax_2118_42_196()
  {
-    if (jj_3R_Identifier_2071_9_30()) return true;
+    if (jj_scan_token(MAX)) return true;
     return false;
   }
 
-  static private boolean jj_3_10()
+  static private boolean jj_3R_ExpressionFuncArgs_2145_9_214()
  {
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
+    if (jj_3R_ExpressionFuncArg_2158_9_234()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionFuncArgs_2146_79_235()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncOldStyle_2132_9_181()
+ {
+    if (jj_scan_token(FUNC)) return true;
     if (jj_scan_token(LPARENTH)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionFuncOldStyle_2132_37_215()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionFuncOldStyle_2132_60_216()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionFuncOldStyle_2132_83_217()) return true;
+    }
+    }
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_ExpressionFuncArgs_2145_9_214()) return true;
+    if (jj_scan_token(RPARENTH)) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionFilter_2050_11_197()
- {
-    if (jj_scan_token(PLUS)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFilter_2049_11_195()
+  static private boolean jj_3R_ExpressionFuncMinMax_2118_11_195()
  {
     if (jj_scan_token(MIN)) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionLabel_2028_30_193()
+  static private boolean jj_3R_UpdateBracketedAtom_1344_17_68()
  {
-    if (jj_3R_Identifier_2071_9_30()) return true;
+    if (jj_scan_token(REG_IDENTPRIME)) return true;
     return false;
   }
 
-  static private boolean jj_3R_Update_899_10_35()
+  static private boolean jj_3_10()
  {
-    if (jj_3R_UpdateElement_912_9_42()) return true;
+    if (jj_scan_token(LPARENTH)) return true;
+    if (jj_scan_token(REG_IDENTPRIME)) return true;
+    if (jj_scan_token(COMMA)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncMinMax_2118_9_180()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionFuncMinMax_2118_11_195()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionFuncMinMax_2118_42_196()) return true;
+    }
+    if (jj_scan_token(LPARENTH)) return true;
+    if (jj_3R_ExpressionFuncArgs_2145_9_214()) return true;
+    if (jj_scan_token(RPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_UpdateBracketedAtom_1340_17_67()
+ {
+    if (jj_scan_token(LPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_UpdateBracketedAtom_1333_17_66()
+ {
+    if (jj_scan_token(LPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_UpdateBracketedAtom_1331_17_65()
+ {
+    if (jj_scan_token(TRUE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionPrimedIdent_2106_9_179()
+ {
+    if (jj_3R_IdentifierPrime_2725_9_194()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_UpdateBracketedAtom_1330_9_50()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_UpdateBracketedAtom_1331_17_65()) {
+    jj_scanpos = xsp;
+    if (jj_3R_UpdateBracketedAtom_1333_17_66()) {
+    jj_scanpos = xsp;
+    if (jj_3R_UpdateBracketedAtom_1340_17_67()) {
+    jj_scanpos = xsp;
+    jj_lookingAhead = true;
+    jj_semLA = getToken(1).kind == REG_IDENTPRIME;
+    jj_lookingAhead = false;
+    if (!jj_semLA || jj_3R_UpdateBracketedAtom_1344_17_68()) return true;
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncOrIdent_2094_11_213()
+ {
+    if (jj_scan_token(LPARENTH)) return true;
+    if (jj_3R_ExpressionFuncArgs_2145_9_214()) return true;
+    if (jj_scan_token(RPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFuncOrIdent_2092_9_178()
+ {
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionFuncOrIdent_2094_11_213()) jj_scanpos = xsp;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2070_17_173()
+ {
+    if (jj_3R_ExpressionFilter_2665_9_189()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_UpdateBranch_1309_9_40()
+ {
+    if (jj_3R_UpdateBracketedAtom_1330_9_50()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2068_17_172()
+ {
+    if (jj_3R_ExpressionLabel_2647_9_188()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2066_17_171()
+ {
+    if (jj_3R_ExpressionStrategy_2593_9_187()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2064_17_170()
+ {
+    if (jj_3R_ExpressionForAll_2574_9_186()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_9()
+ {
+    if (jj_3R_UpdateBranch_1309_9_40()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2062_17_169()
+ {
+    if (jj_3R_ExpressionExists_2555_9_185()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2060_17_168()
+ {
+    if (jj_3R_ExpressionReward_2419_9_184()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2058_17_167()
+ {
+    if (jj_3R_ExpressionSS_2375_9_44()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2056_17_166()
+ {
+    if (jj_3R_ExpressionProb_2296_9_183()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2053_17_165()
+ {
+    if (jj_3R_ExpressionParenth_2229_9_182()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2051_17_164()
+ {
+    if (jj_3R_ExpressionFuncOldStyle_2132_9_181()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2049_17_163()
+ {
+    if (jj_3R_ExpressionFuncMinMax_2118_9_180()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2047_17_162()
+ {
+    if (jj_3R_ExpressionPrimedIdent_2106_9_179()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2045_17_161()
+ {
+    if (jj_3R_ExpressionFuncOrIdent_2092_9_178()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2043_17_160()
+ {
+    if (jj_3R_ExpressionLiteral_2186_9_177()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionBasic_2042_9_156()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionBasic_2043_17_160()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2045_17_161()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2047_17_162()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2049_17_163()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2051_17_164()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2053_17_165()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2056_17_166()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2058_17_167()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2060_17_168()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2062_17_169()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2064_17_170()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2066_17_171()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2068_17_172()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionBasic_2070_17_173()) return true;
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_Weight_1238_44_86()
+ {
+    if (jj_3R_ExpressionInterval_2268_9_98()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionUnaryMinus_2030_17_152()
+ {
+    if (jj_3R_ExpressionBasic_2042_9_156()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionUnaryMinus_2028_17_151()
+ {
+    if (jj_3R_ExpressionTemporalUnaryOp_1791_9_103()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTimesDivide_1981_64_176()
+ {
+    if (jj_scan_token(DIVIDE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionUnaryMinus_2026_17_150()
+ {
+    if (jj_3R_ExpressionNotOp_1912_9_137()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionUnaryMinus_2012_17_149()
+ {
+    if (jj_scan_token(MINUS)) return true;
+    if (jj_3R_ExpressionUnaryMinus_2011_9_146()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionPlusMinus_1964_62_159()
+ {
+    if (jj_scan_token(MINUS)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionUnaryMinus_2011_9_146()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionUnaryMinus_2012_17_149()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionUnaryMinus_2026_17_150()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionUnaryMinus_2028_17_151()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionUnaryMinus_2030_17_152()) return true;
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_Weight_1238_11_85()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionPower_1998_17_174()
+ {
+    if (jj_scan_token(POWER)) return true;
+    if (jj_3R_ExpressionPower_1996_9_144()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Weight_1237_9_74()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_Weight_1238_11_85()) {
+    jj_scanpos = xsp;
+    if (jj_3R_Weight_1238_44_86()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionPower_1996_9_144()
+ {
+    if (jj_3R_ExpressionUnaryMinus_2011_9_146()) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionPower_1998_17_174()) jj_scanpos = xsp;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTimesDivide_1981_19_175()
+ {
+    if (jj_scan_token(TIMES)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTimesDivide_1981_17_157()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionTimesDivide_1981_19_175()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionTimesDivide_1981_64_176()) return true;
+    }
+    if (jj_3R_ExpressionPower_1996_9_144()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_LtGt_2756_9_81()
+ {
+    if (jj_scan_token(LE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_LtGt_2755_9_80()
+ {
+    if (jj_scan_token(GE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_LtGt_2754_9_79()
+ {
+    if (jj_scan_token(LT)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_LtGt_2753_9_71()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_LtGt_2753_9_78()) {
+    jj_scanpos = xsp;
+    if (jj_3R_LtGt_2754_9_79()) {
+    jj_scanpos = xsp;
+    if (jj_3R_LtGt_2755_9_80()) {
+    jj_scanpos = xsp;
+    if (jj_3R_LtGt_2756_9_81()) return true;
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_LtGt_2753_9_78()
+ {
+    if (jj_scan_token(GT)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTimesDivide_1979_9_143()
+ {
+    if (jj_3R_ExpressionPower_1996_9_144()) return true;
     Token xsp;
     while (true) {
       xsp = jj_scanpos;
-      if (jj_3R_Update_899_36_43()) { jj_scanpos = xsp; break; }
+      if (jj_3R_ExpressionTimesDivide_1981_17_157()) { jj_scanpos = xsp; break; }
     }
     return false;
   }
 
-  static private boolean jj_3R_ExpressionITE_1283_9_73()
+  static private boolean jj_3R_EqNeq_2744_9_155()
  {
-    if (jj_3R_ExpressionImplies_1299_9_84()) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionITE_1285_17_85()) jj_scanpos = xsp;
+    if (jj_scan_token(NE)) return true;
     return false;
   }
 
-  static private boolean jj_3R_Update_897_9_31()
+  static private boolean jj_3R_EqNeq_2743_9_148()
  {
     Token xsp;
     xsp = jj_scanpos;
-    if (jj_3R_Update_899_10_35()) {
+    if (jj_3R_EqNeq_2743_9_154()) {
     jj_scanpos = xsp;
-    if (jj_scan_token(66)) return true;
+    if (jj_3R_EqNeq_2744_9_155()) return true;
     }
     return false;
   }
 
-  static private boolean jj_3R_TimeBound_1269_20_102()
+  static private boolean jj_3R_EqNeq_2743_9_154()
  {
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
+    if (jj_scan_token(EQ)) return true;
     return false;
   }
 
-  static private boolean jj_3R_TimeBound_1268_20_100()
+  static private boolean jj_3R_ExpressionPlusMinus_1964_19_158()
  {
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
+    if (jj_scan_token(PLUS)) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionFilter_2044_9_160()
+  static private boolean jj_3R_ExpressionPlusMinus_1963_17_153()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionPlusMinus_1964_19_158()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionPlusMinus_1964_62_159()) return true;
+    }
+    if (jj_3R_ExpressionTimesDivide_1979_9_143()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionPlusMinus_1960_9_142()
+ {
+    if (jj_3R_ExpressionTimesDivide_1979_9_143()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionPlusMinus_1963_17_153()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_IdentifierPrime_2725_9_194()
+ {
+    if (jj_scan_token(REG_IDENTPRIME)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFilter_2671_56_231()
+ {
+    if (jj_scan_token(OR)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRelop_1940_11_147()
+ {
+    if (jj_3R_LtGt_2753_9_71()) return true;
+    if (jj_3R_ExpressionPlusMinus_1960_9_142()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRelop_1939_9_140()
+ {
+    if (jj_3R_ExpressionPlusMinus_1960_9_142()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionRelop_1940_11_147()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_IdentifierExpression_2703_9_42()
+ {
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFilter_2670_35_228()
+ {
+    if (jj_scan_token(MAX)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFilter_2671_34_230()
+ {
+    if (jj_scan_token(AND)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionEquality_1926_11_145()
+ {
+    if (jj_3R_EqNeq_2743_9_148()) return true;
+    if (jj_3R_ExpressionRelop_1939_9_140()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionEquality_1925_9_138()
+ {
+    if (jj_3R_ExpressionRelop_1939_9_140()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionEquality_1926_11_145()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_Identifier_2692_9_34()
+ {
+    if (jj_scan_token(REG_IDENT)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionLabel_2649_47_226()
+ {
+    if (jj_scan_token(INIT)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionNotOp_1912_9_137()
+ {
+    if (jj_scan_token(NOT)) return true;
+    if (jj_3R_ExpressionNot_1896_9_122()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFilter_2676_11_233()
+ {
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_ExpressionOrDistribution_1430_9_43()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionNot_1899_17_135()
+ {
+    if (jj_3R_ExpressionEquality_1925_9_138()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFilter_2672_11_232()
+ {
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFilter_2671_11_229()
+ {
+    if (jj_scan_token(PLUS)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFilter_2670_11_227()
+ {
+    if (jj_scan_token(MIN)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionNot_1897_17_134()
+ {
+    if (jj_3R_ExpressionNotOp_1912_9_137()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionLabel_2649_30_225()
+ {
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1812_99_133()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1811_99_131()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1810_99_129()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1809_99_127()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionFilter_2665_9_189()
  {
     if (jj_scan_token(FILTER)) return true;
     if (jj_scan_token(LPARENTH)) return true;
     Token xsp;
     xsp = jj_scanpos;
-    if (jj_3R_ExpressionFilter_2049_11_195()) {
+    if (jj_3R_ExpressionFilter_2670_11_227()) {
     jj_scanpos = xsp;
-    if (jj_3R_ExpressionFilter_2049_35_196()) {
+    if (jj_3R_ExpressionFilter_2670_35_228()) {
     jj_scanpos = xsp;
-    if (jj_3R_ExpressionFilter_2050_11_197()) {
+    if (jj_3R_ExpressionFilter_2671_11_229()) {
     jj_scanpos = xsp;
-    if (jj_3R_ExpressionFilter_2050_34_198()) {
+    if (jj_3R_ExpressionFilter_2671_34_230()) {
     jj_scanpos = xsp;
-    if (jj_3R_ExpressionFilter_2050_56_199()) {
+    if (jj_3R_ExpressionFilter_2671_56_231()) {
     jj_scanpos = xsp;
-    if (jj_3R_ExpressionFilter_2051_11_200()) return true;
+    if (jj_3R_ExpressionFilter_2672_11_232()) return true;
     }
     }
     }
     }
     }
     if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
+    if (jj_3R_ExpressionOrDistribution_1430_9_43()) return true;
     xsp = jj_scanpos;
-    if (jj_3R_ExpressionFilter_2055_11_201()) jj_scanpos = xsp;
+    if (jj_3R_ExpressionFilter_2676_11_233()) jj_scanpos = xsp;
     if (jj_scan_token(RPARENTH)) return true;
     return false;
   }
 
-  static private boolean jj_3R_TimeBound_1267_20_98()
- {
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1266_20_96()
- {
-    if (jj_3R_IdentifierExpression_2082_9_33()) return true;
-    return false;
-  }
-
-  static private boolean jj_3_5()
- {
-    if (jj_3R_Update_897_9_31()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1271_11_91()
- {
-    if (jj_scan_token(EQ)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1270_11_90()
- {
-    if (jj_scan_token(LBRACKET)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    if (jj_scan_token(RBRACKET)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1269_11_89()
- {
-    if (jj_scan_token(GT)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_TimeBound_1269_20_102()) {
-    jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1269_99_103()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1268_11_88()
- {
-    if (jj_scan_token(GE)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_TimeBound_1268_20_100()) {
-    jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1268_99_101()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1267_11_87()
- {
-    if (jj_scan_token(LT)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_TimeBound_1267_20_98()) {
-    jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1267_99_99()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1266_11_86()
- {
-    if (jj_scan_token(LE)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_TimeBound_1266_20_96()) {
-    jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1266_99_97()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_TimeBound_1266_9_74()
+  static private boolean jj_3R_ExpressionNot_1896_9_122()
  {
     Token xsp;
     xsp = jj_scanpos;
-    if (jj_3R_TimeBound_1266_11_86()) {
+    if (jj_3R_ExpressionNot_1897_17_134()) {
     jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1267_11_87()) {
-    jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1268_11_88()) {
-    jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1269_11_89()) {
-    jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1270_11_90()) {
-    jj_scanpos = xsp;
-    if (jj_3R_TimeBound_1271_11_91()) return true;
-    }
-    }
-    }
-    }
+    if (jj_3R_ExpressionNot_1899_17_135()) return true;
     }
     return false;
   }
 
-  static private boolean jj_3R_ExpressionFuncArgs_1584_72_202()
+  static private boolean jj_3R_ExpressionAnd_1883_11_141()
  {
-    if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
+    if (jj_scan_token(AND)) return true;
+    if (jj_3R_ExpressionNot_1896_9_122()) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionFuncOldStyle_1572_83_171()
+  static private boolean jj_3R_ExpressionAnd_1881_9_105()
  {
-    if (jj_3R_Identifier_2071_9_30()) return true;
+    if (jj_3R_ExpressionNot_1896_9_122()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionAnd_1883_11_141()) { jj_scanpos = xsp; break; }
+    }
     return false;
   }
 
-  static private boolean jj_3R_ExpressionLabel_2026_9_159()
+  static private boolean jj_3R_ExpressionLabel_2647_9_188()
  {
     if (jj_scan_token(DQUOTE)) return true;
     Token xsp;
     xsp = jj_scanpos;
-    if (jj_3R_ExpressionLabel_2028_30_193()) {
+    if (jj_3R_ExpressionLabel_2649_30_225()) {
     jj_scanpos = xsp;
-    if (jj_3R_ExpressionLabel_2028_47_194()) return true;
+    if (jj_3R_ExpressionLabel_2649_47_226()) return true;
     }
     if (jj_scan_token(DQUOTE)) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionStrategy_1979_51_230()
+  static private boolean jj_3R_ExpressionStrategy_2600_51_265()
  {
-    if (jj_3R_ExpressionReward_1798_9_155()) return true;
+    if (jj_3R_ExpressionReward_2419_9_184()) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionTemporalUnaryOp_1253_11_83()
+  static private boolean jj_3R_ExpressionOr_1869_11_139()
  {
-    if (jj_3R_TimeBound_1266_9_74()) return true;
+    if (jj_scan_token(OR)) return true;
+    if (jj_3R_ExpressionAnd_1881_9_105()) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionTemporalUnaryOp_1252_11_82()
+  static private boolean jj_3R_ExpressionOr_1868_9_99()
  {
-    if (jj_scan_token(G)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalUnaryOp_1251_11_81()
- {
-    if (jj_scan_token(F)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalUnaryOp_1250_11_80()
- {
-    if (jj_scan_token(X)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionParenth_1634_9_153()
- {
-    if (jj_scan_token(LPARENTH)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalUnaryOp_1248_9_72()
- {
+    if (jj_3R_ExpressionAnd_1881_9_105()) return true;
     Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionTemporalUnaryOp_1250_11_80()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionTemporalUnaryOp_1251_11_81()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionTemporalUnaryOp_1252_11_82()) return true;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionOr_1869_11_139()) { jj_scanpos = xsp; break; }
     }
-    }
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionTemporalUnaryOp_1253_11_83()) jj_scanpos = xsp;
-    if (jj_3R_ExpressionTemporalUnary_1230_9_56()) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionStrategyCoalitionPlayer_2012_9_255()
+  static private boolean jj_3R_ExpressionStrategyCoalitionPlayer_2633_9_293()
  {
     Token xsp;
     xsp = jj_scanpos;
@@ -6080,453 +5954,1584 @@ fl.setLHS(s);
     return false;
   }
 
-  static private boolean jj_3R_ExpressionTemporalUnary_1233_17_62()
+  static private boolean jj_3R_ExpressionIff_1856_11_136()
  {
-    if (jj_3R_ExpressionITE_1283_9_73()) return true;
+    if (jj_scan_token(IFF)) return true;
+    if (jj_3R_ExpressionOr_1868_9_99()) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionFuncOldStyle_1572_60_170()
- {
-    if (jj_scan_token(MAX)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalUnary_1231_17_61()
- {
-    if (jj_3R_ExpressionTemporalUnaryOp_1248_9_72()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionLiteral_1621_9_164()
- {
-    if (jj_scan_token(FALSE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionStrategyCoalition_2001_11_256()
+  static private boolean jj_3R_ExpressionStrategyCoalition_2622_11_294()
  {
     if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_ExpressionStrategyCoalitionPlayer_2012_9_255()) return true;
+    if (jj_3R_ExpressionStrategyCoalitionPlayer_2633_9_293()) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionStrategyCoalition_2000_11_252()
+  static private boolean jj_3R_ExpressionStrategyCoalition_2621_11_290()
  {
-    if (jj_3R_ExpressionStrategyCoalitionPlayer_2012_9_255()) return true;
+    if (jj_3R_ExpressionStrategyCoalitionPlayer_2633_9_293()) return true;
     Token xsp;
     while (true) {
       xsp = jj_scanpos;
-      if (jj_3R_ExpressionStrategyCoalition_2001_11_256()) { jj_scanpos = xsp; break; }
+      if (jj_3R_ExpressionStrategyCoalition_2622_11_294()) { jj_scanpos = xsp; break; }
     }
     return false;
   }
 
-  static private boolean jj_3R_ExpressionLiteral_1619_9_163()
+  static private boolean jj_3R_ExpressionIff_1855_9_87()
  {
-    if (jj_scan_token(TRUE)) return true;
+    if (jj_3R_ExpressionOr_1868_9_99()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_ExpressionIff_1856_11_136()) { jj_scanpos = xsp; break; }
+    }
     return false;
   }
 
-  static private boolean jj_3R_ExpressionStrategyCoalition_2000_9_248()
+  static private boolean jj_3R_ExpressionStrategyCoalition_2621_9_284()
  {
     Token xsp;
     xsp = jj_scanpos;
-    if (jj_3R_ExpressionStrategyCoalition_2000_11_252()) jj_scanpos = xsp;
+    if (jj_3R_ExpressionStrategyCoalition_2621_11_290()) jj_scanpos = xsp;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionStrategyCoalition_1998_9_247()
+  static private boolean jj_3R_ExpressionStrategyCoalition_2619_9_263()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionStrategyCoalition_2619_9_283()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionStrategyCoalition_2621_9_284()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionStrategyCoalition_2619_9_283()
  {
     if (jj_scan_token(TIMES)) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionStrategyCoalition_1998_9_228()
+  static private boolean jj_3R_ExpressionImplies_1843_11_125()
+ {
+    if (jj_scan_token(IMPLIES)) return true;
+    if (jj_3R_ExpressionImplies_1842_9_75()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionImplies_1842_9_75()
+ {
+    if (jj_3R_ExpressionIff_1855_9_87()) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionImplies_1843_11_125()) jj_scanpos = xsp;
+    return false;
+  }
+
+  static private boolean jj_3R_ConstantDef_1072_11_62()
  {
     Token xsp;
     xsp = jj_scanpos;
-    if (jj_3R_ExpressionStrategyCoalition_1998_9_247()) {
+    if (jj_scan_token(54)) {
     jj_scanpos = xsp;
-    if (jj_3R_ExpressionStrategyCoalition_2000_9_248()) return true;
+    if (jj_scan_token(52)) return true;
     }
     return false;
   }
 
-  static private boolean jj_3R_ExpressionTemporalUnary_1230_9_56()
+  static private boolean jj_3R_ConstantDef_1071_10_61()
+ {
+    if (jj_scan_token(CONST)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ConstantDef_1071_9_46()
  {
     Token xsp;
     xsp = jj_scanpos;
-    if (jj_3R_ExpressionTemporalUnary_1231_17_61()) {
+    if (jj_3R_ConstantDef_1071_10_61()) {
     jj_scanpos = xsp;
-    if (jj_3R_ExpressionTemporalUnary_1233_17_62()) return true;
+    if (jj_3R_ConstantDef_1072_11_62()) return true;
     }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionLiteral_1608_9_162()
- {
-    if (jj_scan_token(REG_DOUBLE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalBinary_1215_19_66()
- {
-    if (jj_3R_TimeBound_1266_9_74()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalBinary_1214_19_65()
- {
-    if (jj_scan_token(R)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalBinary_1213_19_64()
- {
-    if (jj_scan_token(W)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalBinary_1212_19_63()
- {
-    if (jj_scan_token(U)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalBinary_1210_17_57()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionTemporalBinary_1212_19_63()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionTemporalBinary_1213_19_64()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionTemporalBinary_1214_19_65()) return true;
-    }
-    }
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionTemporalBinary_1215_19_66()) jj_scanpos = xsp;
-    if (jj_3R_ExpressionTemporalBinary_1207_9_47()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionStrategy_1981_11_192()
- {
-    if (jj_3R_ExpressionParenth_1634_9_153()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFuncOldStyle_1572_37_169()
- {
-    if (jj_scan_token(MIN)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionStrategy_1979_11_229()
- {
-    if (jj_3R_ExpressionProb_1675_9_154()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionStrategy_1979_9_191()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionStrategy_1979_11_229()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionStrategy_1979_51_230()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionStrategy_1976_11_190()
- {
-    if (jj_scan_token(DLBRACKET)) return true;
-    if (jj_3R_ExpressionStrategyCoalition_1998_9_228()) return true;
-    if (jj_scan_token(DRBRACKET)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionLiteral_1595_9_161()
- {
-    if (jj_scan_token(REG_INT)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionLiteral_1594_9_149()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionLiteral_1595_9_161()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionLiteral_1608_9_162()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionLiteral_1619_9_163()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionLiteral_1621_9_164()) return true;
-    }
-    }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionStrategy_1975_10_189()
- {
-    if (jj_scan_token(DLT)) return true;
-    if (jj_3R_ExpressionStrategyCoalition_1998_9_228()) return true;
-    if (jj_scan_token(DGT)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFuncMinMax_1558_42_167()
- {
-    if (jj_scan_token(MAX)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalBinary_1207_9_47()
- {
-    if (jj_3R_ExpressionTemporalUnary_1230_9_56()) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionTemporalBinary_1210_17_57()) jj_scanpos = xsp;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionStrategy_1972_9_158()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionStrategy_1975_10_189()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionStrategy_1976_11_190()) return true;
-    }
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionStrategy_1979_9_191()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionStrategy_1981_11_192()) return true;
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFuncArgs_1584_9_168()
- {
-    if (jj_3R_Expression_1177_9_40()) return true;
-    Token xsp;
-    while (true) {
-      xsp = jj_scanpos;
-      if (jj_3R_ExpressionFuncArgs_1584_72_202()) { jj_scanpos = xsp; break; }
-    }
-    return false;
-  }
-
-  static private boolean jj_3R_SystemHideRename_1127_81_92()
- {
-    if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFuncOldStyle_1572_9_152()
- {
-    if (jj_scan_token(FUNC)) return true;
-    if (jj_scan_token(LPARENTH)) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionFuncOldStyle_1572_37_169()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionFuncOldStyle_1572_60_170()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionFuncOldStyle_1572_83_171()) return true;
-    }
-    }
-    if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_ExpressionFuncArgs_1584_9_168()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionForAll_1953_9_157()
- {
-    if (jj_scan_token(A)) return true;
-    if (jj_scan_token(LBRACKET)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    if (jj_scan_token(RBRACKET)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_RewardIndex_1857_101_254()
- {
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFuncMinMax_1558_11_166()
- {
-    if (jj_scan_token(MIN)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_Expression_1177_9_40()
- {
-    if (jj_3R_ExpressionTemporalBinary_1207_9_47()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFuncMinMax_1558_9_151()
- {
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionFuncMinMax_1558_11_166()) {
-    jj_scanpos = xsp;
-    if (jj_3R_ExpressionFuncMinMax_1558_42_167()) return true;
-    }
-    if (jj_scan_token(LPARENTH)) return true;
-    if (jj_3R_ExpressionFuncArgs_1584_9_168()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionExists_1934_9_156()
- {
-    if (jj_scan_token(E)) return true;
-    if (jj_scan_token(LBRACKET)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    if (jj_scan_token(RBRACKET)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_RewardIndex_1855_87_250()
- {
-    if (jj_3R_Expression_1177_9_40()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFuncOrIdent_1545_11_165()
- {
-    if (jj_scan_token(LPARENTH)) return true;
-    if (jj_3R_ExpressionFuncArgs_1584_9_168()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemParallel_1105_65_71()
- {
-    if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionFuncOrIdent_1543_9_150()
- {
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    Token xsp;
-    xsp = jj_scanpos;
-    if (jj_3R_ExpressionFuncOrIdent_1545_11_165()) jj_scanpos = xsp;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemAtomic_1157_10_77()
- {
-    if (jj_scan_token(LPARENTH)) return true;
-    if (jj_3R_SystemDefn_1041_9_32()) return true;
-    if (jj_scan_token(RPARENTH)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemAtomic_1155_10_76()
- {
-    if (jj_scan_token(DQUOTE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(DQUOTE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemAtomic_1153_9_75()
- {
-    if (jj_3R_Identifier_2071_9_30()) return true;
     return false;
   }
 
   static private boolean jj_3_8()
  {
-    if (jj_scan_token(OR)) return true;
-    if (jj_scan_token(OR)) return true;
-    if (jj_scan_token(OR)) return true;
+    if (jj_scan_token(LABEL)) return true;
     return false;
   }
 
-  static private boolean jj_3R_SystemAtomic_1150_9_69()
+  static private boolean jj_3R_ExpressionStrategy_2602_11_224()
+ {
+    if (jj_3R_ExpressionParenth_2229_9_182()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionITE_1828_17_115()
+ {
+    if (jj_scan_token(QMARK)) return true;
+    if (jj_3R_ExpressionImplies_1842_9_75()) return true;
+    if (jj_scan_token(COLON)) return true;
+    if (jj_3R_ExpressionITE_1826_9_64()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionStrategy_2600_11_264()
+ {
+    if (jj_3R_ExpressionProb_2296_9_183()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_19()
+ {
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    if (jj_scan_token(LPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionStrategy_2600_9_223()
  {
     Token xsp;
     xsp = jj_scanpos;
-    if (jj_3R_SystemAtomic_1153_9_75()) {
+    if (jj_3R_ExpressionStrategy_2600_11_264()) {
     jj_scanpos = xsp;
-    if (jj_3R_SystemAtomic_1155_10_76()) {
-    jj_scanpos = xsp;
-    if (jj_3R_SystemAtomic_1157_10_77()) return true;
-    }
+    if (jj_3R_ExpressionStrategy_2600_51_265()) return true;
     }
     return false;
   }
 
-  static private boolean jj_3R_ExpressionBasic_1521_17_148()
+  static private boolean jj_3_7()
  {
-    if (jj_3R_ExpressionFilter_2044_9_160()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionTemporalOptions_1911_9_246()
- {
-    if (jj_scan_token(LBRACE)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(EQ)) return true;
-    if (jj_3R_Expression_1177_9_40()) return true;
-    if (jj_scan_token(RBRACE)) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_SystemHideRename_1134_19_93()
- {
-    if (jj_scan_token(COMMA)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    if (jj_scan_token(RENAME)) return true;
-    if (jj_3R_Identifier_2071_9_30()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1519_17_147()
- {
-    if (jj_3R_ExpressionLabel_2026_9_159()) return true;
-    return false;
-  }
-
-  static private boolean jj_3R_ExpressionBasic_1517_17_146()
- {
-    if (jj_3R_ExpressionStrategy_1972_9_158()) return true;
+    if (jj_scan_token(LABEL)) return true;
+    if (jj_scan_token(DQUOTE)) return true;
     return false;
   }
 
   static private boolean jj_3_18()
+ {
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    if (jj_scan_token(LPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionStrategy_2597_11_212()
+ {
+    if (jj_scan_token(DLBRACKET)) return true;
+    if (jj_3R_ExpressionStrategyCoalition_2619_9_263()) return true;
+    if (jj_scan_token(DRBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3_17()
+ {
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    if (jj_scan_token(LPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3_16()
+ {
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    if (jj_scan_token(LPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionStrategy_2596_10_211()
+ {
+    if (jj_scan_token(DLT)) return true;
+    if (jj_3R_ExpressionStrategyCoalition_2619_9_263()) return true;
+    if (jj_scan_token(DGT)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_LabelDef_1058_11_60()
+ {
+    if (jj_scan_token(LABEL)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionITE_1826_9_64()
+ {
+    if (jj_3R_ExpressionImplies_1842_9_75()) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionITE_1828_17_115()) jj_scanpos = xsp;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionStrategy_2593_9_187()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionStrategy_2596_10_211()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionStrategy_2597_11_212()) return true;
+    }
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionStrategy_2600_9_223()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionStrategy_2602_11_224()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1812_20_132()
+ {
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_LabelDef_1055_9_45()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_LabelDef_1055_9_59()) {
+    jj_scanpos = xsp;
+    if (jj_3R_LabelDef_1058_11_60()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_LabelDef_1055_9_59()
+ {
+    if (jj_scan_token(LABEL)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1811_20_130()
+ {
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1810_20_128()
+ {
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1809_20_126()
+ {
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1814_11_121()
+ {
+    if (jj_scan_token(EQ)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1813_11_120()
+ {
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(RBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1812_11_119()
+ {
+    if (jj_scan_token(GT)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_TimeBound_1812_20_132()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1812_99_133()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1811_11_118()
+ {
+    if (jj_scan_token(GE)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_TimeBound_1811_20_130()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1811_99_131()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1810_11_117()
+ {
+    if (jj_scan_token(LT)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_TimeBound_1810_20_128()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1810_99_129()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1809_11_116()
+ {
+    if (jj_scan_token(LE)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_TimeBound_1809_20_126()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1809_99_127()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_TimeBound_1809_9_104()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_TimeBound_1809_11_116()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1810_11_117()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1811_11_118()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1812_11_119()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1813_11_120()) {
+    jj_scanpos = xsp;
+    if (jj_3R_TimeBound_1814_11_121()) return true;
+    }
+    }
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionForAll_2574_9_186()
+ {
+    if (jj_scan_token(A)) return true;
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(RBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_RewardIndex_2478_101_292()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalUnaryOp_1796_11_114()
+ {
+    if (jj_3R_TimeBound_1809_9_104()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalUnaryOp_1795_11_113()
+ {
+    if (jj_scan_token(G)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalUnaryOp_1794_11_112()
+ {
+    if (jj_scan_token(F)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalUnaryOp_1793_11_111()
+ {
+    if (jj_scan_token(X)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalUnaryOp_1791_9_103()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionTemporalUnaryOp_1793_11_111()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionTemporalUnaryOp_1794_11_112()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionTemporalUnaryOp_1795_11_113()) return true;
+    }
+    }
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionTemporalUnaryOp_1796_11_114()) jj_scanpos = xsp;
+    if (jj_3R_ExpressionTemporalUnary_1773_9_82()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionExists_2555_9_185()
+ {
+    if (jj_scan_token(E)) return true;
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(RBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_RewardIndex_2476_87_288()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalUnary_1776_17_91()
+ {
+    if (jj_3R_ExpressionITE_1826_9_64()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalUnary_1774_17_90()
+ {
+    if (jj_3R_ExpressionTemporalUnaryOp_1791_9_103()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_PropertiesFileSemicolonless_964_51_39()
+ {
+    if (jj_3R_ConstantDef_1071_9_46()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalUnary_1773_9_82()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionTemporalUnary_1774_17_90()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionTemporalUnary_1776_17_91()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalBinary_1758_19_95()
+ {
+    if (jj_3R_TimeBound_1809_9_104()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalBinary_1757_19_94()
+ {
+    if (jj_scan_token(R)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalBinary_1756_19_93()
+ {
+    if (jj_scan_token(W)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalBinary_1755_19_92()
+ {
+    if (jj_scan_token(U)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalOptions_2532_9_282()
+ {
+    if (jj_scan_token(LBRACE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(RBRACE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3_6()
+ {
+    if (jj_scan_token(DQUOTE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(DQUOTE)) return true;
+    if (jj_scan_token(COLON)) return true;
+    return false;
+  }
+
+  static private boolean jj_3_25()
  {
     if (jj_scan_token(F)) return true;
     if (jj_scan_token(LBRACE)) return true;
     return false;
   }
 
-  static private boolean jj_3R_SystemInterleaved_1080_70_45()
+  static private boolean jj_3R_ExpressionTemporalBinary_1753_17_83()
  {
-    if (jj_scan_token(OR)) return true;
-    if (jj_scan_token(OR)) return true;
-    if (jj_scan_token(OR)) return true;
-    if (jj_3R_SystemFullParallel_1054_9_44()) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionTemporalBinary_1755_19_92()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionTemporalBinary_1756_19_93()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionTemporalBinary_1757_19_94()) return true;
+    }
+    }
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionTemporalBinary_1758_19_95()) jj_scanpos = xsp;
+    if (jj_3R_ExpressionTemporalBinary_1750_9_72()) return true;
     return false;
   }
 
-  static private boolean jj_3R_ExpressionBasic_1515_17_145()
+  static private boolean jj_3_23()
  {
-    if (jj_3R_ExpressionForAll_1953_9_157()) return true;
+    if (jj_scan_token(LBRACE)) return true;
+    if (jj_scan_token(REG_IDENT)) return true;
+    if (jj_scan_token(EQ)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Property_987_11_49()
+ {
+    if (jj_3R_ExpressionITE_1826_9_64()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Property_986_11_48()
+ {
+    if (jj_3R_ExpressionWeightedSum_1450_9_63()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2519_11_262()
+ {
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_PropertiesFile_944_51_36()
+ {
+    if (jj_3R_ConstantDef_1071_9_46()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Property_984_11_47()
+ {
+    if (jj_scan_token(DQUOTE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2517_11_261()
+ {
+    if (jj_scan_token(F)) return true;
+    if (jj_3R_ExpressionTemporalOptions_2532_9_282()) return true;
+    if (jj_3R_ExpressionTemporalUnary_1773_9_82()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Property_983_9_37()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_Property_984_11_47()) jj_scanpos = xsp;
+    xsp = jj_scanpos;
+    jj_lookingAhead = true;
+    jj_semLA = findWeightColon(getToken(0)) != null;
+    jj_lookingAhead = false;
+    if (!jj_semLA || jj_3R_Property_986_11_48()) {
+    jj_scanpos = xsp;
+    if (jj_3R_Property_987_11_49()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionTemporalBinary_1750_9_72()
+ {
+    if (jj_3R_ExpressionTemporalUnary_1773_9_82()) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionTemporalBinary_1753_17_83()) jj_scanpos = xsp;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2513_13_281()
+ {
+    if (jj_scan_token(LE)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2514_11_260()
+ {
+    if (jj_scan_token(I)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2512_13_280()
+ {
+    if (jj_3R_ExpressionTemporalOptions_2532_9_282()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_24()
+ {
+    if (jj_3R_ExpressionSS_2375_9_44()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2511_11_259()
+ {
+    if (jj_scan_token(C)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionRewardContents_2512_13_280()) jj_scanpos = xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionRewardContents_2513_13_281()) jj_scanpos = xsp;
+    return false;
+  }
+
+  static private boolean jj_3_22()
+ {
+    if (jj_scan_token(DQUOTE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemHideRename_1670_81_123()
+ {
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2447_69_222()
+ {
+    if (jj_3R_Filter_2351_9_73()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2505_11_258()
+ {
+    if (jj_scan_token(S)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_PropertiesFileSemicolonless_964_17_38()
+ {
+    if (jj_3R_LabelDef_1055_9_45()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2504_9_257()
+ {
+    if (jj_3R_ExpressionSS_2375_9_44()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_5()
+ {
+    if (jj_3R_Property_983_9_37()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_4()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3_5()) {
+    jj_scanpos = xsp;
+    if (jj_3R_PropertiesFileSemicolonless_964_17_38()) {
+    jj_scanpos = xsp;
+    if (jj_3R_PropertiesFileSemicolonless_964_51_39()) return true;
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_RewardIndex_2478_33_291()
+ {
+    if (jj_scan_token(DQUOTE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(DQUOTE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionRewardContents_2501_9_221()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionRewardContents_2504_9_257()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionRewardContents_2505_11_258()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionRewardContents_2511_11_259()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionRewardContents_2514_11_260()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionRewardContents_2517_11_261()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionRewardContents_2519_11_262()) return true;
+    }
+    }
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3_21()
+ {
+    if (jj_scan_token(DQUOTE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_RewardIndex_2476_22_287()
+ {
+    if (jj_scan_token(DQUOTE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(DQUOTE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Expression_1720_9_57()
+ {
+    if (jj_3R_ExpressionTemporalBinary_1750_9_72()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_PropertiesFile_944_17_35()
+ {
+    if (jj_3R_LabelDef_1055_9_45()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_3()
+ {
+    if (jj_3R_Property_983_9_37()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_2()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3_3()) {
+    jj_scanpos = xsp;
+    if (jj_3R_PropertiesFile_944_17_35()) {
+    jj_scanpos = xsp;
+    if (jj_3R_PropertiesFile_944_51_36()) return true;
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_RewardIndex_2478_11_289()
+ {
+    if (jj_scan_token(DIVIDE)) return true;
+    if (jj_scan_token(LBRACE)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_RewardIndex_2478_33_291()) {
+    jj_scanpos = xsp;
+    if (jj_3R_RewardIndex_2478_101_292()) return true;
+    }
+    if (jj_scan_token(RBRACE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_RewardIndex_2476_9_273()
+ {
+    if (jj_scan_token(LBRACE)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_RewardIndex_2476_22_287()) {
+    jj_scanpos = xsp;
+    if (jj_3R_RewardIndex_2476_87_288()) return true;
+    }
+    if (jj_scan_token(RBRACE)) return true;
+    xsp = jj_scanpos;
+    if (jj_3R_RewardIndex_2478_11_289()) jj_scanpos = xsp;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemParallel_1648_65_102()
+ {
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemAtomic_1700_10_108()
+ {
+    if (jj_scan_token(LPARENTH)) return true;
+    if (jj_3R_SystemDefn_1584_9_41()) return true;
+    if (jj_scan_token(RPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemAtomic_1698_10_107()
+ {
+    if (jj_scan_token(DQUOTE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(DQUOTE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemAtomic_1696_9_106()
+ {
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_14()
+ {
+    if (jj_scan_token(OR)) return true;
+    if (jj_scan_token(OR)) return true;
+    if (jj_scan_token(OR)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemAtomic_1693_9_100()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_SystemAtomic_1696_9_106()) {
+    jj_scanpos = xsp;
+    if (jj_3R_SystemAtomic_1698_10_107()) {
+    jj_scanpos = xsp;
+    if (jj_3R_SystemAtomic_1700_10_108()) return true;
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_SystemHideRename_1677_19_124()
+ {
+    if (jj_scan_token(COMMA)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(RENAME)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemInterleaved_1623_70_70()
+ {
+    if (jj_scan_token(OR)) return true;
+    if (jj_scan_token(OR)) return true;
+    if (jj_scan_token(OR)) return true;
+    if (jj_3R_SystemFullParallel_1597_9_69()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2432_26_279()
+ {
+    if (jj_scan_token(MAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2431_26_278()
+ {
+    if (jj_scan_token(MIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2430_26_277()
+ {
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2445_10_210()
+ {
+    if (jj_scan_token(RMAXMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2444_10_209()
+ {
+    if (jj_scan_token(RMAXMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2437_17_256()
+ {
+    if (jj_scan_token(MAXMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2428_26_276()
+ {
+    if (jj_scan_token(MAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2443_10_208()
+ {
+    if (jj_scan_token(RMINMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2436_17_255()
+ {
+    if (jj_scan_token(MAXMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2427_26_275()
+ {
+    if (jj_scan_token(MIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemHideRename_1674_11_110()
+ {
+    if (jj_scan_token(LBRACE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(RENAME)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_SystemHideRename_1677_19_124()) { jj_scanpos = xsp; break; }
+    }
+    if (jj_scan_token(RBRACE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2442_10_207()
+ {
+    if (jj_scan_token(RMINMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2435_17_254()
+ {
+    if (jj_scan_token(MINMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2426_26_274()
+ {
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2441_10_206()
+ {
+    if (jj_scan_token(RMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2434_17_253()
+ {
+    if (jj_scan_token(MINMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2440_10_205()
+ {
+    if (jj_scan_token(RMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3_1()
+ {
+    if (jj_scan_token(MODULE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(EQ)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2430_17_252()
+ {
+    if (jj_scan_token(MAX)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionReward_2430_26_277()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2431_26_278()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2432_26_279()) return true;
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_SystemHideRename_1668_9_109()
+ {
+    if (jj_scan_token(DIVIDE)) return true;
+    if (jj_scan_token(LBRACE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_SystemHideRename_1670_81_123()) { jj_scanpos = xsp; break; }
+    }
+    if (jj_scan_token(RBRACE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemHideRename_1668_9_101()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_SystemHideRename_1668_9_109()) {
+    jj_scanpos = xsp;
+    if (jj_3R_SystemHideRename_1674_11_110()) return true;
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2426_17_251()
+ {
+    if (jj_scan_token(MIN)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionReward_2426_26_274()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2427_26_275()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2428_26_276()) return true;
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2424_18_249()
+ {
+    if (jj_3R_LtGt_2753_9_71()) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2425_17_250()
+ {
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemHideRename_1665_9_88()
+ {
+    if (jj_3R_SystemAtomic_1693_9_100()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_SystemHideRename_1668_9_101()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2422_19_247()
+ {
+    if (jj_scan_token(LPARENTH)) return true;
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    if (jj_scan_token(RPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2423_18_248()
+ {
+    if (jj_3R_RewardIndex_2476_9_273()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemFullParallel_1600_71_77()
+ {
+    if (jj_scan_token(OR)) return true;
+    if (jj_scan_token(OR)) return true;
+    if (jj_3R_SystemParallel_1645_9_76()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionSS_2383_55_58()
+ {
+    if (jj_3R_Filter_2351_9_73()) return true;
+    return false;
+  }
+
+  static private boolean jj_3_15()
+ {
+    if (jj_scan_token(OR)) return true;
+    if (jj_scan_token(LBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2421_10_204()
+ {
+    if (jj_scan_token(R)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionReward_2422_19_247()) jj_scanpos = xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionReward_2423_18_248()) jj_scanpos = xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionReward_2424_18_249()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2425_17_250()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2426_17_251()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2430_17_252()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2434_17_253()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2435_17_254()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2436_17_255()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2437_17_256()) return true;
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionReward_2419_9_184()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionReward_2421_10_204()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2440_10_205()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2441_10_206()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2442_10_207()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2443_10_208()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2444_10_209()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionReward_2445_10_210()) return true;
+    }
+    }
+    }
+    }
+    }
+    }
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_ExpressionRewardContents_2501_9_221()) return true;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionReward_2447_69_222()) jj_scanpos = xsp;
+    if (jj_scan_token(RBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemParallel_1647_11_89()
+ {
+    if (jj_scan_token(OR)) return true;
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_SystemParallel_1648_65_102()) { jj_scanpos = xsp; break; }
+    }
+    if (jj_scan_token(RBRACKET)) return true;
+    if (jj_scan_token(OR)) return true;
+    if (jj_3R_SystemHideRename_1665_9_88()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemParallel_1645_9_76()
+ {
+    if (jj_3R_SystemHideRename_1665_9_88()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_SystemParallel_1647_11_89()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_SystemInterleaved_1621_9_51()
+ {
+    if (jj_3R_SystemFullParallel_1597_9_69()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_SystemInterleaved_1623_70_70()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionSS_2378_19_54()
+ {
+    if (jj_scan_token(LPARENTH)) return true;
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    if (jj_scan_token(RPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionSS_2379_18_55()
+ {
+    if (jj_3R_LtGt_2753_9_71()) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionSS_2380_17_56()
+ {
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionSS_2375_9_44()
+ {
+    if (jj_scan_token(S)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionSS_2378_19_54()) jj_scanpos = xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionSS_2379_18_55()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionSS_2380_17_56()) return true;
+    }
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionSS_2383_55_58()) jj_scanpos = xsp;
+    if (jj_scan_token(RBRACKET)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemFullParallel_1597_9_69()
+ {
+    if (jj_3R_SystemParallel_1645_9_76()) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_SystemFullParallel_1600_71_77()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_Filter_2354_19_97()
+ {
+    if (jj_scan_token(MAX)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2322_51_220()
+ {
+    if (jj_3R_Filter_2351_9_73()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Filter_2353_19_96()
+ {
+    if (jj_scan_token(MIN)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Filter_2352_11_84()
+ {
+    if (jj_scan_token(LBRACE)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_Filter_2353_19_96()) {
+    jj_scanpos = xsp;
+    if (jj_3R_Filter_2354_19_97()) return true;
+    }
+    if (jj_scan_token(RBRACE)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_SystemDefn_1584_9_41()
+ {
+    if (jj_3R_SystemInterleaved_1621_9_51()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_Filter_2351_9_73()
+ {
+    if (jj_scan_token(LBRACE)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    if (jj_scan_token(RBRACE)) return true;
+    Token xsp;
+    while (true) {
+      xsp = jj_scanpos;
+      if (jj_3R_Filter_2352_11_84()) { jj_scanpos = xsp; break; }
+    }
+    return false;
+  }
+
+  static private boolean jj_3_13()
+ {
+    if (jj_scan_token(DQUOTE)) return true;
+    if (jj_3R_Identifier_2692_9_34()) return true;
+    if (jj_scan_token(DQUOTE)) return true;
+    if (jj_3R_SystemDefn_1584_9_41()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2307_26_272()
+ {
+    if (jj_scan_token(MAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2306_26_271()
+ {
+    if (jj_scan_token(MIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2305_26_270()
+ {
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2320_10_203()
+ {
+    if (jj_scan_token(PMAXMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2319_10_202()
+ {
+    if (jj_scan_token(PMAXMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2312_17_246()
+ {
+    if (jj_scan_token(MAXMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2303_26_269()
+ {
+    if (jj_scan_token(MAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2318_10_201()
+ {
+    if (jj_scan_token(PMINMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2311_17_245()
+ {
+    if (jj_scan_token(MAXMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2302_26_268()
+ {
+    if (jj_scan_token(MIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2317_10_200()
+ {
+    if (jj_scan_token(PMINMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2310_17_244()
+ {
+    if (jj_scan_token(MINMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2301_26_267()
+ {
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2316_10_199()
+ {
+    if (jj_scan_token(PMAX)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2309_17_243()
+ {
+    if (jj_scan_token(MINMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2315_10_198()
+ {
+    if (jj_scan_token(PMIN)) return true;
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2298_26_238()
+ {
+    if (jj_scan_token(LPARENTH)) return true;
+    if (jj_3R_IdentifierExpression_2703_9_42()) return true;
+    if (jj_scan_token(RPARENTH)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2299_25_239()
+ {
+    if (jj_3R_LtGt_2753_9_71()) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2305_17_242()
+ {
+    if (jj_scan_token(MAX)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionProb_2305_26_270()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2306_26_271()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2307_26_272()) return true;
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2301_17_241()
+ {
+    if (jj_scan_token(MIN)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionProb_2301_26_267()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2302_26_268()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2303_26_269()) return true;
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2300_17_240()
+ {
+    if (jj_scan_token(EQ)) return true;
+    if (jj_scan_token(QMARK)) return true;
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2298_10_197()
+ {
+    if (jj_scan_token(P)) return true;
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionProb_2298_26_238()) jj_scanpos = xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionProb_2299_25_239()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2300_17_240()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2301_17_241()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2305_17_242()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2309_17_243()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2310_17_244()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2311_17_245()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2312_17_246()) return true;
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    return false;
+  }
+
+  static private boolean jj_3R_ExpressionProb_2296_9_183()
+ {
+    Token xsp;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionProb_2298_10_197()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2315_10_198()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2316_10_199()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2317_10_200()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2318_10_201()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2319_10_202()) {
+    jj_scanpos = xsp;
+    if (jj_3R_ExpressionProb_2320_10_203()) return true;
+    }
+    }
+    }
+    }
+    }
+    }
+    if (jj_scan_token(LBRACKET)) return true;
+    if (jj_3R_Expression_1720_9_57()) return true;
+    xsp = jj_scanpos;
+    if (jj_3R_ExpressionProb_2322_51_220()) jj_scanpos = xsp;
+    if (jj_scan_token(RBRACKET)) return true;
     return false;
   }
 
@@ -6541,8 +7546,11 @@ fl.setLHS(s);
   static private int jj_ntk;
   static private Token jj_scanpos, jj_lastpos;
   static private int jj_la;
+  /** Whether we are looking ahead. */
+  static private boolean jj_lookingAhead = false;
+  static private boolean jj_semLA;
   static private int jj_gen;
-  static final private int[] jj_la1 = new int[109];
+  static final private int[] jj_la1 = new int[114];
   static private int[] jj_la1_0;
   static private int[] jj_la1_1;
   static private int[] jj_la1_2;
@@ -6554,18 +7562,18 @@ fl.setLHS(s);
 	   jj_la1_init_3();
 	}
 	private static void jj_la1_init_0() {
-	   jj_la1_0 = new int[] {0x228804c0,0x208804c0,0x2000000,0x21740848,0x0,0x21740848,0x21740848,0x0,0x21740848,0x400,0x0,0x80,0x480,0x10000210,0x10000210,0x0,0x40,0x0,0x2000000,0x10000030,0x0,0x4000000,0x0,0x0,0x0,0x1740808,0x1740808,0x0,0x0,0x0,0x1740808,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x1740808,0x1400000,0x0,0x1740808,0x1740808,0x1740808,0x1740808,0x0,0x0,0x0,0x0,0x0,0x0,0x1740808,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x1740808,0x340808,0x0,0x0,0x0,0x0,0x40000,0x0,0x0,0x0,0xc0000000,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xc0000000,0x0,0x0,0x1740808,0x1740808,0x0,0x0,0x8000100,0x1740808,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x2000000,0x0,0x0,0x0,0x0,0x0,0x0,};
+	   jj_la1_0 = new int[] {0x228804c0,0x208804c0,0x2000000,0x0,0x20000040,0x0,0x20000040,0x1740808,0x400,0x0,0x80,0x480,0x10000210,0x10000210,0x0,0x40,0x0,0x2000000,0x10000030,0x0,0x4000000,0x0,0x0,0x0,0x0,0x1740808,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x1740808,0x0,0x1740808,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x1740808,0x1400000,0x0,0x1740808,0x1740808,0x1740808,0x1740808,0x0,0x0,0x0,0x0,0x0,0x1740808,0x0,0x0,0x0,0x0,0x0,0x0,0x1740808,0x340808,0x0,0x0,0x0,0x0,0x40000,0x0,0x1740808,0x0,0x0,0x0,0xc0000000,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xc0000000,0x0,0x0,0x1740808,0x1740808,0x0,0x0,0x8000100,0x1740808,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x2000000,0x0,0x0,0x0,0x0,0x0,0x0,};
 	}
 	private static void jj_la1_init_1() {
-	   jj_la1_1 = new int[] {0xfe03a2,0x7e0082,0x800320,0xff51fc51,0x0,0xff51fc51,0xff51fc51,0x0,0xff51fc51,0x80000,0x82,0x0,0x2e0082,0x0,0x0,0x500000,0x500000,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xff01fc51,0xff01fc51,0x0,0x0,0x0,0xff01fc51,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x40000000,0x0,0x40000000,0xff01fc51,0x40,0x0,0xff01fc51,0xff01fc51,0xff01fc51,0xff01fc51,0x0,0x0,0x0,0x0,0x0,0x0,0xff01fc51,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xff01fc51,0xff01fc11,0x0,0x11,0x11,0x0,0x0,0x0,0x11,0x11,0x1d,0x1fc00,0x0,0x0,0x11,0x0,0x0,0x0,0x0,0x0,0x11,0x11,0x1d,0x7f000000,0x0,0xff01fc51,0xff01fc51,0x0,0x0,0x80000000,0xff01fc51,0x0,0x7f01fc00,0x7f01fc00,0x0,0x0,0x0,0x0,0x0,0x11,0x0,0x11,0x0,0x0,0x0,};
+	   jj_la1_1 = new int[] {0xfe03a2,0x7e0082,0x800320,0x0,0x500000,0x0,0x500000,0xff01fc51,0x80000,0x82,0x0,0x2e0082,0x0,0x0,0x500000,0x500000,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xff01fc51,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xff01fc51,0x0,0xff01fc51,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x40000000,0x0,0x40000000,0xff01fc51,0x40,0x0,0xff01fc51,0xff01fc51,0xff01fc51,0xff01fc51,0x0,0x0,0x0,0x0,0x0,0xff01fc51,0x0,0x0,0x0,0x0,0x0,0x0,0xff01fc51,0xff01fc11,0x0,0x11,0x11,0x0,0x0,0x0,0xff01fc51,0x0,0x11,0x11,0x1d,0x1fc00,0x0,0x0,0x11,0x0,0x0,0x0,0x0,0x0,0x11,0x11,0x1d,0x7f000000,0x0,0xff01fc51,0xff01fc51,0x0,0x0,0x80000000,0xff01fc51,0x0,0x7f01fc00,0x7f01fc00,0x0,0x0,0x0,0x0,0x0,0x11,0x0,0x11,0x0,0x0,0x0,};
 	}
 	private static void jj_la1_init_2() {
-	   jj_la1_2 = new int[] {0x3,0x1,0x2,0x8088024,0x1000,0x8088024,0x8088024,0x1000,0x8088024,0x0,0x0,0x1,0x1,0x0,0x0,0x0,0x0,0x800000,0x0,0x20000,0x0,0x0,0x20000,0x0,0x80000000,0x80a8024,0x80a8024,0x40,0x8004,0x2000,0x80a8024,0x0,0x20000,0x2000,0x2000,0x200000,0x2000,0x2000,0x200000,0x8000,0x18,0x66820000,0x18,0x8088024,0x0,0x66820000,0x8088024,0x8088024,0x8088024,0x8088024,0x66820000,0x0,0x100,0x200,0x80,0x40,0x8088024,0x1800000,0x66000000,0x80000000,0x80000000,0x0,0x0,0x0,0x8088024,0x8088004,0x8000,0x0,0x0,0x2000,0x4,0x8000,0x800000,0x800000,0x66800000,0x0,0x200000,0x200000,0x0,0x8000,0x66800000,0x200000,0x8000,0x200000,0x800000,0x800000,0x66800000,0x0,0x200000,0x8088024,0x8088024,0x0,0x20000000,0x0,0x8088024,0x8080000,0x0,0x8000,0x2000,0x0,0x0,0x0,0x0,0x800000c0,0x2000,0x0,0x1800000,0x66000000,0x800,};
+	   jj_la1_2 = new int[] {0x3,0x1,0x2,0x1000,0x0,0x1000,0x0,0x8088024,0x0,0x0,0x1,0x1,0x0,0x0,0x0,0x0,0x800000,0x0,0x20000,0x0,0x0,0x20000,0x0,0x8004,0x80000000,0x80a8024,0x40,0x40,0x4,0x8000,0x4,0x8000,0x2000,0x8088024,0x2000,0x80a8024,0x0,0x20000,0x2000,0x2000,0x200000,0x2000,0x2000,0x200000,0x8000,0x18,0x66820000,0x18,0x8088024,0x0,0x66820000,0x8088024,0x8088024,0x8088024,0x8088024,0x66820000,0x0,0x100,0x200,0x80,0x8088024,0x1800000,0x66000000,0x80000000,0x0,0x0,0x0,0x8088024,0x8088004,0x8000,0x0,0x0,0x2000,0x4,0x2000,0x8088024,0x8000,0x800000,0x800000,0x66800000,0x0,0x200000,0x200000,0x0,0x8000,0x66800000,0x200000,0x8000,0x200000,0x800000,0x800000,0x66800000,0x0,0x200000,0x8088024,0x8088024,0x0,0x20000000,0x0,0x8088024,0x8080000,0x0,0x8000,0x2000,0x0,0x0,0x0,0x0,0x800000c0,0x2000,0x0,0x1800000,0x66000000,0x800,};
 	}
 	private static void jj_la1_init_3() {
-	   jj_la1_3 = new int[] {0x0,0x0,0x0,0xb81,0x0,0xb81,0xb81,0x0,0xb81,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x800,0x0,0x0,0x800,0x0,0xb81,0xb81,0x0,0x0,0x0,0xb81,0x800,0x0,0x0,0x0,0x4,0x0,0x0,0x4,0x880,0x0,0x0,0x0,0xb81,0x0,0x0,0xb81,0xb81,0xb81,0xb81,0x0,0x40,0x0,0x0,0x0,0x0,0xb81,0x0,0x0,0x1,0x1,0x6,0x6,0x8,0xb81,0xb80,0x0,0x0,0x800,0x0,0x300,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xb81,0xb81,0x4,0x0,0x0,0xb81,0x0,0x0,0x0,0x0,0x900,0x2,0x900,0x800,0x800,0x0,0x800,0x0,0x0,0x0,};
+	   jj_la1_3 = new int[] {0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xf81,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x800,0x0,0x0,0x800,0x400,0x0,0xf81,0x0,0x0,0x0,0x0,0x0,0x400,0x0,0xf81,0x0,0xf81,0x800,0x0,0x0,0x0,0x4,0x0,0x0,0x4,0x880,0x0,0x0,0x0,0xf81,0x0,0x0,0xf81,0xf81,0xf81,0xf81,0x0,0x40,0x0,0x0,0x0,0xf81,0x0,0x0,0x1,0x6,0x6,0x8,0xf81,0xf80,0x0,0x0,0x800,0x0,0x300,0x0,0xf81,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xf81,0xf81,0x4,0x0,0x0,0xf81,0x0,0x0,0x0,0x0,0x900,0x2,0x900,0x800,0x800,0x0,0x800,0x0,0x0,0x0,};
 	}
-  static final private JJCalls[] jj_2_rtns = new JJCalls[18];
+  static final private JJCalls[] jj_2_rtns = new JJCalls[25];
   static private boolean jj_rescan = false;
   static private int jj_gc = 0;
 
@@ -6587,7 +7595,7 @@ fl.setLHS(s);
 	 token = new Token();
 	 jj_ntk = -1;
 	 jj_gen = 0;
-	 for (int i = 0; i < 109; i++) jj_la1[i] = -1;
+	 for (int i = 0; i < 114; i++) jj_la1[i] = -1;
 	 for (int i = 0; i < jj_2_rtns.length; i++) jj_2_rtns[i] = new JJCalls();
   }
 
@@ -6602,7 +7610,7 @@ fl.setLHS(s);
 	 token = new Token();
 	 jj_ntk = -1;
 	 jj_gen = 0;
-	 for (int i = 0; i < 109; i++) jj_la1[i] = -1;
+	 for (int i = 0; i < 114; i++) jj_la1[i] = -1;
 	 for (int i = 0; i < jj_2_rtns.length; i++) jj_2_rtns[i] = new JJCalls();
   }
 
@@ -6620,7 +7628,7 @@ fl.setLHS(s);
 	 token = new Token();
 	 jj_ntk = -1;
 	 jj_gen = 0;
-	 for (int i = 0; i < 109; i++) jj_la1[i] = -1;
+	 for (int i = 0; i < 114; i++) jj_la1[i] = -1;
 	 for (int i = 0; i < jj_2_rtns.length; i++) jj_2_rtns[i] = new JJCalls();
   }
 
@@ -6639,7 +7647,7 @@ fl.setLHS(s);
 	 token = new Token();
 	 jj_ntk = -1;
 	 jj_gen = 0;
-	 for (int i = 0; i < 109; i++) jj_la1[i] = -1;
+	 for (int i = 0; i < 114; i++) jj_la1[i] = -1;
 	 for (int i = 0; i < jj_2_rtns.length; i++) jj_2_rtns[i] = new JJCalls();
   }
 
@@ -6656,7 +7664,7 @@ fl.setLHS(s);
 	 token = new Token();
 	 jj_ntk = -1;
 	 jj_gen = 0;
-	 for (int i = 0; i < 109; i++) jj_la1[i] = -1;
+	 for (int i = 0; i < 114; i++) jj_la1[i] = -1;
 	 for (int i = 0; i < jj_2_rtns.length; i++) jj_2_rtns[i] = new JJCalls();
   }
 
@@ -6666,7 +7674,7 @@ fl.setLHS(s);
 	 token = new Token();
 	 jj_ntk = -1;
 	 jj_gen = 0;
-	 for (int i = 0; i < 109; i++) jj_la1[i] = -1;
+	 for (int i = 0; i < 114; i++) jj_la1[i] = -1;
 	 for (int i = 0; i < jj_2_rtns.length; i++) jj_2_rtns[i] = new JJCalls();
   }
 
@@ -6735,7 +7743,7 @@ fl.setLHS(s);
 
 /** Get the specific Token. */
   static final public Token getToken(int index) {
-	 Token t = token;
+	 Token t = jj_lookingAhead ? jj_scanpos : token;
 	 for (int i = 0; i < index; i++) {
 	   if (t.next != null) t = t.next;
 	   else t = t.next = token_source.getNextToken();
@@ -6802,7 +7810,7 @@ fl.setLHS(s);
 	   la1tokens[jj_kind] = true;
 	   jj_kind = -1;
 	 }
-	 for (int i = 0; i < 109; i++) {
+	 for (int i = 0; i < 114; i++) {
 	   if (jj_la1[i] == jj_gen) {
 		 for (int j = 0; j < 32; j++) {
 		   if ((jj_la1_0[i] & (1<<j)) != 0) {
@@ -6854,7 +7862,7 @@ fl.setLHS(s);
 
   static private void jj_rescan_token() {
 	 jj_rescan = true;
-	 for (int i = 0; i < 18; i++) {
+	 for (int i = 0; i < 25; i++) {
 	   try {
 		 JJCalls p = jj_2_rtns[i];
 
@@ -6880,6 +7888,13 @@ fl.setLHS(s);
 			   case 15: jj_3_16(); break;
 			   case 16: jj_3_17(); break;
 			   case 17: jj_3_18(); break;
+			   case 18: jj_3_19(); break;
+			   case 19: jj_3_20(); break;
+			   case 20: jj_3_21(); break;
+			   case 21: jj_3_22(); break;
+			   case 22: jj_3_23(); break;
+			   case 23: jj_3_24(); break;
+			   case 24: jj_3_25(); break;
 			 }
 		   }
 		   p = p.next;

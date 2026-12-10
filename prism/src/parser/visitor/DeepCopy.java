@@ -50,6 +50,14 @@ import parser.ast.ExpressionFunc;
 import parser.ast.ExpressionITE;
 import parser.ast.ExpressionIdent;
 import parser.ast.ExpressionInterval;
+import parser.ast.ExpressionRange;
+import parser.ast.ExpressionWeighted;
+import parser.ast.ExpressionAssignment;
+import parser.ast.UpdateAnd;
+import parser.ast.ExpressionTuple;
+import parser.ast.ExpressionTupleAssignment;
+import parser.ast.UpdateConditional;
+import parser.ast.UpdateWeightedSum;
 import parser.ast.ExpressionLabel;
 import parser.ast.ExpressionLiteral;
 import parser.ast.ExpressionObs;
@@ -378,6 +386,54 @@ public class DeepCopy implements ASTVisitor
 
 	@Override
 	public Object visit(ExpressionInterval e) throws PrismLangException
+	{
+		return e.clone().deepCopy(this);
+	}
+
+	@Override
+	public Object visit(ExpressionWeighted e) throws PrismLangException
+	{
+		return e.clone().deepCopy(this);
+	}
+
+	@Override
+	public Object visit(ExpressionRange e) throws PrismLangException
+	{
+		return e.clone().deepCopy(this);
+	}
+
+	@Override
+	public Object visit(ExpressionAssignment e) throws PrismLangException
+	{
+		return e.clone().deepCopy(this);
+	}
+
+	@Override
+	public Object visit(UpdateAnd e) throws PrismLangException
+	{
+		return e.clone().deepCopy(this);
+	}
+
+	@Override
+	public Object visit(UpdateWeightedSum e) throws PrismLangException
+	{
+		return e.clone().deepCopy(this);
+	}
+
+	@Override
+	public Object visit(UpdateConditional e) throws PrismLangException
+	{
+		return e.clone().deepCopy(this);
+	}
+
+	@Override
+	public Object visit(ExpressionTupleAssignment e) throws PrismLangException
+	{
+		return e.clone().deepCopy(this);
+	}
+
+	@Override
+	public Object visit(ExpressionTuple e) throws PrismLangException
 	{
 		return e.clone().deepCopy(this);
 	}

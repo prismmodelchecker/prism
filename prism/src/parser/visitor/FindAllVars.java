@@ -30,7 +30,8 @@ import java.util.List;
 
 import parser.ast.ExpressionIdent;
 import parser.ast.ExpressionVar;
-import parser.ast.Update;
+import parser.ast.ExpressionAssignment;
+import parser.ast.ExpressionTupleAssignment;
 import parser.type.Type;
 import prism.PrismLangException;
 
@@ -51,22 +52,29 @@ public class FindAllVars extends ASTTraverseModify
 	
 	// Note that this is done with VisitPost, i.e. after recursively visiting children.
 	// This is ok because we can modify rather than create a new object so don't need to return it.
-	public void visitPost(Update e) throws PrismLangException
+	public void visitPost(ExpressionAssignment e) throws PrismLangException
 	{
-		int i, j, n;
-		String s;
-		// For each element of update
-		n = e.getNumElements();
-		for (i = 0; i < n; i++) {
+		// Check variable exists
+		int j = varIdents.indexOf(e.getVarName());
+		if (j == -1) {
+			throw new PrismLangException("Unknown variable \"" + e.getVarName() + "\" in update", e.getVar());
+		}
+		// Store the type
+		e.setVarType(varTypes.get(j));
+		// And store the variable index
+		e.setVarIndex(j);
+	}
+
+	public void visitPost(ExpressionTupleAssignment e) throws PrismLangException
+	{
+		for (int i = 0; i < e.getNumVars(); i++) {
 			// Check variable exists
-			j = varIdents.indexOf(e.getVar(i));
+			int j = varIdents.indexOf(e.getVarName(i));
 			if (j == -1) {
-				s = "Unknown variable \"" + e.getVar(i) + "\" in update";
-				throw new PrismLangException(s, e.getVarIdent(i));
+				throw new PrismLangException("Unknown variable \"" + e.getVarName(i) + "\" in update", e.getVar(i));
 			}
-			// Store the type
-			e.setType(i, varTypes.get(j));
-			// And store the variable index
+			// Store the type and index
+			e.setVarType(i, varTypes.get(j));
 			e.setVarIndex(i, j);
 		}
 	}
@@ -82,6 +90,7 @@ public class FindAllVars extends ASTTraverseModify
 			expr.setPosition(e);
 			// Store variable index
 			expr.setIndex(i);
+			expr.setPrime(e.getPrime());
 			return expr;
 		}
 		// Otherwise, leave it unchanged

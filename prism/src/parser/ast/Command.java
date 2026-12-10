@@ -40,8 +40,8 @@ public class Command extends ASTElement
 	private int synchIndex;
 	// Guard
 	private Expression guard;
-	// List of updates
-	private Updates updates;
+	// Update (ExpressionAssignment, ExpressionTupleAssignment, UpdateAnd, UpdateWeightedSum, UpdateConditional, ...)
+	private Expression update;
 	// Parent module
 	private Module parent;
 	
@@ -52,7 +52,7 @@ public class Command extends ASTElement
 		synch = "";
 		synchIndex = -1;
 		guard = null;
-		updates = null;
+		update = null;
 	}
 	
 	// Set methods
@@ -72,10 +72,13 @@ public class Command extends ASTElement
 		guard = g;
 	}
 	
-	public void setUpdates(Updates u)
+	/**
+	 * Set the update of this command (an {@link ExpressionAssignment}, {@link ExpressionTupleAssignment},
+	 * {@link UpdateAnd}, {@link UpdateWeightedSum} or {@link UpdateConditional}).
+	 */
+	public void setUpdate(Expression u)
 	{
-		updates = u;
-		u.setParent(this);
+		update = u;
 	}
 	
 	public void setParent(Module m)
@@ -118,9 +121,27 @@ public class Command extends ASTElement
 		return guard;
 	}
 	
-	public Updates getUpdates()
+	/**
+	 * Get the update of this command (an {@link ExpressionAssignment}, {@link ExpressionTupleAssignment},
+	 * {@link UpdateAnd}, {@link UpdateWeightedSum} or {@link UpdateConditional}).
+	 */
+	public Expression getUpdate()
 	{
-		return updates;
+		return update;
+	}
+
+	/**
+	 * Get the update of this command in the old {@link Updates} form
+	 * (probabilities/rates, each with a conjunction of deterministic assignments).
+	 * This is constructed on each call, from the update (see {@link #getUpdate()}),
+	 * expanding distributions and products. It is temporary, for the parts of PRISM
+	 * (model construction) that have not been ported to the new representation.
+	 */
+	public Updates getUpdates() throws PrismLangException
+	{
+		Updates ups = parser.UpdateLowering.lower(update);
+		ups.setParent(this);
+		return ups;
 	}
 	
 	public Module getParent()
@@ -144,7 +165,7 @@ public class Command extends ASTElement
 	public String toString()
 	{
 		String s = "[" + synch;
-		s += "] " + guard + " -> " + updates;
+		s += "] " + guard + " -> " + update;
 		return s;
 	}
 	
@@ -152,7 +173,7 @@ public class Command extends ASTElement
 	public Command deepCopy(DeepCopy copier) throws PrismLangException
 	{
 		guard = copier.copy(guard);
-		setUpdates(copier.copy(updates));
+		update = copier.copy(update);
 
 		return this;
 	}

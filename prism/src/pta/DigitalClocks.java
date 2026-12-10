@@ -44,6 +44,7 @@ import parser.ast.DeclarationClock;
 import parser.ast.DeclarationInt;
 import parser.ast.DeclarationType;
 import parser.ast.Expression;
+import parser.ast.ExpressionAssignment;
 import parser.ast.ExpressionBinaryOp;
 import parser.ast.ExpressionConstant;
 import parser.ast.ExpressionExists;
@@ -77,8 +78,8 @@ import parser.ast.SystemBrackets;
 import parser.ast.SystemDefn;
 import parser.ast.SystemInterleaved;
 import parser.ast.SystemParallel;
-import parser.ast.Update;
-import parser.ast.Updates;
+import parser.ast.UpdateAnd;
+import parser.ast.UpdateWeightedSum;
 import parser.type.TypeBool;
 import parser.type.TypeClock;
 import parser.type.TypeInt;
@@ -224,12 +225,10 @@ public class DigitalClocks extends PrismComponent
 		if (modulesFile.getModelType().partiallyObservable()) {
 			modulesFile.accept(new ASTTraverse()
 			{
-				public void visitPost(Update e) throws PrismLangException
+				public void visitPost(ExpressionAssignment e) throws PrismLangException
 				{
-					for (int i = 0; i < e.getNumElements(); i++) {
-						if (e.getType(i) instanceof TypeClock && ParserUtils.findMaxForIntExpression(e.getExpression(i), varList, constantValues) != 0) {
-							throw new PrismLangException("Clocks can only be reset to 0 when using the digital clocks method for POPTAs", e.getExpression(i));
-						}
+					if (e.getVarType() instanceof TypeClock && ParserUtils.findMaxForIntExpression(e.getValue(), varList, constantValues) != 0) {
+						throw new PrismLangException("Clocks can only be reset to 0 when using the digital clocks method for POPTAs", e.getValue());
 					}
 				}
 			});
@@ -323,7 +322,7 @@ public class DigitalClocks extends PrismComponent
 				// Guard comes from invariant
 				timeCommand.setGuard(invar);
 				// Update is constructed from clocks
-				Update up = new Update();
+				UpdateAnd up = new UpdateAnd();
 				for (String x : cci.getClocksForModule(e.getName())) {
 					// Get clock max value
 					int cMax = cci.getScaledClockMax(x);
@@ -332,11 +331,11 @@ public class DigitalClocks extends PrismComponent
 					expr.addOperand(Expression.Plus(new ExpressionVar(x, TypeInt.getInstance()), Expression.Int(1)));
 					expr.addOperand(Expression.Int(cMax + 1));
 					// Add to update
-					up.addElement(new ExpressionIdent(x), expr);
+					up.addOperand(new ExpressionAssignment(new ExpressionIdent(x), expr));
 				}
-				Updates ups = new Updates();
-				ups.addUpdate(Expression.Double(1.0), up);
-				timeCommand.setUpdates(ups);
+				UpdateWeightedSum ups = new UpdateWeightedSum();
+				ups.addTerm(Expression.Double(1.0), up.getNumOperands() == 1 ? up.getOperand(0) : up);
+				timeCommand.setUpdate(ups);
 				e.addCommand(timeCommand);
 				// Finally, remove invariant info
 				e.setInvariant(null);
@@ -387,22 +386,19 @@ public class DigitalClocks extends PrismComponent
 		ASTTraverseModify asttm = new ASTTraverseModify()
 		{
 			// Resets
-			public Object visit(Update e) throws PrismLangException
+			// (as before, the values assigned are not visited)
+			public Object visit(ExpressionAssignment e) throws PrismLangException
 			{
-				int i, n;
 				ExpressionFunc exprFunc;
-				n = e.getNumElements();
-				for (i = 0; i < n; i++) {
-					if (e.getType(i) instanceof TypeClock) {
-						// Don't actually need to set the type here since
-						// will be done in subsequent call to tidyUp() but do it anyway.
-						e.setType(i, TypeInt.getInstance());
-						// Scaling is done with division here, rather than multiplying clock like elsewhere
-						if (cci.getScaleFactor() > 1) {
-							exprFunc = new ExpressionFunc("floor");
-							exprFunc.addOperand(Expression.Divide(e.getExpression(i), Expression.Int(cci.getScaleFactor())));
-							e.setExpression(i, (Expression) exprFunc.simplify());
-						}
+				if (e.getVarType() instanceof TypeClock) {
+					// Don't actually need to set the type here since
+					// will be done in subsequent call to tidyUp() but do it anyway.
+					e.setVarType(TypeInt.getInstance());
+					// Scaling is done with division here, rather than multiplying clock like elsewhere
+					if (cci.getScaleFactor() > 1) {
+						exprFunc = new ExpressionFunc("floor");
+						exprFunc.addOperand(Expression.Divide(e.getValue(), Expression.Int(cci.getScaleFactor())));
+						e.setValue((Expression) exprFunc.simplify());
 					}
 				}
 				return e;
@@ -479,16 +475,14 @@ public class DigitalClocks extends PrismComponent
 			timeCommand.setSynch(timeAction);
 			timeCommand.setGuard(Expression.True());
 			// Construct update
-			Update up = new Update();
 			// Build expression min(timer+1,timerMax)
 			ExpressionFunc exprMin = new ExpressionFunc("min");
 			exprMin.addOperand(Expression.Plus(new ExpressionVar(timerVarName, TypeInt.getInstance()), Expression.Int(1)));
 			exprMin.addOperand(Expression.Plus(new ExpressionConstant(timeboundName, TypeInt.getInstance()), Expression.Literal(1)));
 			// Add to update
-			up.addElement(new ExpressionIdent(timerVarName), exprMin);
-			Updates ups = new Updates();
-			ups.addUpdate(Expression.Double(1.0), up);
-			timeCommand.setUpdates(ups);
+			UpdateWeightedSum ups = new UpdateWeightedSum();
+			ups.addTerm(Expression.Double(1.0), new ExpressionAssignment(new ExpressionIdent(timerVarName), exprMin));
+			timeCommand.setUpdate(ups);
 			timerModule.addCommand(timeCommand);
 			// Finally add module to model
 			mf.addModule(timerModule);
@@ -1428,18 +1422,16 @@ public class DigitalClocks extends PrismComponent
 		}
 
 		// Resets
-		public Object visit(Update e) throws PrismLangException
+		// (as before, the values assigned are not visited)
+		public Object visit(ExpressionAssignment e) throws PrismLangException
 		{
 			Collection<Integer> allVals;
-			int n = e.getNumElements();
-			for (int i = 0; i < n; i++) {
-				if (e.getType(i) instanceof TypeClock) {
-					String clock = e.getVar(i);
-					int maxVal = ParserUtils.findMaxForIntExpression(e.getExpression(i), varList, constantValues);
-					updateMax(clock, maxVal);
-					allVals = ParserUtils.findAllValsForIntExpression(e.getExpression(i), varList, constantValues);
-					allClockVals.addAll(allVals);
-				}
+			if (e.getVarType() instanceof TypeClock) {
+				String clock = e.getVarName();
+				int maxVal = ParserUtils.findMaxForIntExpression(e.getValue(), varList, constantValues);
+				updateMax(clock, maxVal);
+				allVals = ParserUtils.findAllValsForIntExpression(e.getValue(), varList, constantValues);
+				allClockVals.addAll(allVals);
 			}
 			return e;
 		}

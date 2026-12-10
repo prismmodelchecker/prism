@@ -75,6 +75,9 @@ public class Updater<Value> extends PrismComponent
 	protected int numRewardStructs;
 	// For real-time models, info about which vars are clocks (bitset over variable indices)
 	protected BitSet clockVars;
+	// The update of each command (indexed by module, then command), in the Updates form
+	// computed by Command.getUpdates(); computed on first use, then reused
+	protected Updates[][] commandUpdates;
 	
 	// Temporary storage:
 
@@ -158,6 +161,22 @@ public class Updater<Value> extends PrismComponent
 			enabledModules[j] = new BitSet(numModules);
 		}
 		clockGuards = new HashMap<Updates, Expression>();
+		commandUpdates = new Updates[numModules][];
+		for (int i = 0; i < numModules; i++) {
+			commandUpdates[i] = new Updates[modulesFile.getModule(i).getNumCommands()];
+		}
+	}
+
+	/**
+	 * Get the update of command i of module m, in the Updates form (computed once, then reused).
+	 */
+	protected Updates getCommandUpdates(int m, int i) throws PrismLangException
+	{
+		Updates ups = commandUpdates[m][i];
+		if (ups == null) {
+			ups = commandUpdates[m][i] = modulesFile.getModule(m).getCommand(i).getUpdates();
+		}
+		return ups;
 	}
 
 	/**
@@ -310,11 +329,12 @@ public class Updater<Value> extends PrismComponent
 			// If the command is enabled, update stored info
 			if (guardSat) {
 				int j = command.getSynchIndex();
-				updateLists.get(m).get(j).add(command.getUpdates());
+				Updates ups = getCommandUpdates(m, i);
+				updateLists.get(m).get(j).add(ups);
 				enabledSynchs.set(j);
 				enabledModules[j].set(m);
 				if (modelType.realTime()) {
-					clockGuards.put(command.getUpdates(), clockGuard);
+					clockGuards.put(ups, clockGuard);
 				}
 			}
 		}

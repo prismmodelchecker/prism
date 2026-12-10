@@ -242,7 +242,7 @@ public class ASTTraverse implements ASTVisitor
 		// so take care to update those versions if changing this method
 		visitPre(e);
 		e.getGuard().accept(this);
-		e.getUpdates().accept(this);
+		e.getUpdate().accept(this);
 		visitPost(e);
 		return null;
 	}
@@ -544,6 +544,105 @@ public class ASTTraverse implements ASTVisitor
 		return null;
 	}
 	public void visitPost(ExpressionInterval e) throws PrismLangException { defaultVisitPost(e); }
+	// -----------------------------------------------------------------------------------
+	public void visitPre(ExpressionWeighted e) throws PrismLangException { defaultVisitPre(e); }
+	public Object visit(ExpressionWeighted e) throws PrismLangException
+	{
+		visitPre(e);
+		int n = e.getNumTerms();
+		for (int i = 0; i < n; i++) {
+			if (e.getWeight(i) != null) e.getWeight(i).accept(this);
+			if (e.getValue(i) != null) e.getValue(i).accept(this);
+		}
+		visitPost(e);
+		return null;
+	}
+	public void visitPost(ExpressionWeighted e) throws PrismLangException { defaultVisitPost(e); }
+	// -----------------------------------------------------------------------------------
+	public void visitPre(ExpressionRange e) throws PrismLangException { defaultVisitPre(e); }
+	public Object visit(ExpressionRange e) throws PrismLangException
+	{
+		visitPre(e);
+		if (e.getLow() != null) e.getLow().accept(this);
+		if (e.getHigh() != null) e.getHigh().accept(this);
+		visitPost(e);
+		return null;
+	}
+	public void visitPost(ExpressionRange e) throws PrismLangException { defaultVisitPost(e); }
+	// -----------------------------------------------------------------------------------
+	public void visitPre(ExpressionAssignment e) throws PrismLangException { defaultVisitPre(e); }
+	public Object visit(ExpressionAssignment e) throws PrismLangException
+	{
+		visitPre(e);
+		// The variable (left-hand side) is not visited: it is not an expression to be evaluated
+		// (visitors that need it, e.g. to rename it, do so explicitly)
+		if (e.getValue() != null) e.getValue().accept(this);
+		visitPost(e);
+		return null;
+	}
+	public void visitPost(ExpressionAssignment e) throws PrismLangException { defaultVisitPost(e); }
+	// -----------------------------------------------------------------------------------
+	public void visitPre(UpdateAnd e) throws PrismLangException { defaultVisitPre(e); }
+	public Object visit(UpdateAnd e) throws PrismLangException
+	{
+		visitPre(e);
+		int n = e.getNumOperands();
+		for (int i = 0; i < n; i++) {
+			if (e.getOperand(i) != null) e.getOperand(i).accept(this);
+		}
+		visitPost(e);
+		return null;
+	}
+	public void visitPost(UpdateAnd e) throws PrismLangException { defaultVisitPost(e); }
+	// -----------------------------------------------------------------------------------
+	public void visitPre(UpdateWeightedSum e) throws PrismLangException { defaultVisitPre(e); }
+	public Object visit(UpdateWeightedSum e) throws PrismLangException
+	{
+		visitPre(e);
+		int n = e.getNumTerms();
+		for (int i = 0; i < n; i++) {
+			if (e.getWeight(i) != null) e.getWeight(i).accept(this);
+			if (e.getUpdate(i) != null) e.getUpdate(i).accept(this);
+		}
+		visitPost(e);
+		return null;
+	}
+	public void visitPost(UpdateWeightedSum e) throws PrismLangException { defaultVisitPost(e); }
+	// -----------------------------------------------------------------------------------
+	public void visitPre(UpdateConditional e) throws PrismLangException { defaultVisitPre(e); }
+	public Object visit(UpdateConditional e) throws PrismLangException
+	{
+		visitPre(e);
+		e.getCondition().accept(this);
+		e.getThenUpdate().accept(this);
+		e.getElseUpdate().accept(this);
+		visitPost(e);
+		return null;
+	}
+	public void visitPost(UpdateConditional e) throws PrismLangException { defaultVisitPost(e); }
+	// -----------------------------------------------------------------------------------
+	public void visitPre(ExpressionTupleAssignment e) throws PrismLangException { defaultVisitPre(e); }
+	public Object visit(ExpressionTupleAssignment e) throws PrismLangException
+	{
+		visitPre(e);
+		// (as for ExpressionAssignment, the variables assigned are not visited)
+		e.getValue().accept(this);
+		visitPost(e);
+		return null;
+	}
+	public void visitPost(ExpressionTupleAssignment e) throws PrismLangException { defaultVisitPost(e); }
+	// -----------------------------------------------------------------------------------
+	public void visitPre(ExpressionTuple e) throws PrismLangException { defaultVisitPre(e); }
+	public Object visit(ExpressionTuple e) throws PrismLangException
+	{
+		visitPre(e);
+		for (Expression c : e.getComponents()) {
+			c.accept(this);
+		}
+		visitPost(e);
+		return null;
+	}
+	public void visitPost(ExpressionTuple e) throws PrismLangException { defaultVisitPost(e); }
 	// -----------------------------------------------------------------------------------
 	public void visitPre(ExpressionProb e) throws PrismLangException { defaultVisitPre(e); }
 	public Object visit(ExpressionProb e) throws PrismLangException

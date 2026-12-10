@@ -27,6 +27,7 @@
 package parser.visitor;
 
 import parser.ast.*;
+import parser.type.TypeDistribution;
 import parser.type.TypeDouble;
 import prism.PrismLangException;
 
@@ -40,6 +41,10 @@ public class Simplify extends ASTTraverseModify
 		// Apply recursively
 		e.setOperand1((Expression) (e.getOperand1().accept(this)));
 		e.setOperand2((Expression) (e.getOperand2().accept(this)));
+		// Products of distributions (&) are not simplified further (they are not Boolean operators)
+		if (e.getType() instanceof TypeDistribution) {
+			return e;
+		}
 		// If all operands are literals, replace with literal
 		if (e.getOperand1() instanceof ExpressionLiteral && e.getOperand2() instanceof ExpressionLiteral) {
 			return replace(e, new ExpressionLiteral(e.getType(), e.evaluate()));

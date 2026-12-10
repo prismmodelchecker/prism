@@ -47,6 +47,9 @@ public class FindAllFormulas extends ASTTraverseModify
 		// See if identifier corresponds to a formula
 		i = formulaList.getFormulaIndex(e.getName());
 		if (i != -1) {
+			if (e.getPrime()) {
+				throw new PrismLangException("Only variables can be primed, not formula " + e.getName(), e);
+			}
 			// If so, replace it with an ExpressionFormula object
 			ExpressionFormula expr = new ExpressionFormula(e.getName());
 			expr.setPosition(e);

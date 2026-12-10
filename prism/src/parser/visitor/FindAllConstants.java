@@ -77,6 +77,9 @@ public class FindAllConstants extends ASTTraverseModify
 		// See if identifier corresponds to a constant
 		int i = getConstantIndex(e.getName());
 		if (i != -1) {
+			if (e.getPrime()) {
+				throw new PrismLangException("Only variables can be primed, not constant " + e.getName(), e);
+			}
 			// If so, replace it with an ExpressionConstant object
 			ExpressionConstant expr = new ExpressionConstant(e.getName(), getConstantType(i));
 			expr.setPosition(e);

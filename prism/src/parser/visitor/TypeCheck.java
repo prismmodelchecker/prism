@@ -26,6 +26,9 @@
 
 package parser.visitor;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import parser.ast.*;
 import parser.type.*;
 import prism.PrismLangException;
@@ -122,40 +125,91 @@ public class TypeCheck extends ASTTraverse
 		}
 	}
 
-	public void visitPost(Updates e) throws PrismLangException
+	public void visitPost(UpdateWeightedSum e) throws PrismLangException
 	{
-		int i, n;
-		n = e.getNumUpdates();
-		for (i = 0; i < n; i++) {
-			if (e.getProbability(i) != null) {
-				Type typeProb = e.getProbability(i).getType();
-				boolean typeOK = TypeDouble.getInstance().canCastTypeTo(typeProb);
-				typeOK |= typeProb instanceof TypeInterval && TypeDouble.getInstance().canCastTypeTo(((TypeInterval) typeProb).getSubType());
-				if (!typeOK) {
-					throw new PrismLangException("Type error: Update probability/rate cannot have type " + typeProb, e.getProbability(i));
-				}
+		int n = e.getNumTerms();
+		for (int i = 0; i < n; i++) {
+			if (e.getWeight(i) != null) {
+				checkWeightType(e.getWeight(i));
 			}
 		}
 	}
 
-	public void visitPost(Update e) throws PrismLangException
+	public void visitPost(UpdateConditional e) throws PrismLangException
 	{
-		int i, n;
-		n = e.getNumElements();
-		for (i = 0; i < n; i++) {
-			// Updates to non-clocks
-			if (!(e.getType(i) instanceof TypeClock)) {
-				if (!e.getType(i).canCastTypeTo(e.getExpression(i).getType())) {
-					throw new PrismLangException("Type error in update to variable \"" + e.getVar(i) + "\"", e.getExpression(i));
-				}
+		checkNotDistribution(e.getCondition());
+		if (!(e.getCondition().getType() instanceof TypeBool)) {
+			throw new PrismLangException("Type error: condition of ? operator is not Boolean", e.getCondition());
+		}
+	}
+
+	public void visitPost(ExpressionTuple e) throws PrismLangException
+	{
+		List<Type> types = new ArrayList<>();
+		for (Expression c : e.getComponents()) {
+			if (c.getType() instanceof TypeDistribution) {
+				throw new PrismLangException("Type error: tuples cannot contain distributions (use & for a product of distributions)", c);
 			}
-			// Updates to clocks
-			else {
-				if (!(e.getExpression(i).getType().equals(TypeInt.getInstance())))
-					throw new PrismLangException("Clocks can only be reset to constant integer values", e);
-				if (!(e.getExpression(i).isConstant()))
-					throw new PrismLangException("Clocks can only be reset to constant integer values", e);
+			if (c.getType() instanceof TypeTuple) {
+				throw new PrismLangException("Type error: tuples cannot be nested", c);
 			}
+			types.add(c.getType());
+		}
+		e.setType(new TypeTuple(types));
+	}
+
+	public void visitPost(ExpressionTupleAssignment e) throws PrismLangException
+	{
+		Type valueType = TypeDistribution.valueType(e.getValue().getType());
+		int n = e.getNumVars();
+		if (!(valueType instanceof TypeTuple) || ((TypeTuple) valueType).getNumComponents() != n) {
+			throw new PrismLangException("Type error in update to (" + varNames(e) + "): the value must be a tuple with " + n + " components, or a distribution over them", e.getValue());
+		}
+		for (int i = 0; i < n; i++) {
+			Type varType = e.getVarType(i);
+			if (varType instanceof TypeClock) {
+				throw new PrismLangException("Clocks cannot be assigned in a tuple assignment", e.getVar(i));
+			}
+			if (!varType.canCastTypeTo(((TypeTuple) valueType).getComponentType(i))) {
+				throw new PrismLangException("Type error in update to variable \"" + e.getVarName(i) + "\"", e.getValue());
+			}
+		}
+	}
+
+	public void visitPost(ExpressionWeighted e) throws PrismLangException
+	{
+		// Weights are probabilities/rates/intervals
+		// and the values are all of the same type, or all numerical
+		// (or are distributions over them, i.e., distributions can be nested)
+		Type type = null;
+		int n = e.getNumTerms();
+		for (int i = 0; i < n; i++) {
+			checkWeightType(e.getWeight(i));
+			Type typeVal = TypeDistribution.valueType(e.getValue(i).getType());
+			type = type == null ? typeVal : joinTypes(type, typeVal);
+			if (type == null) {
+				throw new PrismLangException("Type error: values in distribution have incompatible types", e.getValue(i));
+			}
+		}
+		e.setType(new TypeDistribution(type));
+	}
+
+	public void visitPost(ExpressionAssignment e) throws PrismLangException
+	{
+		Type varType = e.getVarType();
+		Expression value = e.getValue();
+		// Updates to non-clocks
+		if (!(varType instanceof TypeClock)) {
+			if (!varType.canCastTypeTo(TypeDistribution.valueType(value.getType()))) {
+				throw new PrismLangException("Type error in update to variable \"" + e.getVarName() + "\"", value);
+			}
+		}
+		// Updates to clocks
+		else {
+			if (!(value.getType().equals(TypeInt.getInstance())))
+				throw new PrismLangException("Clocks can only be reset to constant integer values", e);
+			if (!(value.isConstant()))
+				throw new PrismLangException("Clocks can only be reset to constant integer values", e);
 		}
 	}
 
@@ -214,8 +268,18 @@ public class TypeCheck extends ASTTraverse
 		Type t2 = e.getOperand2().getType();
 		Type t3 = e.getOperand3().getType();
 
+		checkNotDistribution(e.getOperand1());
 		if (!(t1 instanceof TypeBool)) {
 			throw new PrismLangException("Type error: condition of ? operator is not Boolean", e.getOperand1());
+		}
+		// Distributions and tuples: if either operand is a distribution, so is the result
+		if (t2 instanceof TypeDistribution || t3 instanceof TypeDistribution || t2 instanceof TypeTuple || t3 instanceof TypeTuple) {
+			Type t = joinTypes(TypeDistribution.valueType(t2), TypeDistribution.valueType(t3));
+			if (t == null) {
+				throw new PrismLangException("Type error: types for then/else operands of ? operator must match", e);
+			}
+			e.setType(t2 instanceof TypeDistribution || t3 instanceof TypeDistribution ? new TypeDistribution(t) : t);
+			return;
 		}
 		if (!(t2.canCastTypeTo(t3) || t3.canCastTypeTo(t2))) {
 			throw new PrismLangException("Type error: types for then/else operands of ? operator must match", e);
@@ -236,6 +300,18 @@ public class TypeCheck extends ASTTraverse
 			e.getOperand1().getType();
 		Type t2 = e.getOperand2().getType();
 		boolean ok;
+
+		// & is also the (independent) product of two distributions
+		if (e.getOperator() == ExpressionBinaryOp.AND && (t1 instanceof TypeDistribution || t2 instanceof TypeDistribution)) {
+			if (!(t1 instanceof TypeDistribution && t2 instanceof TypeDistribution)) {
+				Expression other = t1 instanceof TypeDistribution ? e.getOperand2() : e.getOperand1();
+				throw new PrismLangException("Type error: & cannot combine a distribution with a value (for a fixed value v, use the distribution (1:v))", other);
+			}
+			e.setType(TypeDistribution.product((TypeDistribution) t1, (TypeDistribution) t2));
+			return;
+		}
+		checkNotDistribution(e.getOperand1());
+		checkNotDistribution(e.getOperand2());
 
 		switch (e.getOperator()) {
 		case ExpressionBinaryOp.IMPLIES:
@@ -324,6 +400,9 @@ public class TypeCheck extends ASTTraverse
 	{
 		Type t = e.getOperand().getType();
 
+		if (e.getOperator() != ExpressionUnaryOp.PARENTH) {
+			checkNotDistribution(e.getOperand());
+		}
 		switch (e.getOperator()) {
 		case ExpressionUnaryOp.NOT:
 			if (!(t instanceof TypeBool) && !(t instanceof TypePathBool)) {
@@ -348,11 +427,22 @@ public class TypeCheck extends ASTTraverse
 		int i, n;
 		Type types[];
 
-		// Get types of operands
+		// Ranges [a..b] are only allowed as the argument of unif (and have no type)
 		n = e.getNumOperands();
+		for (i = 0; i < n; i++) {
+			if (e.getOperand(i) instanceof ExpressionRange && e.getNameCode() != ExpressionFunc.UNIF) {
+				throw new PrismLangException("Type error: a range is only allowed as the argument of unif", e.getOperand(i));
+			}
+		}
+
+		// Get types of operands
 		types = new Type[n];
 		for (i = 0; i < n; i++) {
+			checkNotDistribution(e.getOperand(i));
 			types[i] = e.getOperand(i).getType();
+			if (types[i] instanceof TypeTuple) {
+				throw new PrismLangException("Type error: a tuple is not allowed as an argument to function \"" + e.getName() + "\"", e.getOperand(i));
+			}
 		}
 
 		// Check types of operands are ok
@@ -398,6 +488,19 @@ public class TypeCheck extends ASTTraverse
 				}
 			}
 			break;
+		case ExpressionFunc.UNIF:
+			// The operand is a range, with integer bounds
+			if (!(e.getOperand(0) instanceof ExpressionRange)) {
+				throw new PrismLangException("Type error: the argument of unif must be a range [a..b]", e.getOperand(0));
+			}
+			ExpressionRange range = (ExpressionRange) e.getOperand(0);
+			for (Expression bound : new Expression[] { range.getLow(), range.getHigh() }) {
+				checkNotDistribution(bound);
+				if (!(bound.getType() instanceof TypeInt)) {
+					throw new PrismLangException("Type error: bounds of the range in unif must be integers", bound);
+				}
+			}
+			break;
 		default:
 			throw new PrismLangException("Cannot type check unknown function", e);
 		}
@@ -421,6 +524,10 @@ public class TypeCheck extends ASTTraverse
 		case ExpressionFunc.MOD:
 			// Resulting type is always int
 			e.setType(TypeInt.getInstance());
+			break;
+		case ExpressionFunc.UNIF:
+			// Resulting type is a distribution over ints
+			e.setType(new TypeDistribution(TypeInt.getInstance()));
 			break;
 		case ExpressionFunc.POW:
 			// int if both ints, double otherwise
@@ -478,6 +585,8 @@ public class TypeCheck extends ASTTraverse
 	{
 		Type t1 = e.getOperand1().getType();
 		Type t2 = e.getOperand2().getType();
+		checkNotDistribution(e.getOperand1());
+		checkNotDistribution(e.getOperand2());
 		// Only intervals of intervals or doubles allowed
 		if (!(t1 instanceof TypeInt || t1 instanceof TypeDouble)) {
 			throw new PrismLangException("Type error: intervals can only of ints or doubles", e.getOperand1());
@@ -719,5 +828,69 @@ public class TypeCheck extends ASTTraverse
 			e.setType(TypeBool.getInstance());
 			break;
 		}
+	}
+
+	/**
+	 * Check that an operand, where a value is expected, is not a distribution.
+	 */
+	private static void checkNotDistribution(Expression e) throws PrismLangException
+	{
+		if (e.getType() instanceof TypeDistribution) {
+			throw new PrismLangException(Expression.MISPLACED_DISTRIBUTION, e);
+		}
+	}
+
+	/**
+	 * Check the type of a weight (probability, rate or interval) in a weighted sum.
+	 */
+	private static void checkWeightType(Expression w) throws PrismLangException
+	{
+		checkNotDistribution(w);
+		Type typeProb = w.getType();
+		boolean typeOK = TypeDouble.getInstance().canCastTypeTo(typeProb);
+		typeOK |= typeProb instanceof TypeInterval && TypeDouble.getInstance().canCastTypeTo(((TypeInterval) typeProb).getSubType());
+		if (!typeOK) {
+			throw new PrismLangException("Type error: Update probability/rate cannot have type " + typeProb, w);
+		}
+	}
+
+	private static String varNames(ExpressionTupleAssignment e)
+	{
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < e.getNumVars(); i++) {
+			sb.append(i > 0 ? "," : "").append(e.getVarName(i)).append("'");
+		}
+		return sb.toString();
+	}
+
+	/**
+	 * The type of a value that can be either of type {@code t1} or of type {@code t2}
+	 * (e.g. a term of a distribution, or a branch of ?:): the same type, double for two numerical types,
+	 * and for tuples, component-wise. Returns null if there is none.
+	 */
+	private static Type joinTypes(Type t1, Type t2)
+	{
+		if (t1.equals(t2)) {
+			return t1;
+		}
+		if (t1 instanceof TypeTuple && t2 instanceof TypeTuple) {
+			TypeTuple tt1 = (TypeTuple) t1, tt2 = (TypeTuple) t2;
+			if (tt1.getNumComponents() != tt2.getNumComponents()) {
+				return null;
+			}
+			List<Type> types = new ArrayList<>();
+			for (int i = 0; i < tt1.getNumComponents(); i++) {
+				Type t = joinTypes(tt1.getComponentType(i), tt2.getComponentType(i));
+				if (t == null) {
+					return null;
+				}
+				types.add(t);
+			}
+			return new TypeTuple(types);
+		}
+		if (TypeDouble.getInstance().canCastTypeTo(t1) && TypeDouble.getInstance().canCastTypeTo(t2)) {
+			return TypeDouble.getInstance();
+		}
+		return null;
 	}
 }

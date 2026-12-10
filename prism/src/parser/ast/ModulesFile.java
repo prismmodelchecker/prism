@@ -1526,11 +1526,21 @@ public class ModulesFile extends ASTElement implements ModelInfo, RewardGenerato
 		try {
 			ASTTraverse astt = new ASTTraverse()
 			{
-				public void visitPost(Updates e) throws PrismLangException
+				public void visitPost(UpdateWeightedSum e) throws PrismLangException
 				{
-					int n = e.getNumUpdates();
+					int n = e.getNumTerms();
 					for (int i = 0; i < n; i++) {
-						if (e.getProbability(i) != null && e.getProbability(i).getType() instanceof TypeInterval) {
+						if (e.getWeight(i) != null && e.getWeight(i).getType() instanceof TypeInterval) {
+							throw new PrismLangException("Found one", e);
+						}
+					}
+				}
+
+				public void visitPost(ExpressionWeighted e) throws PrismLangException
+				{
+					int n = e.getNumTerms();
+					for (int i = 0; i < n; i++) {
+						if (e.getWeight(i).getType() instanceof TypeInterval) {
 							throw new PrismLangException("Found one", e);
 						}
 					}
@@ -1553,16 +1563,25 @@ public class ModulesFile extends ASTElement implements ModelInfo, RewardGenerato
 			// Search through commands, checking for probabilities
 			accept(new ASTTraverse()
 			{
-				public Object visit(Updates e) throws PrismLangException
+				public void visitPre(UpdateWeightedSum e) throws PrismLangException
 				{
-					int n = e.getNumUpdates();
+					int n = e.getNumTerms();
 					for (int i = 0; i < n; i++) {
-						if (e.getProbability(i) != null) {
+						if (e.getWeight(i) != null) {
 							throw new PrismLangException("Found one");
 						}
 					}
-					visitPost(e);
-					return null;
+				}
+
+				public void visitPre(ExpressionWeighted e) throws PrismLangException
+				{
+					throw new PrismLangException("Found one");
+				}
+
+				public void visitPre(ExpressionFunc e) throws PrismLangException
+				{
+					if (e.getNameCode() == ExpressionFunc.UNIF)
+						throw new PrismLangException("Found one");
 				}
 			});
 		} catch (PrismLangException e) {

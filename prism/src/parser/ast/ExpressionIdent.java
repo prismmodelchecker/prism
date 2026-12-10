@@ -34,6 +34,8 @@ import prism.PrismLangException;
 public class ExpressionIdent extends Expression
 {
 	protected String name;
+	// Is this a primed identifier (x'), i.e., the next value of a variable?
+	protected boolean prime = false;
 	
 	// Constructors
 	
@@ -52,12 +54,25 @@ public class ExpressionIdent extends Expression
 	{
 		name = n;
 	}
+
+	public void setPrime(boolean prime)
+	{
+		this.prime = prime;
+	}
 	
 	// Get method
 	
 	public String getName()
 	{
 		return name;
+	}
+
+	/**
+	 * Is this a primed identifier (x'), i.e., the next value of a variable?
+	 */
+	public boolean getPrime()
+	{
+		return prime;
 	}
 
 	// Methods required for Expression:
@@ -116,7 +131,7 @@ public class ExpressionIdent extends Expression
 	@Override
 	public String toString()
 	{
-		return name;
+		return prime ? name + "'" : name;
 	}
 
 	@Override
@@ -125,6 +140,7 @@ public class ExpressionIdent extends Expression
 		final int prime = 31;
 		int result = 1;
 		result = prime * result + ((name == null) ? 0 : name.hashCode());
+		result = prime * result + (this.prime ? 1231 : 1237);
 		return result;
 	}
 
@@ -142,6 +158,8 @@ public class ExpressionIdent extends Expression
 			if (other.name != null)
 				return false;
 		} else if (!name.equals(other.name))
+			return false;
+		if (prime != other.prime)
 			return false;
 		return true;
 	}

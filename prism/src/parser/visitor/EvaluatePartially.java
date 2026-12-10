@@ -54,7 +54,7 @@ public class EvaluatePartially extends ASTTraverseModify
 	
 	public Object visit(ExpressionVar e) throws PrismLangException
 	{
-		Object val = ec.getVarValue(e.getName(), e.getIndex());
+		Object val = e.getPrime() ? ec.getPrimedVarValue(e.getName(), e.getIndex()) : ec.getVarValue(e.getName(), e.getIndex());
 		if (val == null) {
 			return e;
 		} else {
