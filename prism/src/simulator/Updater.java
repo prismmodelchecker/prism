@@ -30,18 +30,21 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
+import parser.EvaluateContext;
 import parser.EvaluateContextState;
+import parser.EvaluateContextStateAndNextState;
+import parser.FactoredUpdate;
 import parser.State;
 import parser.VarList;
 import parser.ast.Command;
 import parser.ast.Expression;
 import parser.ast.Module;
 import parser.ast.ModulesFile;
-import parser.ast.Update;
-import parser.ast.Updates;
+import parser.ast.ExpressionAssignment;
 import parser.type.TypeClock;
 import prism.Evaluator;
 import prism.ModelType;
@@ -75,23 +78,25 @@ public class Updater<Value> extends PrismComponent
 	protected int numRewardStructs;
 	// For real-time models, info about which vars are clocks (bitset over variable indices)
 	protected BitSet clockVars;
-	// The update of each command (indexed by module, then command), in the Updates form
-	// computed by Command.getUpdates(); computed on first use, then reused
-	protected Updates[][] commandUpdates;
+	// The update of each command (indexed by module, then command), in factored form;
+	// computed on first use, then reused
+	protected FactoredUpdate[][] commandUpdates;
+	// For assignments whose values refer to primed variables (in any command), the variables each refers to primed
+	protected Map<ExpressionAssignment, BitSet> primedReads = new IdentityHashMap<>();
 	
 	// Temporary storage:
 
 	// Element i,j of updateLists is a list of the updates from module i labelled with action j
 	// (where j=0 denotes independent, otherwise 1-indexed action label)
-	protected List<List<List<Updates>>> updateLists;
+	protected List<List<List<FactoredUpdate>>> updateLists;
 	// Bit j of enabledSynchs is set iff action j is currently enabled
 	// (where j=0 denotes independent, otherwise 1-indexed action label)
 	protected BitSet enabledSynchs;
 	// Element j of enabledModules is a BitSet showing modules which enable action j
 	// (where j=0 denotes independent, otherwise 1-indexed action label)
 	protected BitSet enabledModules[];
-	// For real-time models, the guards over clock variables attached to (some) Updates
-	protected Map<Updates,Expression> clockGuards;
+	// For real-time models, the guards over clock variables attached to (some) updates
+	protected Map<FactoredUpdate,Expression> clockGuards;
 
 	public Updater(ModulesFile modulesFile, VarList varList, Evaluator<Value> eval)
 	{
@@ -148,11 +153,11 @@ public class Updater<Value> extends PrismComponent
 		}
 
 		// Build lists/bitsets for later use
-		updateLists = new ArrayList<List<List<Updates>>>(numModules);
+		updateLists = new ArrayList<>(numModules);
 		for (int i = 0; i < numModules; i++) {
-			updateLists.add(new ArrayList<List<Updates>>(numSynchs + 1));
+			updateLists.add(new ArrayList<>(numSynchs + 1));
 			for (int j = 0; j < numSynchs + 1; j++) {
-				updateLists.get(i).add(new ArrayList<Updates>());
+				updateLists.get(i).add(new ArrayList<>());
 			}
 		}
 		enabledSynchs = new BitSet(numSynchs + 1);
@@ -160,23 +165,24 @@ public class Updater<Value> extends PrismComponent
 		for (int j = 0; j < numSynchs + 1; j++) {
 			enabledModules[j] = new BitSet(numModules);
 		}
-		clockGuards = new HashMap<Updates, Expression>();
-		commandUpdates = new Updates[numModules][];
+		clockGuards = new HashMap<>();
+		commandUpdates = new FactoredUpdate[numModules][];
 		for (int i = 0; i < numModules; i++) {
-			commandUpdates[i] = new Updates[modulesFile.getModule(i).getNumCommands()];
+			commandUpdates[i] = new FactoredUpdate[modulesFile.getModule(i).getNumCommands()];
 		}
 	}
 
 	/**
-	 * Get the update of command i of module m, in the Updates form (computed once, then reused).
+	 * Get the update of command i of module m, in factored form (computed once, then reused).
 	 */
-	protected Updates getCommandUpdates(int m, int i) throws PrismLangException
+	protected FactoredUpdate getCommandUpdate(int m, int i) throws PrismLangException
 	{
-		Updates ups = commandUpdates[m][i];
-		if (ups == null) {
-			ups = commandUpdates[m][i] = modulesFile.getModule(m).getCommand(i).getUpdates();
+		FactoredUpdate fu = commandUpdates[m][i];
+		if (fu == null) {
+			fu = commandUpdates[m][i] = new FactoredUpdate(modulesFile.getModule(m).getCommand(i));
+			primedReads.putAll(fu.getPrimedReadsOfAssignments());
 		}
-		return ups;
+		return fu;
 	}
 
 	/**
@@ -211,7 +217,7 @@ public class Updater<Value> extends PrismComponent
 
 		// Add independent transitions for each (enabled) module to list
 		for (i = enabledModules[0].nextSetBit(0); i >= 0; i = enabledModules[0].nextSetBit(i + 1)) {
-			for (Updates ups : updateLists.get(i).get(0)) {
+			for (FactoredUpdate ups : updateLists.get(i).get(0)) {
 				ChoiceListFlexi<Value> ch = processUpdatesAndCreateNewChoice(-(i + 1), ups, state);
 				if (ch.size() > 0)
 					transitionList.add(ch);
@@ -225,11 +231,12 @@ public class Updater<Value> extends PrismComponent
 			if (enabledModules[i].cardinality() < synchModuleCounts[i - 1])
 				continue;
 			// If not, proceed...
+			checkNoCyclesForSynch(i, state);
 			for (j = enabledModules[i].nextSetBit(0); j >= 0; j = enabledModules[i].nextSetBit(j + 1)) {
 				count = updateLists.get(j).get(i).size();
 				// Case where there is only 1 Updates for this module
 				if (count == 1) {
-					Updates ups = updateLists.get(j).get(i).get(0);
+					FactoredUpdate ups = updateLists.get(j).get(i).get(0);
 					// Case where this is the first Choice created
 					if (chs.size() == 0) {
 						ChoiceListFlexi<Value> ch = processUpdatesAndCreateNewChoice(i, ups, state);
@@ -248,7 +255,7 @@ public class Updater<Value> extends PrismComponent
 				else {
 					// Case where there are no existing choices
 					if (chs.size() == 0) {
-						for (Updates ups : updateLists.get(j).get(i)) {
+						for (FactoredUpdate ups : updateLists.get(j).get(i)) {
 							ChoiceListFlexi<Value> ch = processUpdatesAndCreateNewChoice(i, ups, state);
 							if (ch.size() > 0)
 								chs.add(ch);
@@ -263,7 +270,7 @@ public class Updater<Value> extends PrismComponent
 								chs.add(new ChoiceListFlexi<Value>(chs.get(l)));
 						// Products with existing choices
 						for (k = 0; k < count; k++) {
-							Updates ups = updateLists.get(j).get(i).get(k);
+							FactoredUpdate ups = updateLists.get(j).get(i).get(k);
 							for (l = 0; l < n; l++) {
 								processUpdatesAndAddToProduct(ups, state, chs.get(k * n + l));
 							}
@@ -329,7 +336,7 @@ public class Updater<Value> extends PrismComponent
 			// If the command is enabled, update stored info
 			if (guardSat) {
 				int j = command.getSynchIndex();
-				Updates ups = getCommandUpdates(m, i);
+				FactoredUpdate ups = getCommandUpdate(m, i);
 				updateLists.get(m).get(j).add(ups);
 				enabledSynchs.set(j);
 				enabledModules[j].set(m);
@@ -341,71 +348,275 @@ public class Updater<Value> extends PrismComponent
 	}
 
 	/**
-	 * Evaluate the probability (or rate) of the ith update, in the context of a state.
-	 * If the probability is not specified in the update, it is assumed to be 1.
+	 * Check that no combination of the enabled commands synchronising on the {@code i}th action
+	 * has a cyclic dependency between their updates, through primed variables.
 	 */
-	protected Value getProbabilityInState(Updates ups, int i, State state) throws PrismLangException
+	private void checkNoCyclesForSynch(int i, State state) throws PrismLangException
 	{
-		Expression p = ups.getProbability(i);
-		if (p == null) {
-			return eval.one();
-		} else {
-			return eval.evaluate(p, state);
+		// Only commands referring to primed variables of other modules matter
+		List<List<FactoredUpdate>> updates = new ArrayList<>();
+		for (int m = enabledModules[i].nextSetBit(0); m >= 0; m = enabledModules[i].nextSetBit(m + 1)) {
+			List<FactoredUpdate> list = null;
+			for (FactoredUpdate ups : updateLists.get(m).get(i)) {
+				if (ups.readsOthersPrimed()) {
+					if (list == null) {
+						updates.add(list = new ArrayList<>());
+					}
+					list.add(ups);
+				}
+			}
+		}
+		if (updates.size() > 1) {
+			checkNoCycles(updates, new ArrayList<>(), i, state);
 		}
 	}
-	
+
 	/**
-	 * Create a new Choice object (currently ChoiceListFlexi) based on an Updates object
-	 * and a (global) state. Check for negative probabilities/rates and, if appropriate,
+	 * Recursive part of {@link #checkNoCyclesForSynch}: extend the combination {@code chosen}
+	 * with one update from each of the remaining lists.
+	 */
+	private void checkNoCycles(List<List<FactoredUpdate>> updates, List<FactoredUpdate> chosen, int i, State state) throws PrismLangException
+	{
+		if (chosen.size() == updates.size()) {
+			Expression primedVar = FactoredUpdate.findCycle(chosen);
+			if (primedVar != null) {
+				throw new PrismLangException("Cyclic dependency between primed variables in updates of commands synchronising on \"" + modulesFile.getSynch(i - 1) + "\" in state " + state.toString(modulesFile), primedVar);
+			}
+			return;
+		}
+		for (FactoredUpdate ups : updates.get(chosen.size())) {
+			chosen.add(ups);
+			checkNoCycles(updates, chosen, i, state);
+			chosen.remove(chosen.size() - 1);
+		}
+	}
+
+	/**
+	 * Receiver of the outcomes of an update, in some state: a probability/rate (null means 1)
+	 * and a (new) list of (deterministic) assignments.
+	 */
+	private interface OutcomeConsumer<V>
+	{
+		void accept(V prob, List<ExpressionAssignment> assignments) throws PrismLangException;
+	}
+
+	/**
+	 * Accumulator for the outcomes of an update: their number and total probability/rate.
+	 */
+	private class OutcomeTotals
+	{
+		int count = 0;
+		Value sum = eval.zero();
+	}
+
+	/**
+	 * Multiply two probabilities/rates (null means 1).
+	 */
+	private Value multiply(Value p1, Value p2)
+	{
+		return p1 == null ? p2 : p2 == null ? p1 : eval.multiply(p1, p2);
+	}
+
+	/**
+	 * Enumerate the outcomes of (a node of) a factored update in a state,
+	 * each combined with probability/rate {@code prob} (null means 1)
+	 * and preceded by assignments {@code prefix}, and pass them to {@code out}.
+	 * {@code root} is the root of the whole factored update.
+	 * Each outcome passed on has a new list of assignments (which may be modified).
+	 */
+	private void enumerateOutcomes(FactoredUpdate.Node root, FactoredUpdate.Node node, State state, Value prob, List<ExpressionAssignment> prefix, OutcomeConsumer<Value> out) throws PrismLangException
+	{
+		if (node.fixedAssignments != null) {
+			// Deterministic (the usual case for parts of updates): a single outcome
+			List<ExpressionAssignment> list = new ArrayList<>(prefix.size() + node.fixedAssignments.size());
+			list.addAll(prefix);
+			list.addAll(node.fixedAssignments);
+			out.accept(prob, list);
+		} else if (node instanceof FactoredUpdate.Sum) {
+			FactoredUpdate.Sum sum = (FactoredUpdate.Sum) node;
+			int n = sum.terms.size();
+			// If weights refer to primed variables, substitute their next values (assigned in prefix) first
+			State next = sum.weightsPrimed ? computeNextState(state, prob, prefix) : null;
+			if (sum.weightsPrimed && next == null) {
+				return;
+			}
+			List<Value> ps = new ArrayList<>(n);
+			for (int i = 0; i < n; i++) {
+				Expression w = sum.weights.get(i);
+				if (w != null && next != null) {
+					w = (Expression) w.deepCopy().evaluatePartially(FactoredUpdate.primedOnlyContext(next));
+				}
+				Value p = w == null ? null : eval.evaluate(w, state);
+				// Check for negative weights here, before they are multiplied by others
+				// (so that two cannot cancel out); other checks are on the whole outcome
+				if (p != null && !eval.isSymbolic() && eval.isFinite(p) && !eval.geq(p, eval.zero())) {
+					throw new PrismLangException(modelType.probabilityOrRate() + " is negative in state " + state.toString(modulesFile), sum.weights.get(i));
+				}
+				ps.add(p);
+			}
+			// Check that each distribution (other than the whole update, if checked as such)
+			// sums to 1, if required (for rates, just those in the values of assignments), so that one cannot make up for another when multiplied out
+			// (as for the whole update, we omit the check in symbolic (parametric) cases)
+			if (doProbChecks && !eval.isSymbolic() && sum.needsSumCheck(root, modelType)) {
+				Value total = eval.zero();
+				for (Value p : ps) {
+					total = eval.add(total, p == null ? eval.one() : p);
+				}
+				if (eval.isFinite(total)) {
+					try {
+						eval.checkProbabilitySum(total);
+					} catch (PrismException e) {
+						throw new PrismLangException(e.getMessage() + " in state " + state.toString(modulesFile), sum.source);
+					}
+				}
+			}
+			for (int i = 0; i < n; i++) {
+				enumerateOutcomes(root, sum.terms.get(i), state, multiply(prob, ps.get(i)), prefix, out);
+			}
+		} else if (node instanceof FactoredUpdate.Cond) {
+			FactoredUpdate.Cond cond = (FactoredUpdate.Cond) node;
+			boolean b;
+			if (cond.conditionPrimed) {
+				State next = computeNextState(state, prob, prefix);
+				if (next == null) {
+					return;
+				}
+				EvaluateContextStateAndNextState ecNext = new EvaluateContextStateAndNextState(modulesFile.getConstantValues(), state, next);
+				ecNext.setEvaluationMode(eval.evalMode());
+				b = cond.condition.evaluateBoolean(ecNext);
+			} else {
+				b = cond.condition.evaluateBoolean(ec.setState(state));
+			}
+			enumerateOutcomes(root, b ? cond.thenNode : cond.elseNode, state, prob, prefix, out);
+		} else if (node instanceof FactoredUpdate.Unif) {
+			FactoredUpdate.Unif unif = (FactoredUpdate.Unif) node;
+			// Evaluate the bounds (if they refer to primed variables, with the next values assigned in prefix)
+			EvaluateContext ecBounds;
+			if (unif.boundsPrimed) {
+				State next = computeNextState(state, prob, prefix);
+				if (next == null) {
+					return;
+				}
+				EvaluateContextStateAndNextState ecNext = new EvaluateContextStateAndNextState(modulesFile.getConstantValues(), state, next);
+				ecNext.setEvaluationMode(eval.evalMode());
+				ecBounds = ecNext;
+			} else {
+				ecBounds = ec.setState(state);
+			}
+			int low = unif.range.getLow().evaluateInt(ecBounds);
+			int high = unif.range.getHigh().evaluateInt(ecBounds);
+			if (low > high) {
+				throw new PrismLangException("Empty range [" + low + ".." + high + "] in unif in state " + state.toString(modulesFile), unif.distr);
+			}
+			// (the number of values may not fit in an int)
+			long count = (long) high - low + 1;
+			if (count > Integer.MAX_VALUE) {
+				throw new PrismLangException("Range [" + low + ".." + high + "] in unif is too large in state " + state.toString(modulesFile), unif.distr);
+			}
+			// Weight 1/(high-low+1), evaluated like other weights (e.g., exactly or as a rational function)
+			Value p = multiply(prob, eval.evaluate(Expression.Divide(Expression.Int(1), Expression.Int((int) count)), state));
+			// (a long loop counter, since high may be Integer.MAX_VALUE)
+			for (long k = low; k <= high; k++) {
+				List<ExpressionAssignment> list = new ArrayList<>(prefix.size() + 1);
+				list.addAll(prefix);
+				list.add(unif.assignmentFor((int) k));
+				out.accept(p, list);
+			}
+		} else if (node instanceof FactoredUpdate.Product) {
+			enumerateProductOutcomes(root, (FactoredUpdate.Product) node, 0, state, prob, prefix, out);
+		}
+	}
+
+	/**
+	 * Compute the state resulting from applying some assignments in a state
+	 * (to evaluate primed variables in weights and conditions).
+	 * If this gives an error but the assignments have probability/rate {@code prob} zero
+	 * (null means 1), then they do not occur, so it is not an error, and null is returned.
+	 */
+	private State computeNextState(State state, Value prob, List<ExpressionAssignment> assignments) throws PrismLangException
+	{
+		State next = new State(state);
+		EvaluateContextStateAndNextState ecNext = new EvaluateContextStateAndNextState(modulesFile.getConstantValues(), state, next);
+		ecNext.setEvaluationMode(eval.evalMode());
+		try {
+			FactoredUpdate.applyAssignments(assignments, primedReads, state, next, ecNext);
+		} catch (PrismLangException e) {
+			if (prob != null && eval.isZero(prob)) {
+				return null;
+			}
+			throw e;
+		}
+		return next;
+	}
+
+	/**
+	 * Enumerate the outcomes of factors i, i+1, ... of a product (see {@link #enumerateOutcomes}).
+	 */
+	private void enumerateProductOutcomes(FactoredUpdate.Node root, FactoredUpdate.Product node, int i, State state, Value prob, List<ExpressionAssignment> prefix, OutcomeConsumer<Value> out) throws PrismLangException
+	{
+		if (i == node.factors.size()) {
+			out.accept(prob, new ArrayList<>(prefix));
+		} else {
+			enumerateOutcomes(root, node.factors.get(i), state, prob, prefix, (p, list) -> enumerateProductOutcomes(root, node, i + 1, state, p, list, out));
+		}
+	}
+
+	/**
+	 * Create a new Choice object (currently ChoiceListFlexi) based on the (factored) update
+	 * of a command and a (global) state. Check for negative probabilities/rates and, if appropriate,
 	 * check probabilities sum to 1 too.
 	 * @param moduleOrActionIndex Module/action for the choice, encoded as an integer (see Choice)
-	 * @param ups The Updates object 
+	 * @param ups The (factored) update
 	 * @param state Global state
 	 */
-	private ChoiceListFlexi<Value> processUpdatesAndCreateNewChoice(int moduleOrActionIndex, Updates ups, State state) throws PrismLangException
+	private ChoiceListFlexi<Value> processUpdatesAndCreateNewChoice(int moduleOrActionIndex, FactoredUpdate ups, State state) throws PrismLangException
 	{
 		ChoiceListFlexi<Value> ch;
-		List<Update> list;
-		int i, n;
-		Value p, sum;
+		Value sum;
+		// Position for errors: the update of the command
+		Expression errPos = ups.getCommand().getUpdate();
 
 		// Create choice and add all info
 		ch = new ChoiceListFlexi<Value>(eval);
 		ch.setModuleOrActionIndex(moduleOrActionIndex);
-		n = ups.getNumUpdates();
-		sum = eval.zero();
-		for (i = 0; i < n; i++) {
-			// Compute probability/rate
-			p = getProbabilityInState(ups, i, state);
+		ch.setCommand(ups.getCommand());
+		if (ups.hasPrimedValues()) {
+			ch.setPrimedReads(primedReads);
+		}
+		// Enumerate the outcomes of the update and add them to the choice
+		OutcomeTotals totals = new OutcomeTotals();
+		enumerateOutcomes(ups.getRoot(), ups.getRoot(), state, null, java.util.Collections.emptyList(), (prob, assignments) -> {
+			totals.count++;
+			// Get probability/rate
+			Value p = prob == null ? eval.one() : prob;
 			// Check that probabilities/rates are finite (non-infinite, non-NaN) and non-negative
 			// We omit the check in symbolic (parametric) cases - too expensive
-			// Note: we indicate errors in whole Updates object because the offending
+			// Note: we indicate errors in whole update because the offending
 			// probability expression has probably been simplified from original form.
 			if (!eval.isSymbolic()) {
 				if (!eval.isFinite(p)) {
 					String msg = modelType.probabilityOrRate() + " is not finite in state " + state.toString(modulesFile);
-					throw new PrismLangException(msg, ups);
+					throw new PrismLangException(msg, errPos);
 				}
 				if (!eval.geq(p, eval.zero())) {
 					String msg = modelType.probabilityOrRate() + " is negative in state " + state.toString(modulesFile);
-					throw new PrismLangException(msg, ups);
+					throw new PrismLangException(msg, errPos);
 				}
 			}
 			// Skip transitions with zero probability/rate
 			if (eval.isZero(p))
-				continue;
-			sum  = eval.add(sum, p);
-			list = new ArrayList<Update>();
-			list.add(ups.getUpdate(i));
-			ch.add(p, list);
-		}
+				return;
+			totals.sum = eval.add(totals.sum, p);
+			ch.add(p, assignments);
+		});
+		sum = totals.sum;
 		// For now, PRISM treats empty (all zero probs/rates) distributions as an error.
 		// Later, when errors in symbolic model construction are improved, this might be relaxed.
 		if (ch.size() == 0) {
 			String msg = modelType.probabilityOrRate();
-			msg += (ups.getNumUpdates() > 1) ? " values sum to " : " is ";
+			msg += (totals.count > 1) ? " values sum to " : " is ";
 			msg += "zero for updates in state " + state.toString(modulesFile);
-			throw new PrismLangException(msg, ups);
+			throw new PrismLangException(msg, errPos);
 		}
 		// Check distribution sums to 1 (if required, and if is non-empty)
 		// As above, we omit the check in symbolic (parametric) cases - too expensive
@@ -413,7 +624,7 @@ public class Updater<Value> extends PrismComponent
 			try {
 				eval.checkProbabilitySum(sum);
 			} catch (PrismException e) {
-				throw new PrismLangException(e.getMessage() + " in state " + state.toString(modulesFile), ups);
+				throw new PrismLangException(e.getMessage() + " in state " + state.toString(modulesFile), errPos);
 			}
 		}
 		if (modelType.realTime() && clockGuards.containsKey(ups)) {
@@ -424,13 +635,13 @@ public class Updater<Value> extends PrismComponent
 
 	/**
 	 * Create a new Choice object (currently ChoiceListFlexi) based on the product
-	 * of an existing ChoiceListFlexi and an Updates object, for some (global) state.
+	 * of an existing ChoiceListFlexi and a (factored) update, for some (global) state.
 	 * If appropriate, check probabilities sum to 1 too.
-	 * @param ups The Updates object 
+	 * @param ups The (factored) update
 	 * @param state Global state
 	 * @param ch The existing Choices object
 	 */
-	private void processUpdatesAndAddToProduct(Updates ups, State state, ChoiceListFlexi<Value> ch) throws PrismLangException
+	private void processUpdatesAndAddToProduct(FactoredUpdate ups, State state, ChoiceListFlexi<Value> ch) throws PrismLangException
 	{
 		// Create new choice (action index is 0 - not needed)
 		ChoiceListFlexi<Value> chNew = processUpdatesAndCreateNewChoice(0, ups, state);

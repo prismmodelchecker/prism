@@ -1554,6 +1554,28 @@ public class ModulesFile extends ASTElement implements ModelInfo, RewardGenerato
 	}
 	
 	/**
+	 * If the update of some command uses features that the symbolic engines do not support
+	 * (primed variables on right-hand sides, distributions inside other expressions, unif,
+	 * tuples or conditional updates),
+	 * return it; otherwise return null.
+	 */
+	public ASTElement findUpdateNotSupportedSymbolically()
+	{
+		int numModules = getNumModules();
+		for (int m = 0; m < numModules; m++) {
+			Module module = getModule(m);
+			int n = module.getNumCommands();
+			for (int i = 0; i < n; i++) {
+				Expression update = module.getCommand(i).getUpdate();
+				if (!parser.UpdateLowering.canLower(update)) {
+					return update;
+				}
+			}
+		}
+		return null;
+	}
+	
+	/**
 	 * Check whether this model is non-probabilistic,
 	 * i.e., whether none of the commands are probabilistic. 
 	 */

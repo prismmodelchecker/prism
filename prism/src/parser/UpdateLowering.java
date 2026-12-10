@@ -48,6 +48,7 @@ import parser.ast.UpdateAnd;
 import parser.ast.UpdateConditional;
 import parser.ast.UpdateElement;
 import parser.ast.UpdateWeightedSum;
+import parser.ast.ModulesFile;
 import parser.ast.Updates;
 import parser.visitor.ASTTraverse;
 import parser.type.TypeInt;
@@ -58,11 +59,12 @@ import prism.PrismLangException;
  * {@link UpdateWeightedSum}, {@link ExpressionWeighted}) to the (old) {@link Updates} representation,
  * i.e., a list of probabilities/rates, each with a conjunction of deterministic assignments.
  * <br><br>
- * This is temporary: it allows the new update syntax to be parsed while the rest of PRISM
- * still uses {@link Updates}. Distributions in values and products ({@code &}) of distributions
+ * This is temporary: it is used by the symbolic engines, which still use {@link Updates}
+ * (the explicit engine and simulator use {@link FactoredUpdate}). Distributions in values and products ({@code &}) of distributions
  * are expanded (multiplying weights). Forms that cannot be expressed this way
  * (primed variables on right-hand sides, distributions inside other expressions, unif,
- * tuples and conditional updates) are reported as not yet supported.
+ * tuples and conditional updates) are reported as not supported (and PRISM switches
+ * to the explicit engine for models that use them: see {@link ModulesFile#findUpdateNotSupportedSymbolically()}).
  */
 public class UpdateLowering
 {
@@ -168,9 +170,9 @@ public class UpdateLowering
 				}
 			}
 		} else if (update instanceof UpdateConditional) {
-			throw new PrismLangException("Conditional updates are not yet supported", update);
+			throw new PrismLangException("The symbolic engines do not support conditional updates", update);
 		} else if (update instanceof ExpressionTupleAssignment) {
-			throw new PrismLangException("Tuple assignments are not yet supported", update);
+			throw new PrismLangException("The symbolic engines do not support tuple assignments", update);
 		} else {
 			throw new PrismLangException("Invalid update", update);
 		}
@@ -221,27 +223,27 @@ public class UpdateLowering
 			@Override
 			public void visitPost(ExpressionWeighted e) throws PrismLangException
 			{
-				throw new PrismLangException("Distributions inside other expressions in updates are not yet supported", e);
+				throw new PrismLangException("The symbolic engines do not support distributions inside other expressions in updates", e);
 			}
 
 			@Override
 			public void visitPost(ExpressionFunc e) throws PrismLangException
 			{
 				if (e.getNameCode() == ExpressionFunc.UNIF)
-					throw new PrismLangException("Uniform distributions (unif) are not yet supported", e);
+					throw new PrismLangException("The symbolic engines do not support uniform distributions (unif)", e);
 			}
 
 			@Override
 			public void visitPost(ExpressionTuple e) throws PrismLangException
 			{
-				throw new PrismLangException("Tuples are not yet supported", e);
+				throw new PrismLangException("The symbolic engines do not support tuples", e);
 			}
 
 			@Override
 			public void visitPost(ExpressionIdent e) throws PrismLangException
 			{
 				if (e.getPrime()) {
-					throw new PrismLangException("Primed variables on the right-hand side of updates are not yet supported", e);
+					throw new PrismLangException("The symbolic engines do not support primed variables on the right-hand side of updates", e);
 				}
 			}
 
@@ -249,7 +251,7 @@ public class UpdateLowering
 			public void visitPost(ExpressionVar e) throws PrismLangException
 			{
 				if (e.getPrime()) {
-					throw new PrismLangException("Primed variables on the right-hand side of updates are not yet supported", e);
+					throw new PrismLangException("The symbolic engines do not support primed variables on the right-hand side of updates", e);
 				}
 			}
 		});

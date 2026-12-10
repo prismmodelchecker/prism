@@ -27,13 +27,20 @@
 package simulator;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
+import java.util.Map;
 
 import parser.State;
 import parser.VarList;
 import parser.ast.Command;
 import parser.ast.Expression;
-import parser.ast.Update;
+import parser.EvaluateContext;
+import parser.EvaluateContext.EvalMode;
+import parser.EvaluateContextState;
+import parser.EvaluateContextStateAndNextState;
+import parser.FactoredUpdate;
+import parser.ast.ExpressionAssignment;
 import prism.Evaluator;
 import prism.ModelType;
 import prism.PrismException;
@@ -55,11 +62,16 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	// For a synchronous choice, this is the 1-indexed action index.
 	protected int moduleOrActionIndex;
 
+	// Command that the choice comes from (for a synchronous choice, that of the first module)
+	protected Command command;
 	// List of multiple updates and associated probabilities/rates
 	// Probabilities/rates are already (partially) evaluated,
-	// target states are just stored as lists of updates (for efficiency)
-	protected List<List<Update>> updates;
+	// target states are just stored as lists of (deterministic) assignments (for efficiency)
+	protected List<List<ExpressionAssignment>> updates;
 	protected List<Value> probability;
+	// If the values of some assignments refer to primed variables, the variables that each such
+	// assignment refers to primed (so that assignments are evaluated in the right order); otherwise null
+	protected Map<ExpressionAssignment, BitSet> primedReads;
 	
 	// For real-time models, the clock guard,
 	// i.e., an expression over clock variables
@@ -74,7 +86,7 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 		// Store evaluator
 		this.eval = eval;
 		// Initialise
-		updates = new ArrayList<List<Update>>();
+		updates = new ArrayList<>();
 		probability = new ArrayList<Value>();
 		clockGuard = null;
 	}
@@ -87,19 +99,17 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	{
 		eval = ch.eval;
 		moduleOrActionIndex = ch.moduleOrActionIndex;
-		updates = new ArrayList<List<Update>>(ch.updates.size());
-		for (List<Update> list : ch.updates) {
-			List<Update> listNew = new ArrayList<Update>(list.size()); 
-			updates.add(listNew);
-			for (Update up : list) {
-				listNew.add(up);
-			}
+		command = ch.command;
+		updates = new ArrayList<>(ch.updates.size());
+		for (List<ExpressionAssignment> list : ch.updates) {
+			updates.add(new ArrayList<>(list));
 		}
 		probability = new ArrayList<Value>(ch.size());
 		for (Value p : ch.probability) {
 			probability.add(p);
 		}
 		clockGuard = ch.clockGuard;
+		primedReads = ch.primedReads;
 	}
 
 	// Set methods
@@ -115,6 +125,24 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	}
 
 	/**
+	 * Set the command that the choice comes from
+	 * (for a synchronous choice, that of the first module).
+	 */
+	public void setCommand(Command command)
+	{
+		this.command = command;
+	}
+
+	/**
+	 * Set, for assignments whose values refer to primed variables, the variables that each refers to primed
+	 * (null if there are none); assignments are then evaluated in an order respecting these dependencies.
+	 */
+	public void setPrimedReads(Map<ExpressionAssignment, BitSet> primedReads)
+	{
+		this.primedReads = primedReads;
+	}
+
+	/**
 	 * Set the clock guard
 	 */
 	public void setClockGuard(Expression clockGuard)
@@ -125,9 +153,9 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	/**
 	 * Add a transition to this choice.
 	 * @param probability Probability (or rate) of the transition
-	 * @param ups List of Update objects defining transition
+	 * @param ups List of (deterministic) assignments defining transition
 	 */
-	public void add(Value probability, List<Update> ups)
+	public void add(Value probability, List<ExpressionAssignment> ups)
 	{
 		this.updates.add(ups);
 		this.probability.add(probability);
@@ -148,7 +176,7 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	 */
 	public void productWith(ChoiceListFlexi<Value> ch)
 	{
-		List<Update> list;
+		List<ExpressionAssignment> list;
 		int i, j, n, n2;
 		Value pi;
 
@@ -160,26 +188,23 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 			// Loop through each (jth) element of existing choice
 			for (j = 0; j < n2; j++) {
 				// Create new element (i,j) of product 
-				list = new ArrayList<Update>(updates.get(j).size() + ch.updates.get(i).size());
-				for (Update u : updates.get(j)) {
-					list.add(u);
-				}
-				for (Update u : ch.updates.get(i)) {
-					list.add(u);
-				}
+				list = new ArrayList<>(updates.get(j).size() + ch.updates.get(i).size());
+				list.addAll(updates.get(j));
+				list.addAll(ch.updates.get(i));
 				add(eval.multiply(pi, getProbability(j)), list);
 			}
 		}
 		// Modify elements of current choice to get (0,j) elements of product
 		pi = ch.getProbability(0);
 		for (j = 0; j < n2; j++) {
-			for (Update u : ch.updates.get(0)) {
-				updates.get(j).add(u);
-			}
+			updates.get(j).addAll(ch.updates.get(0));
 			probability.set(j, eval.multiply(pi, probability.get(j)));
 		}
 		if (ch.clockGuard != null) {
 			clockGuard = (clockGuard == null) ? ch.clockGuard : Expression.And(clockGuard, ch.clockGuard);
+		}
+		if (primedReads == null) {
+			primedReads = ch.primedReads;
 		}
 	}
 
@@ -195,8 +220,7 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	public String getModuleOrAction()
 	{
 		// Action label (or absence of) will be the same for all updates in a choice
-		Update u = updates.get(0).get(0);
-		Command c = u.getParent().getParent();
+		Command c = command;
 		if ("".equals(c.getSynch()))
 			return c.getParent().getName();
 		else
@@ -218,18 +242,16 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	@Override
 	public String getUpdateString(int i, State currentState) throws PrismLangException
 	{
-		int j, n;
+		// If values refer to primed variables, compute the new state first
+		State newState = primedReads == null ? null : computeTarget(i, currentState, null);
 		String s = "";
 		boolean first = true;
-		for (Update up : updates.get(i)) {
-			n = up.getNumElements();
-			for (j = 0; j < n; j++) {
-				if (first)
-					first = false;
-				else
-					s += ", ";
-				s += up.getVar(j) + "'=" + up.getExpression(j).evaluate(currentState);
-			}
+		for (ExpressionAssignment a : updates.get(i)) {
+			if (first)
+				first = false;
+			else
+				s += ", ";
+			s += a.getVarName() + "'=" + (newState == null ? a.getValue().evaluate(currentState) : newState.varValues[a.getVarIndex()]);
 		}
 		return s;
 	}
@@ -239,14 +261,12 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	{
 		String s = "";
 		boolean first = true;
-		for (Update up : updates.get(i)) {
-			if (up.getNumElements() == 0)
-				continue;
+		for (ExpressionAssignment a : updates.get(i)) {
 			if (first)
 				first = false;
 			else
 				s += " & ";
-			s += up;
+			s += a;
 		}
 		return s;
 	}
@@ -255,16 +275,26 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 	public State computeTarget(int i, State currentState, VarList varList) throws PrismLangException
 	{
 		State newState = new State(currentState);
-		for (Update up : updates.get(i))
-			up.update(currentState, newState, eval.exact(), varList);
+		computeTarget(i, currentState, newState, varList);
 		return newState;
 	}
 
 	@Override
 	public void computeTarget(int i, State currentState, State newState, VarList varList) throws PrismLangException
 	{
-		for (Update up : updates.get(i))
-			up.update(currentState, newState, eval.exact(), varList);
+		EvalMode evalMode = eval.exact() ? EvalMode.EXACT : EvalMode.FP;
+		// If values refer to primed variables, evaluate assignments in dependency order
+		if (primedReads != null) {
+			EvaluateContextStateAndNextState ec = new EvaluateContextStateAndNextState(currentState, newState);
+			ec.setEvaluationMode(evalMode);
+			FactoredUpdate.applyAssignments(updates.get(i), primedReads, currentState, newState, ec);
+			return;
+		}
+		EvaluateContext ec = new EvaluateContextState(currentState);
+		ec.setEvaluationMode(evalMode);
+		for (ExpressionAssignment a : updates.get(i)) {
+			newState.setValue(a.getVarIndex(), a.getVarType().castValueTo(a.getValue().evaluate(ec)));
+		}
 	}
 
 	@Override
@@ -308,8 +338,15 @@ public class ChoiceListFlexi<Value> implements Choice<Value>
 		int i, n;
 		n = size();
 		for (i = 0; i < n; i++) {
-			for (Update up : updates.get(i))
-				up.checkUpdate(currentState, varList);
+			// If values refer to primed variables, compute the new state first
+			State newState = primedReads == null ? null : computeTarget(i, currentState, varList);
+			for (ExpressionAssignment a : updates.get(i)) {
+				int index = a.getVarIndex();
+				Object val = newState == null ? a.getValue().evaluate(currentState) : newState.varValues[index];
+				int valNew = varList.encodeToInt(index, val);
+				if (valNew < varList.getLow(index) || valNew > varList.getHigh(index))
+					throw new PrismLangException("Value of variable " + a.getVarName() + " overflows", a.getValue());
+			}
 		}
 	}
 	

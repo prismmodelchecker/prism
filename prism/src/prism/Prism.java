@@ -2504,6 +2504,12 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				if (getModelSource() == ModelSource.INDUCED && getBuiltModelType() == ModelBuildType.EXPLICIT) {
 					reason = "since the model induced by the strategy is stored explicitly";
 				}
+				// Some update features are only supported by the explicit engine
+				// (but it does not support system...endsystem, so then the symbolic engines report the feature)
+				else if (getModelSource() == ModelSource.PRISM_MODEL && getPRISMModel() != null && getPRISMModel().getSystemDefn() == null
+						&& getPRISMModel().findUpdateNotSupportedSymbolically() != null) {
+					reason = "which supports all the features used in the model's updates";
+				}
 		}
 		if (reason != null) {
 			if (getCurrentEngine() == PrismEngine.SYMBOLIC) {
