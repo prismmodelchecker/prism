@@ -1,7 +1,23 @@
 # PRISM language syntax
 
-This reference documents various aspects of the PRISM language syntax,
-covering both model and property specification.
+This page gives the syntax of PRISM's modelling and property languages:
+the grammar that defines it, plus various constraints that are imposed.
+Grammar rules are interleaved throughout the text and written in EBNF:
+
+```ebnf
+x ::= ...       /* definition of x */
+'module'        /* a keyword or symbol, written as is */
+"'"             /* the same, for a symbol containing ' */
+[a-z]           /* one character from a range */
+a b             /* a followed by b */
+a | b           /* a or b */
+a?  a*  a+      /* optional, zero or more, one or more */
+( ... )         /* grouping */
+x<a>            /* a rule with a parameter (see Expressions) */
+/* ... */       /* a comment */
+```
+
+Older forms of syntax that are still accepted for compatibility are omitted and listed under [legacy syntax](#legacy).
 
 <a id="model-property-files"></a>
 ## Model and property files
@@ -11,13 +27,73 @@ and properties expressed in the PRISM property specification language
 are stored as plain text files, with the **file extensions** `.prism` and `.props`, respectively.
 
 Files can contain any amount of **white space** (spaces, tabs, new lines, etc.),
-all of which is ignored when the file is parsed.
+all of which is ignored when the file is parsed, except that it separates words and symbols.
 **Comments** are written using `//`, which starts a comment that runs to the end of the line.
+
+<a id="identifiers"></a>
+## Identifiers and keywords
+
+**Identifiers** (names of variables, constants, modules, formulas, etc.)
+are made up of letters, digits and underscores, but cannot start with a digit, and are case-sensitive.
+
+```ebnf
+ident      ::= [A-Za-z_] [A-Za-z0-9_]*
+ident-list ::= ident ( ',' ident )*
+```
+
+<a id="keywords"></a>
+Identifiers cannot be any of PRISM's **keywords**:
+
+<!-- generated: keywords (by doc/update-generated.py; do not edit) -->
+`A`, `bool`, `C`, `clock`, `const`, `ctmc`, `double`, `dtmc`, `E`, `endinit`, `endinvariant`, `endmodule`, `endobservables`, `endrewards`, `endsystem`, `F`, `false`, `filter`, `formula`, `func`, `G`, `global`, `I`, `init`, `int`, `invariant`, `label`, `max`, `maxmax`, `maxmin`, `mdp`, `min`, `minmax`, `minmin`, `module`, `nondeterministic`, `observable`, `observables`, `P`, `Pmax`, `Pmaxmax`, `Pmaxmin`, `Pmin`, `Pminmax`, `Pminmin`, `pomdp`, `popta`, `prob`, `probabilistic`, `pta`, `R`, `rate`, `rewards`, `Rmax`, `Rmaxmax`, `Rmaxmin`, `Rmin`, `Rminmax`, `Rminmin`, `S`, `stochastic`, `system`, `true`, `U`, `W`, `X`.
+<!-- end generated -->
+
+<a id="namespaces"></a>
+**Uniqueness**: The names of variables (global, or local to any module), constants and formulas share a single namespace,
+so they must all be distinct.
+Constants defined in an accompanying properties file must also be distinct from all of these names in the model.
+The names written in quotes of labels, observables and named properties form another namespace:
+these must be distinct from each other, across both the model and the properties file.
+The labels `"init"` and `"deadlock"` are built in and cannot be redefined.
+The names of modules, reward structures and `system` blocks each have their own, separate, namespace,
+so their names only need to be distinct from others of the same kind.
+Action names, which are not explicitly declared but exist if appearing in a command, also have their own namespace.
+
+<a id="model"></a>
+## Model files
+
+```ebnf
+model-file ::= model-item*
+model-item ::= model-type | constant | formula | label | global
+             | module | renamed-module | rewards | init | observables | observable | system
+
+constant    ::= 'const' ( 'int' | 'double' | 'bool' ) ident ( '=' expr )? ';'
+formula     ::= 'formula' ident '=' expr ';'
+label       ::= 'label' '"' ident '"' '=' expr ';'
+global      ::= 'global' var-decl
+init        ::= 'init' expr 'endinit'
+observables ::= 'observables' ident-list 'endobservables'
+observable  ::= 'observable' '"' ident '"' '=' expr ';'
+```
+
+Constraints:
+- Items can be in any order. There is at most one `model-type`, at most one `init`, at least one module and at least one variable.
+- Constants cannot contain references to variables; labels, observables and formulas can.
+- A constant with no `= expr` is undefined, and be [set to a value later](../RunningPRISM/Experiments/),
+- e.g., with the `-const` switch, or treated as a [parameter](../RunningPRISM/ParametricModelChecking/).
+- Constants and formulas cannot be defined in terms of themselves, directly or indirectly.
+- Labels and the `init ... endinit` expression are Boolean-valued.
+- `observables` lists variables, each of which can then be referred to as an observable by its name in quotes (`"x"`).
+- POMDPs and POPTAs must have observables, and other model types cannot. In POPTAs, all clocks must be observable (listed in `observables`).
 
 <a id="model-types"></a>
 ## Model types
 
-A **model type** keyword, usually at the very start of a model file, indicates the type of model being specified,
+```ebnf
+model-type ::= 'dtmc' | 'ctmc' | 'mdp' | 'pta' | 'pomdp' | 'popta'
+```
+
+The `model-type` keyword, usually at the very start of a model file, indicates the type of model being specified,
 and can be any of the following:
 
 - `dtmc` (DTMC: discrete-time Markov chain)
@@ -33,44 +109,175 @@ and adapt the model type beyond the keyword if features are added that require a
 Indeed, some model types do not have explicit keywords (e.g., interval MDPs),
 and are only identified by the features that they use.
 
-- The **default** model type is MDP, unless no probabilities are used,
-in which case it is an [LTS](../ModelTypes/Non-probabilisticModels.md) (labelled transition system).
-- An MDP model with [clock](../ModelTypes/Real-timeModels.md#modelling) variables
+- With no keyword, the model is an MDP if any update has a probability (even `1:`),
+and otherwise an [LTS](../ModelTypes/Non-probabilisticModels.md) (labelled transition system).
+- A model with [clock](../ModelTypes/Real-timeModels.md#modelling) variables
 is treated as a PTA, even if the `pta` keyword is not used.
-- An MDP or PTA with [observables](../ModelTypes/PartiallyObservableModels.md#modelling)
-is treated as a POMDP or POPTA (partially observable PTA), respectively.
+- A model with [observables](../ModelTypes/PartiallyObservableModels.md#modelling)
+is treated as a POMDP, or a POPTA (partially observable PTA) if it also has clocks.
 - If a model uses [intervals](../ModelTypes/UncertainModels.md#modelling) for probabilities,
-it is treated as an interval variant: an IDTMC (interval DTMC) or IMDP (interval MDP).
+it is treated as an interval variant: an IDTMC (interval DTMC), IMDP (interval MDP) or IPOMDP (interval POMDP).
+- Note that some models (e.g., IPOMDPs) can be defined, built and exported, even if there is no current support for their analysis.
 
-<a id="identifiers"></a>
-## Identifiers and keywords
+<a id="variables"></a>
+## Variables
 
-**Identifiers** (names of modules, variables, constants, formulas and so on)
-are made up of letters, digits and underscores, but cannot start with a digit:
-they match `[A-Za-z_][A-Za-z0-9_]*`. They are case-sensitive.
-They cannot be any of PRISM's **keywords**:
+```ebnf
+var-decl ::= ident ':' var-type ( 'init' expr )? ';'
+var-type ::= '[' expr '..' expr ']' | 'int' | 'bool' | 'clock'
+```
 
-<a id="keywords"></a>
+A variable is declared either inside a module (a **local** variable)
+or at the top-level of the model file with the `global` keyword (a **global** variable).
+`[a..b]` denotes an integer range, where `a` and `b` are constant integer-valued expressions.
+Without an initial value (and with no `init ... endinit` block),
+a variable starts at the lower bound of its range, `false`, or 0 (for `int` and `clock`).
 
-<!-- generated: keywords (by doc/update-generated.py; do not edit) -->
-`A`, `bool`, `C`, `clock`, `const`, `ctmc`, `double`, `dtmc`, `E`, `endinit`, `endinvariant`, `endmodule`, `endobservables`, `endrewards`, `endsystem`, `F`, `false`, `filter`, `formula`, `func`, `G`, `global`, `I`, `init`, `int`, `invariant`, `label`, `max`, `maxmax`, `maxmin`, `mdp`, `min`, `minmax`, `minmin`, `module`, `nondeterministic`, `observable`, `observables`, `P`, `Pmax`, `Pmaxmax`, `Pmaxmin`, `Pmin`, `Pminmax`, `Pminmin`, `pomdp`, `popta`, `prob`, `probabilistic`, `pta`, `R`, `rate`, `rewards`, `Rmax`, `Rmaxmax`, `Rmaxmin`, `Rmin`, `Rminmax`, `Rminmin`, `S`, `stochastic`, `system`, `true`, `U`, `W`, `X`.
-<!-- end generated -->
+Constraints:
+- The bounds of ranges and initial values are constant expressions,
+  the upper bound of a range is greater than its lower bound, and initial values must be in range.
+- Clocks have no initial value, and are only allowed in PTAs and POPTAs.
+- Initial values and an `init ... endinit` block cannot both be used in the same model.
 
-**Uniqueness**: The names of variables (global, or local to any module), constants and formulas share a single namespace,
-so they must all be distinct.
-Constants defined in a properties file must also be distinct from all of these names in the model.
-Modules, actions and reward structures each have their own, separate, namespace,
-so their names only need to be unique within their own category, not across all names in the model.
-Names written in quotes, i.e., those of labels, observables and named properties, form another namespace:
-these must be distinct from each other, across both the model and the properties file.
-The labels `"init"` and `"deadlock"` are built in and cannot be redefined.
+<a id="modules"></a>
+## Modules and commands
+
+```ebnf
+module         ::= 'module' ident
+                       var-decl* ( 'invariant' expr 'endinvariant' )? command*
+                   'endmodule'
+renamed-module ::= 'module' ident '=' ident '[' rename ( ',' rename )* ']' 'endmodule'
+rename         ::= rename-name '=' rename-name
+rename-name    ::= ident | 'min' | 'max'
+
+command ::= '[' ident? ']' expr '->' updates ';'
+```
+
+In a `command`, the `ident` is the action label and the `expr` is the guard.
+
+Constraints:
+- Guards are Boolean.
+- Invariants are intended for PTAs and POPTAs, as Boolean expressions, with further
+  [restrictions](../ModelTypes/Real-timeModels.md) on expressions that refer to clocks.
+  (PRISM does not check their type, or reject them in other model types.)
+- In a `renamed-module`, the second `ident` is a module, and each name is renamed at most once.
+  Formulas cannot be renamed, since they are expanded before renaming;
+  `min` and `max` rename the built-in functions.
+
+<a id="updates"></a>
+## Updates
+
+```ebnf
+updates      ::= update | weight ':' update ( '+' weight ':' update )*
+weight       ::= expr | '[' expr ',' expr ']'
+update       ::= 'true' | assignment ( '&' assignment )*
+assignment   ::= '(' primed-ident '=' expr ')'
+primed-ident ::= ident "'"     /* no white space before the ' */
+```
+
+The weights are probabilities in most models, and rates in a CTMC. A weight of the form `[a,b]` is an [interval](../ModelTypes/UncertainModels.md#modelling).
+In an `assignment`, the variable being assigned is written as a `primed-ident`, e.g. `x'`, with no white space between the name and the prime.
+All the expressions in an update are evaluated in the state before the update,
+and can read any variable, including those of other modules: in `(x'=y) & (y'=x)`, `x` and `y` swap values.
+
+Constraints:
+- The type of each assigned expression matches that of the variable.
+- A variable is assigned at most once in an `update`.
+- A module assigns only its own variables and global variables,
+  and only commands without an action label assign global variables.
+- In PTAs and POPTAs, clocks are only reset to constant, non-negative integers.
+- Weights are numeric, finite and non-negative. In models other than CTMCs, the probabilities
+  of a command sum to one. These are checked when the model is built, for the states where the command is enabled.
+- Intervals are only allowed in DTMCs, MDPs and POMDPs (making them IDTMCs, IMDPs and IPOMDPs).
+
+<a id="rewards"></a>
+## Rewards
+
+```ebnf
+rewards     ::= 'rewards' ( '"' ident '"' )? reward-item* 'endrewards'
+reward-item ::= ( '[' ident? ']' )? expr ':' expr ';'
+```
+
+A `reward-item` with `[...]` gives transition rewards (for the action `ident`, or for unlabelled commands if `[]`), otherwise state rewards.
+The first `expr` is a Boolean guard, and the second is a numeric reward.
+
+Constraints: the action in a transition reward is one used in the model.
+
+<a id="system"></a>
+## Parallel composition
+
+```ebnf
+system ::= 'system' ( '"' ident '"' )? sys 'endsystem'
+sys    ::= sys '|||' sys                     /* interleaving */
+         | sys '||' sys                      /* full parallel: synchronise on shared actions */
+         | sys '|[' ident-list ']|' sys      /* synchronise on the listed actions */
+         | sys '/' '{' ident-list '}'        /* hiding */
+         | sys '{' ident '<-' ident ( ',' ident '<-' ident )* '}'   /* renaming */
+         | ident                             /* a module */
+         | '"' ident '"'                     /* another (named) system */
+         | '(' sys ')'
+```
+
+Hiding and renaming bind most tightly, then `|[...]|`, then `||`, then `|||`.
+The binary operators are left associative.
+
+With no `system` block, all modules are composed with `||` (in the order they are defined).
+A model can have several `system` blocks, distinguished by their names.
+The model is the one without a name, or if all have names, the first.
+Within a block, `"name"` refers to the block with that name, as if its contents were written there in brackets.
+
+Constraints:
+- At most one `system` has no name, and names are distinct.
+- In the block that gives the model, with references expanded, each module appears exactly once.
+- References name existing blocks, and are not cyclic (a block cannot refer to itself, directly or indirectly).
+- The actions in `|[...]|` and hiding, and the actions renamed (on the left of `<-`), are used in the model and not repeated in the list.
+  The new name in a renaming can be any action name, new or existing.
 
 <a id="expressions"></a>
 ## Expressions
 
 Expressions are used in both models and properties.
-Depending on the context, they can include references to variables, constants and labels,
-as well as various operators, literals and functions.
+The basic grammar for expressions is given below as `expr<a>`, parameterised by the atoms `a` from which they are built,
+and is used for general-purpose expressions, properties and path formulas.
+
+```ebnf
+expr<a> ::= a
+          | '(' expr<a> ')'
+          | ( '-' | '!' ) expr<a>
+          | expr<a> binary-op expr<a>
+          | expr<a> '?' expr<a> ':' expr<a>   /* middle operand: no unbracketed ? : */
+          | function '(' expr<a> ( ',' expr<a> )* ')'
+binary-op ::= '^' | '*' | '/' | '+' | '-' | relop | '=' | '!='
+            | '&' | '|' | '<=>' | '=>'
+relop     ::= '<' | '<=' | '>=' | '>'
+function  ::= ident | 'min' | 'max'
+```
+
+The [operator precedence](#operators) below resolves the ambiguity in `expr<a>`,
+and the `function`s are the [built-in functions](#functions), described below.
+
+General-purpose expressions, e.g., as appearing in models, are defined as:
+
+```ebnf
+expr ::= expr<atom>
+atom ::= literal | ident
+```
+
+where identifiers `ident` are variables, constants or formulas.
+
+<a id="literals"></a>
+### Literals
+
+```ebnf
+literal ::= int | double | 'true' | 'false'
+int     ::= '0' | [1-9] [0-9]*
+double  ::= [0-9]* '.'? [0-9]+ ( [eE] [-+]? [0-9]+ )?
+```
+
+For example, `0` and `42` are integers, and `0.5`, `.5`, `1e-3` and `2.5E+6` are doubles.
+A number is read as the longest match for either rule, and as an `int` if both match (as for `42`).
+So a number with a leading zero, such as `007`, is a double, and `5.` is not a number.
+An `int` must be at most 2147483647 (2<sup>31</sup>-1).
 
 <a id="operators"></a>
 ### Operators
@@ -98,37 +305,129 @@ A prefix operator (`-` or `!`) can also be the operand of a more tightly binding
 in which case it applies to as much as its own precedence allows:
 `a = !b` means `a = (!b)`, and `a = !b & c` means `(a = (!b)) & c`.
 Division `/` always gives a double, not integer division: `22/7` is 3.142857..., not 3.
-
-In properties, the [temporal operators](../PropertySpecification/ThePOperator.md#path) bind less tightly than all of these.
-The unary ones (`X`, `F`, `G`) bind more tightly than the binary ones (`U`, `W`, `R`),
-which are right associative.
-As for `!`, a unary temporal operator can also be the operand of a non-temporal operator:
-`a & F b` means `a & (F b)`.
-But most LTL tools (e.g. Spot) bind unary temporal operators more tightly than `&`, `|`, etc.,
-so brackets are required where the scope of the operator would be unclear:
-if its operand contains `&`, `|`, `=>`, `<=>` or `? :` outside brackets (e.g. `a & F b & c`),
-or if it is within the operand of another temporal operator (e.g. `F a & G b`,
-which should be written `(F a) & (G b)` or `F (a & G b)`).
-A temporal operator at the start, as in `F a & b`, still applies to everything after it: `F (a & b)`.
-
-<a id="literals"></a>
-### Literals
-
-- Integers: `0`, `42`
-- Doubles: `0.5`, `.5`, `1e-3`, `2.5E+6`
-- Booleans: `true`, `false`
+In properties (see below), the [temporal operators](#temporal-operators) bind less tightly than all of these.
 
 <a id="functions"></a>
 ### Built-in functions
 
 | Function | Result |
 | --- | --- |
-| `min(a,b,...)`, `max(a,b,...)` | minimum or maximum of two or more numbers |
+| `min(a,b,...)`, `max(a,b,...)` | minimum or maximum of one or more numbers |
 | `floor(x)`, `ceil(x)` | `x` rounded down or up to an integer |
 | `round(x)` | `x` rounded to the nearest integer (ties round up: `round(-1.5)` is `-1`) |
-| `pow(x,y)` | `x` to the power `y` (as `x^y`) |
-| `mod(i,n)` | `i` modulo `n` (`mod(-7,3)` is 2) |
+| `pow(x,y)` | `x` to the power `y` (as `x^y`); if both are integers, `y` cannot be negative |
+| `mod(i,n)` | `i` modulo `n`, for integers, with `n` positive (`mod(-7,3)` is 2) |
 | `log(x,b)` | logarithm of `x` to base `b` |
+| `multi(p,...)` | in properties only: a [multi-objective](../PropertySpecification/Multi-objectiveProperties.md) query |
+
+<a id="properties"></a>
+## Properties
+
+A properties file contains a list of properties, designed to be evaluated in the context of a model.
+It can also contain additional constants and labels that can be used in the properties.
+
+```ebnf
+properties-file ::= ( property | constant | label )*
+property        ::= ( '"' ident '"' ':' )? prop ';'
+```
+
+A property can be named, in which case it is preceded by a quoted name and a colon.
+
+A property is an [expression](#expressions) built from `prop-atom` atoms,
+which also allow references to named properties and labels
+and various temporal logic operators (`P`, `R`, etc.):
+
+```ebnf
+prop      ::= expr<prop-atom>
+prop-atom ::= atom | '"' ident '"'
+            | p-op | s-op | r-op | e-op | a-op | filter | strategy-op
+
+p-op ::= ( 'P' modifier? p-bound | ( 'Pmin' | 'Pmax' ) '=?' ) '[' path ']'
+s-op ::= 'S' modifier? ( relop expr | '=?' ) '[' prop ']'
+r-op ::= ( 'R' modifier? reward-index? p-bound | ( 'Rmin' | 'Rmax' ) '=?' ) '[' reward-path ']'
+e-op ::= 'E' '[' path ']'
+a-op ::= 'A' '[' path ']'
+
+p-bound  ::= relop expr | optimise? '=?'
+optimise ::= 'min' | 'max'
+modifier ::= '(' ident ')'     /* for extensions: not supported by PRISM itself */
+reward-index ::= '{' reward-name '}' ( '/' '{' reward-name '}' )?
+reward-name  ::= '"' ident '"' | expr
+reward-path  ::= path
+               | 'C' discount? ( '<=' expr )?
+               | 'F' discount path
+               | 'I' '=' expr
+               | 'S'
+discount ::= '{' 'discount' '=' expr '}'
+
+filter    ::= 'filter' '(' filter-op ',' prop ( ',' prop )? ')'
+filter-op ::= ident | 'min' | 'max' | '+' | '&' | '|'
+```
+
+A quoted name `"ident"` is a label, or a reference to a named property;
+`"init"` and `"deadlock"` are built in.
+`Pmin=?` means the same as `P min=?` (and similarly for `Pmax`, `Rmin` and `Rmax`),
+but the single keywords cannot be followed by a modifier or reward index: `R{"cost"} min=?` is allowed, but `Rmin{"cost"}=?` is not.
+The contents of `P`, `E` and `A`, and some of those of `R`, are [path formulas](#paths).
+
+Constraints:
+- Bounds (`relop expr`) and discount factors are constant numbers.
+- In `F` with a `discount`, the operand has no unbracketed `U`, `W` or `R`.
+- The contents of `S`, and the states in a filter, are Boolean.
+- Reward indices are constant: a name is that of a reward structure, and a number `i` selects the `i`th one (from 1).
+  With no index, the first reward structure is used.
+- Properties cannot refer to themselves, directly or indirectly, by name.
+- `filter-op` is one of the [filter operators](../PropertySpecification/Filters.md#filter-operators).
+- Which operators and bounds are allowed depends on the model type and the engine.
+
+<a id="paths"></a>
+### Path formulas
+
+```ebnf
+path       ::= expr<path-atom>
+path-atom  ::= prop-atom | '(' path ')'
+             | ( 'X' | 'F' | 'G' ) time-bound? path
+             | path ( 'U' | 'W' | 'R' ) time-bound? path
+time-bound ::= relop expr | '=' expr | '[' expr ',' expr ']'
+```
+
+<a id="temporal-operators"></a>
+The [temporal operators](../PropertySpecification/ThePOperator.md#path) bind less tightly than all the [others](#operators).
+The binary ones (`U`, `W`, `R`) bind least, and are right associative: `a U b U c` is `a U (b U c)`.
+The unary ones (`X`, `F`, `G`) apply to everything after them that their precedence allows:
+`F a & b` is `F (a & b)`, and `F a U b` is `(F a) U b`.
+As for `!`, a unary temporal operator can also be the operand of a non-temporal operator:
+`a & F b` is `a & (F b)`.
+Most LTL tools (e.g. Spot) bind unary temporal operators more tightly than `&`, `|`, etc.,
+so where the two readings differ, brackets are required (see the constraints below).
+
+Constraints:
+- Time bounds are constant numbers, and the two ends of a time bound `[a,b]` are in
+  [order](../PropertySpecification/ThePOperator.md#bounded). `X` cannot have a time bound.
+- Where the scope of a unary temporal operator (`X`, `F` or `G`) would be unclear, it must be
+  bracketed. This is when it is the operand of a non-temporal operator, such as `&` or `!`, and either:
+  - the top-level operator of its own operand (after any further `X`, `F` or `G`) is `&`, `|`, `=>`, `<=>` or `? :`,
+    as in `a & F b & c`, where the operand of `F` is `b & c`; or
+  - it is within the operand of another temporal operator, reached from there only through non-temporal operators,
+    without brackets, as in `F a & G b` (to be written `(F a) & (G b)` or `F (a & G b)`) or `a & F b U c`.
+
+  So `G F a`, `F a U G b` and `a => F b` need no brackets.
+
+<a id="parsing-notes"></a>
+## Parsing notes
+
+- PRISM also accepts properties without a `;` after them (or with several), but `;` is recommended.
+- Some symbols are sequences of single characters, which PRISM also accepts with spaces in between:
+  `||`, `|||`, `|[`, `]|` and `=?` (so `P = ? [ F s=1 ]` is accepted).
+- After `<`, `<=`, `>=` or `>`, a time bound that is a single identifier followed by a bracket, as in `F<=t (b)`,
+  is not taken as a function call `t(b)`. This does not apply after `=`: write `F=(t) (b)`.
+  Time bounds that are not a single identifier or number are best bracketed, e.g. `F<=(t1+t2) b`.
+- In `R[...]`, a leading `S` is the long-run reward (`R=? [ S ]`).
+  To start a path formula with an `S` operator, bracket it: `R=? [ (S>0.5 [ a ]) U b ]`.
+- `[[` and `]]` are single symbols (used by PRISM-games), so `P=? [ P>=1 [ a ]]` is a syntax error: write `P=? [ P>=1 [ a ] ]`.
+- In a command, a weight that starts with `true` is taken as the update `true`, so `true ? 1 : 0 : (x'=1)` is a syntax error:
+  write `(true ? 1 : 0) : (x'=1)`.
+- Inside a path formula, PRISM also accepts path formulas as the arguments of `filter(...)`, which this grammar does not include.
 
 <a id="legacy"></a>
 ## Legacy syntax
@@ -144,3 +443,5 @@ New models and properties should use the current forms.
 - Functions: could be written with a special `func` keyword, e.g., `func(floor, x)` or `func(min, a, b)`, instead of the current forms `floor(x)` and `min(a, b)`.
 - Filters: the old-style syntax for [filters](../PropertySpecification/Filters.md) in properties was, e.g., `P=? [ path {states} ]` for `filter(state, P=? [ path ], states)`,
   with `{states}{min}`, `{states}{max}` and `{states}{min}{max}` for the `min`, `max` and `range` filters.
+  For a Boolean property, such as `P>0.5 [ path {states} ]`, it means `filter(forall, P>0.5 [ path ], states)`,
+  and the `min` and `max` forms cannot be used.

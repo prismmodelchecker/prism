@@ -31,6 +31,8 @@ that support the specification of various other model types:
 - [Non-probabilistic models](../ModelTypes/Non-probabilisticModels.md#modelling),
   notably labelled transition systems (LTSs), which have no probabilities
 
+For full details of the syntax of the PRISM modelling language, see the [PRISM language syntax](../Reference/PRISMLanguageSyntax.md) reference.
+
 ## Contents
 
 This section covers the key modelling features and concepts for the PRISM language:

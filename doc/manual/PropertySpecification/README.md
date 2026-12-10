@@ -18,6 +18,7 @@ and then describe the property specification language in more detail in the rest
 The presentation given here is relatively informal.
 For the precise syntax and semantics of the various logics, see [[HJ94](../Reference/References.md#HJ94)],[[BdA95](../Reference/References.md#BdA95)] for PCTL, [[ASSB96](../Reference/References.md#ASSB96)],[[BKH99](../Reference/References.md#BKH99)] for CSL and, for example, [[Bai98](../Reference/References.md#Bai98)] for LTL and PCTL\*.
 You can also find various pointers to useful papers in the [About](https://www.prismmodelchecker.org/about/) and [Documentation](https://www.prismmodelchecker.org/doc/) sections of the PRISM website.
+For full details of the syntax of the PRISM property specification language, see the [PRISM language syntax](../Reference/PRISMLanguageSyntax.md#properties) reference.
 
 ## Examples
 
