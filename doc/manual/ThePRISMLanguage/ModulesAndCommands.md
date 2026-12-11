@@ -79,6 +79,7 @@ i.e., `(x'=x+1)` above is equivalent to `(x'=x+1)&(y'=y)`.
 The new value of a variable must lie within its range.
 An update that gives a value outside the range, in some reachable state, is an error.
 This is why the command above uses `max(x-1,0)`, and why its guard includes `x<3`, since `x` has range `[0..3]`.
+Likewise, probabilities that are negative or do not sum to one are only an error in reachable states.
 
 Thanks to its guard, the command above is enabled whenever `y=0` and `x<3`.
 It therefore defines the behaviour for three of the states in the Markov chain shown above:
@@ -200,7 +201,7 @@ So these two commands are equivalent:
 [] d=0 & n>0 & n<10 -> (d',n') = unif([1..n]) & (0.5:n + 0.5:n+1);
 ```
 
-A range with no values (`a > b`) is an error, in any state where the command is enabled and the range is used.
+A range with no values (`a > b`) is an error, in any reachable state where the command is enabled and the range is used.
 Like weighted sums, `unif` can only be used in updates.
 
 <a id="conditional-updates"></a>

@@ -1,0 +1,30 @@
+// Errors in parts of an update that are only used for some next values are errors
+// only if those next values occur, on all engines (the symbolic engines used to report
+// errors in branches that are never taken, and to drop outcomes silently when the
+// error depended on another module's next values).
+// CASE=1: a branch with an out-of-range value, under a condition on a primed variable, never taken
+// CASE=2: likewise, for a term whose weight (referring to a primed variable) is always 0
+// CASE=3: such a branch, taken for one outcome of a uniform choice (error)
+// CASE=4: a value referring to another module's primed variable, out of range for one of its values (error)
+// CASE=5: likewise, but always in range
+
+ctmc
+
+const int CASE;
+
+module M1
+	n : [0..1] init 0;
+	x : [0..1] init 0;
+
+	[] CASE=1 & n=0 -> 1:((n'=0) & ((n'=1) ? (x'=2) : (x'=1)));
+	[] CASE=2 & n=0 -> 1:((n'=0) & ((n'=1?1:0):(x'=2) + (n'=0?1:0):(x'=1)));
+	[] CASE=3 & n=0 -> 1:((n'=unif([0..1])) & ((n'=1) ? (x'=2) : (x'=1)));
+	[a] (CASE=4 | CASE=5) & n=0 -> 1:(n'=1 & x'=unif([0..1]));
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[a] CASE=4 -> 1:(y'=x'+1);
+	[a] CASE=5 -> 1:(y'=x');
+endmodule

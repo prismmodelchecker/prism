@@ -1,0 +1,7 @@
+// RESULT (CASE=1): 1
+// RESULT (CASE=2): 1
+// RESULT (CASE=3): 1
+// RESULT (CASE=4): Error:Value 9 of variable
+// RESULT (CASE=5): Error:not finite
+// RESULT (CASE=6): Error:not finite
+P=? [ F b & x=0 & y=0 ];

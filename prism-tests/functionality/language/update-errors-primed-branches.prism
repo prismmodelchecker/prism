@@ -1,0 +1,17 @@
+// Distributions in branches of ?: ruled out by conditions on primed variables are not used,
+// so they are not errors even if they are invalid: here, unif([1..k]) has an empty range,
+// and (0.5:0) does not sum to one, but neither branch is taken.
+
+ctmc
+
+const int k = 0;
+
+module M
+	s : [0..2] init 0;
+	x : [0..2] init 0;
+	y : [0..1] init 0;
+
+	[] s=0 -> 1:((s'=k+1) & ((s'>1) ? (x'=unif([1..k])) : (x'=0)));
+	[] s=1 -> 1:((s'=2) & (x'=1) & (y'=x'=0 ? (0.5:0) : 1));
+	[] s=2 -> 1:true;
+endmodule

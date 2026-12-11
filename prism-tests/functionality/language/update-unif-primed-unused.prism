@@ -1,13 +1,15 @@
 // Bounds of unif([a..b]) referring to primed variables only need a nonempty range
 // for the next values that occur with it: unif([2..n']) is only used where n'=2
-// (by the condition of ?:), not where n'=1.
+// (by the condition of ?:), not where n'=1. An empty range in an unreachable state (z=1) is not an error either.
 
 ctmc
 
 module M
 	n : [0..2] init 0;
 	x : [0..2] init 0;
+	z : [0..1] init 0; // always 0
 
 	[] n=0 -> 1:((n'=0.5:1+0.5:2) & x'=(n'=2 ? unif([2..n']) : unif([n'..2]))) + 1:(n'=2 & x'=0);
 	[] n>0 -> 1:(n'=0 & x'=0);
+	[] z=1 -> 1:(n'=1 & x'=unif([n'+1..n']));
 endmodule

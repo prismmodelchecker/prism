@@ -1,0 +1,20 @@
+// Values outside a variable's range from unif, or from values referring to primed variables,
+// are errors for CTMCs too, on all engines, also when the rates of the other outcomes
+// do not sum to zero (the symbolic engines used to drop such outcomes silently).
+// CASE=1: x'=unif([a..b]) with b above the range of x
+// CASE=2: likewise, with bounds referring to a primed variable
+// CASE=3: an assignment whose value refers to a primed variable
+
+ctmc
+
+const int CASE;
+
+module M
+	n : [0..2] init 0;
+	x : [0..1] init 0;
+
+	[] CASE=1 & n=0 -> 1:(n'=1 & x'=unif([0..2])) + 1:(n'=2);
+	[] CASE=2 & n=0 -> 1:(n'=1 & x'=unif([0..n'+1])) + 1:(n'=2);
+	[] CASE=3 & n=0 -> 1:(n'=1 & x'=n'+1) + 1:(n'=2);
+	[] n>0 -> 1:(n'=0);
+endmodule

@@ -1,0 +1,26 @@
+// Whether a value or weight is an error can depend on the other parts of the update
+// that it is combined with. All engines give the same results.
+// CASE=1: value out of range in a branch that is not taken, next to a value that depends on a primed variable
+// CASE=2: value out of range, combined with an update of rate 0
+// CASE=3: likewise for unif, before and after the update of rate 0
+// CASE=4: two values out of range, in a branch of a condition on a primed variable (error)
+// CASE=5: infinite rate in a term with rate 0 (error)
+// CASE=6: likewise, in a branch of a condition on a primed variable (error)
+
+ctmc
+
+const int CASE;
+
+module M
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+	z : [0..1] init 0;
+	b : bool init false;
+
+	[] CASE=1 -> 1:(x>0 ? ((x'=x-1) & (z'=unif([0..1])) & (y'=x-1+z')) : (b'=true));
+	[] CASE=2 -> 1:((0:(y'=1)) & (x'=9)) + 1:(b'=true);
+	[] CASE=3 -> 1:((0:(y'=1)) & (x'=unif([7..9]))) + 1:((x'=unif([7..9])) & (0:(y'=1))) + 1:(b'=true);
+	[] CASE=4 -> 1:((b'=true) & (b' ? ((x'=9) & (y'=9)) : true)) + 1:(b'=false);
+	[] CASE=5 -> 0:(1/z:(x'=1) + 1:(x'=2)) + 1:(b'=true);
+	[] CASE=6 -> 1:((b'=true) & (b' ? (0:(1/z:(x'=1) + 1:(x'=2)) + 1:true) : true)) + 1:(b'=false);
+endmodule

@@ -1,0 +1,2 @@
+// RESULT: Error:Value 4 of variable x is out of range
+P=? [ F<=1 x=3 ];

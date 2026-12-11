@@ -1,0 +1,12 @@
+// RESULT (CASE=1): 1
+// RESULT (CASE=2): 1
+// RESULT (CASE=3): 1
+// RESULT (CASE=4): 1
+// RESULT (CASE=5): 1
+// RESULT (CASE=6): 1
+// RESULT (CASE=7): Error:Value 4 of variable x is out of range
+// RESULT (CASE=8): Error:sum to 1.4
+// RESULT (CASE=9): Error:Empty range
+// RESULT (CASE=10): 1
+// RESULT (CASE=11): Error:negative
+Pmax=? [ F x=3 ];

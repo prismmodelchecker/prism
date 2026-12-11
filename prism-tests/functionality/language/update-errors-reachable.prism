@@ -1,0 +1,42 @@
+// Errors in updates (values out of range, invalid probabilities, empty unif ranges)
+// are only reported if they occur in a reachable state, on all engines,
+// and the symbolic engines give the same error messages as the explicit engine.
+// CASE=1: overflow in a command whose guard is only true in unreachable states
+// CASE=2: overflow in a command that is blocked by synchronisation
+// CASE=3: overflow in a branch of ? : that is not taken
+// CASE=4: overflow in an outcome with probability 0
+// CASE=5: invalid probabilities in an unreachable state
+// CASE=6: empty unif range in an unreachable state
+// CASE=7: overflow in a reachable state (error)
+// CASE=8: invalid probabilities in a reachable state (error)
+// CASE=9: empty unif range in a reachable state (error)
+// CASE=10: negative probabilities (whose product is positive) in an unreachable state
+// CASE=11: negative probabilities (whose product is positive) in a reachable state (error)
+
+mdp
+
+const int CASE;
+
+module M1
+	x : [0..3] init 0;
+	z : [0..1] init 0; // always 0
+
+	[] x<3 -> (x'=x+1);
+	[] CASE=1 & z=1 -> (x'=x+1);
+	[a] CASE=2 -> (x'=x+1);
+	[] CASE=3 -> x<3 ? (x'=x+1) : true;
+	[] CASE=4 -> (x=3?0:1):(x'=x+1) + (x=3?1:0):true;
+	[] CASE=5 & z=1 -> 0.7:(x'=0) + 0.7:(x'=1);
+	[] CASE=6 & z=1 -> x'=unif([x+1..x]);
+	[] CASE=7 -> (x'=x+1);
+	[] CASE=8 & x=3 -> 0.7:(x'=0) + 0.7:(x'=1);
+	[] CASE=9 -> x'=unif([x..3-x]);
+	[] CASE=10 & z=1 -> (x'=(-0.3):0 + (-0.7):1) & (z'=(-1):0);
+	[] CASE=11 & x=3 -> (x'=(-0.3):0 + (-0.7):1) & (z'=(-1):0);
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[a] x<3 -> true;
+endmodule

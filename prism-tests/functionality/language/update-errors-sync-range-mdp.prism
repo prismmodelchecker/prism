@@ -1,0 +1,18 @@
+// A value that is out of range after synchronisation is an error, not a lost choice,
+// even if all of the outcomes of that choice are lost.
+
+mdp
+
+module M1
+	x : [0..3] init 0;
+
+	[a] x=0 -> (x'=1);
+	[a] x=0 -> (x'=3);
+endmodule
+
+module M2
+	y : [0..3] init 0;
+
+	// y'=4 if x'=3
+	[a] y=0 -> (y'=x'+1);
+endmodule

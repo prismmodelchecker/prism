@@ -155,6 +155,8 @@ public class FactoredUpdate
 		public final Expression source;
 		/** Is this a distribution, from the value of an assignment, rather than a weighted sum of updates? */
 		public final boolean isDistribution;
+		/** Indices of the variables referred to primed in the weights */
+		public final BitSet weightReads = new BitSet();
 
 		public Sum(List<Expression> weights, List<Node> terms, Expression source, boolean isDistribution)
 		{
@@ -162,7 +164,6 @@ public class FactoredUpdate
 			this.terms = terms;
 			this.source = source;
 			this.isDistribution = isDistribution;
-			BitSet weightReads = new BitSet();
 			for (Expression w : weights) {
 				if (w != null) {
 					weightReads.or(getPrimedVars(w));
@@ -200,13 +201,15 @@ public class FactoredUpdate
 		public final Node elseNode;
 		/** Does the condition refer to primed variables? */
 		public final boolean conditionPrimed;
+		/** Indices of the variables referred to primed in the condition */
+		public final BitSet condReads;
 
 		public Cond(Expression condition, Node thenNode, Node elseNode)
 		{
 			this.condition = condition;
 			this.thenNode = thenNode;
 			this.elseNode = elseNode;
-			BitSet condReads = getPrimedVars(condition);
+			condReads = getPrimedVars(condition);
 			conditionPrimed = !condReads.isEmpty();
 			for (Node node : new Node[] { thenNode, elseNode }) {
 				assigned.or(node.assigned);
@@ -234,6 +237,8 @@ public class FactoredUpdate
 		public final ExpressionAssignment assignment;
 		/** Do the bounds refer to primed variables? */
 		public final boolean boundsPrimed;
+		/** Indices of the variables referred to primed in the bounds */
+		public final BitSet boundReads;
 
 		public Unif(ExpressionAssignment assignment, ExpressionFunc distr)
 		{
@@ -241,7 +246,7 @@ public class FactoredUpdate
 			this.distr = distr;
 			this.range = (ExpressionRange) distr.getOperand(0);
 			assigned.set(assignment.getVarIndex());
-			BitSet boundReads = getPrimedVars(range.getLow());
+			boundReads = getPrimedVars(range.getLow());
 			boundReads.or(getPrimedVars(range.getHigh()));
 			boundsPrimed = !boundReads.isEmpty();
 			primedReads.or(boundReads);

@@ -1,0 +1,2 @@
+// RESULT: Error:out of range
+P=? [ F x=1 ];

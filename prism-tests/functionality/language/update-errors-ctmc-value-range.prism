@@ -1,0 +1,10 @@
+// An out-of-range value in a distribution is an error in a CTMC too
+// (the rate is not just lost).
+
+ctmc
+
+module M
+	x : [0..3] init 0;
+
+	[] x=0 -> 2:(x' = 0.5:1 + 0.5:5);
+endmodule

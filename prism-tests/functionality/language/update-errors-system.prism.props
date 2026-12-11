@@ -1,0 +1,4 @@
+// RESULT (CASE=1): 1
+// RESULT (CASE=2): Error:out of range
+// RESULT (CASE=3): Error:sum to
+Pmax=? [ F x=3 ];

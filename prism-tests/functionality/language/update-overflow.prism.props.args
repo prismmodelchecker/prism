@@ -10,4 +10,8 @@
 -m -const CASE=3
 -s -const CASE=3
 -h -const CASE=3
+-ex -const CASE=4
+-m -const CASE=4
+-s -const CASE=4
+-h -const CASE=4
 -ex -exact -const CASE=1

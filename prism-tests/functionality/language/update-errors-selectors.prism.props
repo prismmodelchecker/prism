@@ -1,0 +1,6 @@
+// RESULT (CASE=1): Error:Empty range
+// RESULT (CASE=2): Error:sum to 0.4
+// RESULT (CASE=3): Error:negative
+// RESULT (CASE=4): Error:sum to 0.6
+// RESULT (CASE=5): 0
+Pmax=? [ F x=1 ];

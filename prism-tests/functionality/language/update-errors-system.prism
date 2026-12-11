@@ -1,0 +1,23 @@
+// Errors in updates are only reported if they occur in a reachable state, for models
+// with system...endsystem too (symbolic engines only), here with renaming.
+// The overflow at x=3 is blocked by synchronisation with M2 unless CASE=2.
+// The probabilities at x=0 do not sum to one if CASE=3.
+
+mdp
+
+const int CASE;
+
+module M1
+	x : [0..3] init 0;
+
+	[a] true -> (x'=x+1);
+	[] x=0 & CASE=3 -> 0.4:(x'=1) + 0.4:(x'=2);
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[b] x<3 | CASE=2 -> true;
+endmodule
+
+system M1{a<-b} || M2 endsystem

@@ -1,0 +1,6 @@
+// RESULT (CASE=1): 0.6321205465608238
+// RESULT (CASE=2): 0.6321205465608238
+// RESULT (CASE=3): Error:Value 2 of variable x is out of range
+// RESULT (CASE=4): Error:Value 2 of variable y is out of range
+// RESULT (CASE=5): 0.3160602732804119
+P=? [ F<=1 x=1 ];

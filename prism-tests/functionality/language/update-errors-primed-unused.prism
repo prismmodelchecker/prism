@@ -1,0 +1,25 @@
+// Ranges and weights are only checked for the next values that the rest of the update gives,
+// and values are only evaluated if they are needed.
+
+mdp
+
+module M
+	s : [0..3] init 0;
+	x : [0..3] init 0;
+	y : [0..3] init 0;
+	z : [0..3] init 0;
+
+	// The first branch, with an empty range, is never taken
+	[] s=0 -> (s'=1) & (x'=1) & (x'>1 ? (y'=unif([2..1])) : (y'=1));
+	// In the second term, x does not change
+	[] s=1 -> 0.5:(s'=2)&(x'=0) + 0.5:(s'=2)&(y'=unif([1..x']));
+	// w' is not known when choosing y', but z' is not needed for that
+	[a] s=2 -> (s'=3) & (z'=mod(5,w')) & (x' = 0.5:1 + 0.5:2) & (y' = unif([0..x']));
+	[] s=3 -> true;
+endmodule
+
+module N
+	w : [0..3] init 0;
+
+	[a] true -> (w'=3);
+endmodule

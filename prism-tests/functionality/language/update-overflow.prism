@@ -1,9 +1,9 @@
 // A value outside a variable's range is an error, on all engines
-// (the explicit engine reports the value, variable and state; the symbolic engines
-// report probabilities that sum to less than one, because of out-of-range values).
+// (which report the value, variable and state).
 // CASE=1: plain overflow, reachable after a few steps
 // CASE=2: from unif, with a range that depends on a primed variable
 // CASE=3: only after synchronisation, via another module's primed variable
+// CASE=4: from unif, with a huge range (reported without enumerating its values)
 
 mdp
 
@@ -16,6 +16,7 @@ module M1
 	[] CASE=1 -> 0.5:(x'=x+1) + 0.5:(x'=x);
 	[] CASE=2 -> (n'=unif([1..3])) & (x'=unif([0..n'+1]));
 	[a] CASE=3 -> (x'=unif([0..2]));
+	[] CASE=4 -> (x'=unif([0..1000000000]));
 endmodule
 
 module M2

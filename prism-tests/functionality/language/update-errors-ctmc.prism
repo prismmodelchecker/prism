@@ -1,0 +1,13 @@
+// A value outside a variable's range is an error for CTMCs too, on all engines,
+// also when the rates of the other outcomes do not sum to zero
+// (the symbolic engines used to drop the outcome silently).
+
+ctmc
+
+module M
+	x : [0..3] init 0;
+	y : [0..1] init 0;
+
+	[] y=0 -> 2:(x'=x+1) + 3:(y'=1);
+	[] y=1 -> 1:(y'=0);
+endmodule

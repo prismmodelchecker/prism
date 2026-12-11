@@ -1,0 +1,25 @@
+// Errors in the selectors of updates (weights, and ranges of unif) are checked
+// whatever the weight of the part of the update they are in, as in the explicit engine
+// (unlike values out of range, which are only errors for outcomes with nonzero probability),
+// and, under conditions that refer to primed variables, only for the next values that occur.
+// CASE=1: empty unif range in a term with probability 0 (error)
+// CASE=2: distribution that does not sum to one in a term with probability 0 (error)
+// CASE=3: negative probability in a term with probability 0 (error)
+// CASE=4: distribution that does not sum to one, in a branch of a condition on a primed variable (error)
+// CASE=5: likewise, but the branch is never taken
+
+mdp
+
+const int CASE;
+
+module M
+	b : bool init false;
+	x : [0..1] init 0;
+	z : [0..1] init 0;
+
+	[] CASE=1 & !b -> 0:((b'=true) & (x'=unif([1..0]))) + 1:(b'=true);
+	[] CASE=2 & !b -> 0:((b'=true) & (x'=0.2:0+0.2:1)) + 1:(b'=true);
+	[] CASE=3 & !b -> 0:((b'=true) & (x'=(-1):0+2:1)) + 1:(b'=true);
+	[] CASE=4 & !b -> (b'=true) & (z'=0.5:0+0.5:1) & ((z'=1) ? (x'=0.3:0+0.3:1) : (x'=0));
+	[] CASE=5 & !b -> (b'=true) & (z'=0) & ((z'=1) ? (x'=0.3:0+0.3:1) : (x'=0));
+endmodule

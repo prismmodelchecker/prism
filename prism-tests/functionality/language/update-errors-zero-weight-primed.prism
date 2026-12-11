@@ -1,0 +1,16 @@
+// Values in a term with weight zero are not evaluated, so are not errors (here, mod(1,x) with x=0),
+// even if a unif range, condition or weight in the same term refers to another primed variable.
+
+ctmc
+
+module M
+	s : [0..3] init 0;
+	x : [0..1] init 0;
+	y : [0..1] init 0;
+	z : [0..1] init 0;
+
+	[] s=0 -> 1:(s'=1) + 0:((z'=mod(1,x)) & (x'=1) & (y'=unif([x'..x'])));
+	[] s=1 -> 1:(s'=2) + 0:((z'=mod(1,x)) & (x'=1) & (x'>0 ? (y'=1) : true));
+	[] s=2 -> 1:(s'=3) + 0:((z'=mod(1,x)) & (x'=1) & (x':(y'=1)));
+	[] s=3 -> true;
+endmodule

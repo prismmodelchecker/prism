@@ -434,7 +434,7 @@ public class Updater<Value> extends PrismComponent
 			FactoredUpdate.Sum sum = (FactoredUpdate.Sum) node;
 			int n = sum.terms.size();
 			// If weights refer to primed variables, substitute their next values (assigned in prefix) first
-			State next = sum.weightsPrimed ? computeNextState(state, prob, prefix) : null;
+			State next = sum.weightsPrimed ? computeNextState(state, prob, prefix, sum.weightReads) : null;
 			if (sum.weightsPrimed && next == null) {
 				return;
 			}
@@ -475,7 +475,7 @@ public class Updater<Value> extends PrismComponent
 			FactoredUpdate.Cond cond = (FactoredUpdate.Cond) node;
 			boolean b;
 			if (cond.conditionPrimed) {
-				State next = computeNextState(state, prob, prefix);
+				State next = computeNextState(state, prob, prefix, cond.condReads);
 				if (next == null) {
 					return;
 				}
@@ -491,7 +491,7 @@ public class Updater<Value> extends PrismComponent
 			// Evaluate the bounds (if they refer to primed variables, with the next values assigned in prefix)
 			EvaluateContext ecBounds;
 			if (unif.boundsPrimed) {
-				State next = computeNextState(state, prob, prefix);
+				State next = computeNextState(state, prob, prefix, unif.boundReads);
 				if (next == null) {
 					return;
 				}
@@ -542,12 +542,39 @@ public class Updater<Value> extends PrismComponent
 
 	/**
 	 * Compute the state resulting from applying some assignments in a state
-	 * (to evaluate primed variables in weights and conditions).
+	 * (to evaluate primed variables in weights and conditions), but only those
+	 * needed for the new values of the variables (with indices) in {@code needed}:
+	 * the others are not evaluated (so cannot cause errors, e.g., in a term with weight zero).
 	 * If this gives an error but the assignments have probability/rate {@code prob} zero
 	 * (null means 1), then they do not occur, so it is not an error, and null is returned.
 	 */
-	private State computeNextState(State state, Value prob, List<ExpressionAssignment> assignments) throws PrismLangException
+	private State computeNextState(State state, Value prob, List<ExpressionAssignment> assignments, BitSet needed) throws PrismLangException
 	{
+		// Find the variables needed, including those referred to primed by their values
+		BitSet vars = (BitSet) needed.clone();
+		boolean[] used = new boolean[assignments.size()];
+		boolean changed = true;
+		while (changed) {
+			changed = false;
+			for (int i = 0; i < assignments.size(); i++) {
+				ExpressionAssignment a = assignments.get(i);
+				if (!used[i] && vars.get(a.getVarIndex())) {
+					used[i] = true;
+					changed = true;
+					BitSet reads = primedReads.get(a);
+					if (reads != null) {
+						vars.or(reads);
+					}
+				}
+			}
+		}
+		List<ExpressionAssignment> usedAssignments = new ArrayList<>();
+		for (int i = 0; i < assignments.size(); i++) {
+			if (used[i]) {
+				usedAssignments.add(assignments.get(i));
+			}
+		}
+		assignments = usedAssignments;
 		State next = new State(state);
 		EvaluateContextStateAndNextState ecNext = new EvaluateContextStateAndNextState(modulesFile.getConstantValues(), state, next);
 		ecNext.setEvaluationMode(eval.evalMode());

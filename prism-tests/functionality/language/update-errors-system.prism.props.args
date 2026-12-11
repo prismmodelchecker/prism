@@ -1,0 +1,6 @@
+-m -const CASE=1
+-m -const CASE=2
+-m -const CASE=3
+-s -const CASE=1
+-s -const CASE=2
+-s -const CASE=3
