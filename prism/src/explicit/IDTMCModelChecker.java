@@ -31,7 +31,7 @@ import prism.PrismException;
 
 /**
  * Explicit-state model checker for interval discrete-time Markov chains (IDTMCs).
- * Actually just an instance of UDTMCModelChecker - kept for backwards compatability.
+ * Actually just an instance of UDTMCModelChecker - kept for backwards compatibility.
  */
 public class IDTMCModelChecker extends UDTMCModelChecker
 {
