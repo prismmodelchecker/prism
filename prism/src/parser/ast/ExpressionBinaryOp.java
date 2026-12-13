@@ -200,7 +200,15 @@ public class ExpressionBinaryOp extends Expression
 					throw new PrismLangException("Cannot apply " + getOperatorSymbol() + " to " + operand1.getType() + " and " + operand2.getType(), this);
 				}
 			}
-			return op == EQ ? eval1.equals(eval2) : !eval1.equals(eval2);
+			// Doubles are compared as in IEEE 754 (NaN is unequal to everything, 0.0 equals -0.0),
+			// which Double.equals() does not do
+			boolean equal;
+			if (eval1 instanceof Double && eval2 instanceof Double) {
+				equal = ((Double) eval1).doubleValue() == ((Double) eval2).doubleValue();
+			} else {
+				equal = eval1.equals(eval2);
+			}
+			return op == EQ ? equal : !equal;
 
 		// Division (always evaluates to a double)
 		case DIVIDE:
