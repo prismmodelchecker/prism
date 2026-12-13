@@ -67,6 +67,8 @@ import explicit.rewards.RewardsSimple;
 import param.Lumper.BisimType;
 import param.StateEliminator.EliminationOrder;
 import parser.EvaluateContext;
+import parser.EvaluateContext.EvalMode;
+import parser.EvaluateContextState;
 import parser.State;
 import parser.Values;
 import parser.ast.Expression;
@@ -317,7 +319,7 @@ final public class ParamModelChecker extends PrismComponent
 			regionOp = Region.IMPLIES;
 			break;
 		case ExpressionBinaryOp.IFF:
-			regionOp = Region.IMPLIES;
+			regionOp = Region.IFF;
 			break;
 		case ExpressionBinaryOp.OR:
 			regionOp = Region.OR;
@@ -394,7 +396,11 @@ final public class ParamModelChecker extends PrismComponent
 	RegionValues checkExpression(Model<?> model, Expression expr, BitSet needStates) throws PrismException
 	{
 		RegionValues res;
-		if (expr instanceof ExpressionUnaryOp) {
+		// An expression that can be evaluated on a state and does not involve parameters
+		// is evaluated exactly in each state (as in exact model construction)
+		if (isParameterFreeStateExpression(expr)) {
+			res = checkExpressionByEvaluation(model, expr, needStates);
+		} else if (expr instanceof ExpressionUnaryOp) {
 			res = checkExpressionUnaryOp(model, (ExpressionUnaryOp) expr, needStates);
 		} else if (expr instanceof ExpressionBinaryOp) {
 			res = checkExpressionBinaryOp(model, (ExpressionBinaryOp) expr, needStates);
@@ -428,6 +434,75 @@ final public class ParamModelChecker extends PrismComponent
 			throw new PrismNotSupportedException("Multi-objective model checking is not supported in the " + mode.engine());
 		} else {
 			res = checkExpressionAtomic(model, expr, needStates);
+		}
+		return res;
+	}
+
+	/**
+	 * Can {@code expr} be evaluated on a single state, without parameters?
+	 * (i.e., it contains no labels, P/R/S operators, etc., and no constants that are parameters)
+	 */
+	private boolean isParameterFreeStateExpression(Expression expr) throws PrismLangException
+	{
+		if (!expr.isProposition() || !expr.getAllLabels().isEmpty()) {
+			return false;
+		}
+		for (String constant : expr.getAllConstants()) {
+			if (functionFactory.hasVar(constant)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Evaluate an expression that can be evaluated on a single state, without parameters
+	 * (see {@link #isParameterFreeStateExpression(Expression)}), exactly in each of the states {@code needStates}.
+	 */
+	private RegionValues checkExpressionByEvaluation(Model<?> model, Expression expr, BitSet needStates) throws PrismException
+	{
+		int numStates = model.getNumStates();
+		List<State> statesList = model.getStatesList();
+		StateValues stateValues = new StateValues(numStates, model.getFirstInitialState());
+		boolean isBool = expr.getType() instanceof TypeBool;
+		for (int state = 0; state < numStates; state++) {
+			if (needStates.get(state)) {
+				EvaluateContext ec = new EvaluateContextState(constantValues, statesList.get(state)).setEvaluationMode(EvalMode.EXACT);
+				Object value = expr.evaluate(ec);
+				if (isBool) {
+					stateValues.setStateValue(state, (boolean) (Boolean) value);
+				} else {
+					stateValues.setStateValue(state, functionFactory.fromBigRational(BigRational.from(value)));
+				}
+			} else {
+				if (isBool) {
+					stateValues.setStateValue(state, false);
+				} else {
+					stateValues.setStateValue(state, functionFactory.getZero());
+				}
+			}
+		}
+		return regionFactory.completeCover(stateValues);
+	}
+
+	/**
+	 * Get the states of {@code needStates} in which the Boolean values {@code cond} are {@code value}
+	 * (for some region, if they depend on the parameters).
+	 * Used to evaluate an operand only in the states where it is needed (e.g. b in a & b),
+	 * as in other engines, which matters for errors.
+	 */
+	private BitSet restrictNeedStates(RegionValues cond, boolean value, BitSet needStates)
+	{
+		BitSet res = new BitSet();
+		for (int r = 0; r < cond.getNumRegions(); r++) {
+			StateValues vals = cond.getResult(r);
+			int numStates = vals.getNumStates();
+			for (int state = needStates.nextSetBit(0); state >= 0 && state < numStates; state = needStates.nextSetBit(state + 1)) {
+				StateValue val = vals.getStateValue(state);
+				if (!(val instanceof StateBoolean) || ((StateBoolean) val).getValue() == value) {
+					res.set(state);
+				}
+			}
 		}
 		return res;
 	}
@@ -492,9 +567,22 @@ final public class ParamModelChecker extends PrismComponent
 	protected RegionValues checkExpressionBinaryOp(Model<?> model, ExpressionBinaryOp expr, BitSet needStates) throws PrismException
 	{
 		RegionValues res1 = checkExpression(model, expr.getOperand1(), needStates);
-		RegionValues res2 = checkExpression(model, expr.getOperand2(), needStates);
+		// For =>, | and &, operand 2 is only needed where operand 1 does not decide the result
+		BitSet needStates2;
+		switch (expr.getOperator()) {
+		case ExpressionBinaryOp.IMPLIES:
+		case ExpressionBinaryOp.AND:
+			needStates2 = restrictNeedStates(res1, true, needStates);
+			break;
+		case ExpressionBinaryOp.OR:
+			needStates2 = restrictNeedStates(res1, false, needStates);
+			break;
+		default:
+			needStates2 = needStates;
+		}
+		RegionValues res2 = checkExpression(model, expr.getOperand2(), needStates2);
 		res1.clearNotNeeded(needStates);
-		res2.clearNotNeeded(needStates);
+		res2.clearNotNeeded(needStates2);
 
 		return res1.binaryOp(parserBinaryOpToRegionOp(expr.getOperator()), res2);
 	}
@@ -505,11 +593,14 @@ final public class ParamModelChecker extends PrismComponent
 	protected RegionValues checkExpressionITE(Model<?> model, ExpressionITE expr, BitSet needStates) throws PrismException
 	{
 		RegionValues resI = checkExpression(model, expr.getOperand1(), needStates);
-		RegionValues resT = checkExpression(model, expr.getOperand2(), needStates);
-		RegionValues resE = checkExpression(model, expr.getOperand3(), needStates);
+		// Each branch is only needed in the states where it is chosen
+		BitSet needStatesT = restrictNeedStates(resI, true, needStates);
+		BitSet needStatesE = restrictNeedStates(resI, false, needStates);
+		RegionValues resT = checkExpression(model, expr.getOperand2(), needStatesT);
+		RegionValues resE = checkExpression(model, expr.getOperand3(), needStatesE);
 		resI.clearNotNeeded(needStates);
-		resT.clearNotNeeded(needStates);
-		resE.clearNotNeeded(needStates);
+		resT.clearNotNeeded(needStatesT);
+		resE.clearNotNeeded(needStatesE);
 
 		return resI.ITE(resT, resE);
 	}
