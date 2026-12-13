@@ -83,6 +83,9 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	protected JDDVars allDDRowVars;
 	protected JDDVars allDDColVars;
 	protected JDDVars[] varDDRowVars;
+	// Whether to report errors in integer-valued operators (e.g. overflow) in the states of interest;
+	// not when translating expressions during model construction, where states may not be reachable
+	protected boolean reportIntegerErrors = true;
 
 	// The filter to be applied to the current property
 	protected prism.Filter currentFilter;
@@ -158,6 +161,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		this.constantValues = constantValues;
 		// Create dummy model
 		reach = null;
+		reportIntegerErrors = false;
 		ProbModel probModel = new ProbModel(JDD.Constant(0),  // trans
 		                      JDD.Constant(0),  // start
 		                      allDDRowVars.copy(), // allDDRowVars
@@ -254,6 +258,97 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 
 	@Override
 	public StateValues checkExpression(Expression expr, JDDNode statesOfInterest) throws PrismException
+	{
+		// For integer-valued operators/functions, check for errors (e.g. overflow) in the states of interest
+		if (reportIntegerErrors && canGiveIntegerError(expr)) {
+			JDDNode soi = statesOfInterest.copy();
+			StateValues res;
+			try {
+				res = checkExpressionNoIntegerCheck(expr, statesOfInterest);
+			} catch (PrismException e) {
+				JDD.Deref(soi);
+				throw e;
+			}
+			return checkIntegerResult(expr, res, soi);
+		}
+		return checkExpressionNoIntegerCheck(expr, statesOfInterest);
+	}
+
+	/**
+	 * Is {@code expr} an integer-valued operator or function whose evaluation can give an error
+	 * (overflow, negative exponent, modulo by a non-positive number, rounding a value that is not finite)?
+	 */
+	private static boolean canGiveIntegerError(Expression expr) throws PrismLangException
+	{
+		if (!(expr.getType() instanceof TypeInt)) {
+			return false;
+		}
+		if (expr instanceof ExpressionBinaryOp) {
+			return true;
+		}
+		if (expr instanceof ExpressionUnaryOp) {
+			return ((ExpressionUnaryOp) expr).getOperator() == ExpressionUnaryOp.MINUS;
+		}
+		if (expr instanceof ExpressionFunc) {
+			int f = ((ExpressionFunc) expr).getNameCode();
+			return f != ExpressionFunc.MIN && f != ExpressionFunc.MAX;
+		}
+		return false;
+	}
+
+	/**
+	 * Check the result {@code res} of evaluating an integer-valued operator/function {@code expr}:
+	 * values outside the range of int (including NaN, used to flag errors such as modulo by 0)
+	 * are an error if they occur in a (reachable) state of interest.
+	 * <br>[ REFS: <i>result</i>, DEREFS: res, statesOfInterest ]
+	 */
+	private StateValues checkIntegerResult(Expression expr, StateValues res, JDDNode statesOfInterest) throws PrismException
+	{
+		JDDNode inRange;
+		if (res instanceof StateValuesMTBDD) {
+			inRange = JDD.Interval(((StateValuesMTBDD) res).getJDDNode().copy(), Integer.MIN_VALUE, Integer.MAX_VALUE);
+		} else {
+			inRange = res.convertToStateValuesDV().getDoubleVector().getBDDFromInterval(Integer.MIN_VALUE, Integer.MAX_VALUE, allDDRowVars, odd);
+		}
+		JDDNode errors = JDD.And(statesOfInterest, JDD.Not(inRange));
+		if (reach != null) {
+			errors = JDD.And(errors, reach.copy());
+		}
+		if (errors.equals(JDD.ZERO)) {
+			JDD.Deref(errors);
+			return res;
+		}
+		res.clear();
+		// Report the error for one of the states
+		JDDNode stateDD = JDD.RestrictToFirst(errors, allDDRowVars);
+		State state = Model.convertBddToState(stateDD, allDDRowVars, varList);
+		JDD.Deref(stateDD);
+		List<String> varNames = new ArrayList<>();
+		for (int i = 0; i < varList.getNumVars(); i++) {
+			varNames.add(varList.getName(i));
+		}
+		String stateString = state.toString(varNames);
+		// Evaluate the expression in that state explicitly, to get the same error as the explicit engine
+		// (if it can be evaluated on a state, i.e., contains no labels, P operators, etc.)
+		if (expr.isProposition() && expr.getAllLabels().isEmpty()) {
+			try {
+				expr.evaluate(new EvaluateContextState(constantValues, state));
+			} catch (PrismLangException e) {
+				ASTElement where = e.getASTElement();
+				e.setASTElement(null);
+				throw new PrismLangException(e.getMessage() + " in state " + stateString, where == null ? expr : where);
+			}
+		}
+		throw new PrismLangException("Integer overflow or invalid argument in state " + stateString, expr);
+	}
+
+	/**
+	 * Model check an expression and return a vector result values over all states,
+	 * without checking for errors in integer-valued operators.
+	 * See {@link #checkExpression(Expression, JDDNode)}.
+	 * <br>[ REFS: <i>result</i>, DEREFS: statesOfInterest ]
+	 */
+	private StateValues checkExpressionNoIntegerCheck(Expression expr, JDDNode statesOfInterest) throws PrismException
 	{
 		StateValues res;
 
@@ -378,10 +473,12 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		DoubleVector dv2, dv3;
 
 		// Check operands recursively
+		// (each branch is only evaluated in the states where it is chosen,
+		// which matters for errors, e.g. in x>0 ? mod(y,x) : 0)
 		try {
 			res1 = checkExpression(expr.getOperand1(), statesOfInterest.copy());
-			res2 = checkExpression(expr.getOperand2(), statesOfInterest.copy());
-			res3 = checkExpression(expr.getOperand3(), statesOfInterest.copy());
+			res2 = checkExpression(expr.getOperand2(), restrictStatesOfInterest(statesOfInterest, res1, true));
+			res3 = checkExpression(expr.getOperand3(), restrictStatesOfInterest(statesOfInterest, res1, false));
 		} catch (PrismException e) {
 			if (res1 != null)
 				res1.clear();
@@ -417,6 +514,20 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	}
 
 	/**
+	 * Get the states of interest in which a Boolean expression, already evaluated to {@code cond},
+	 * has value {@code value} (or all states of interest, if {@code cond} is not stored symbolically).
+	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
+	 */
+	private JDDNode restrictStatesOfInterest(JDDNode statesOfInterest, StateValues cond, boolean value)
+	{
+		if (!(cond instanceof StateValuesMTBDD)) {
+			return statesOfInterest.copy();
+		}
+		JDDNode condDD = ((StateValuesMTBDD) cond).getJDDNode().copy();
+		return JDD.And(statesOfInterest.copy(), value ? condDD : JDD.Not(condDD));
+	}
+
+	/**
 	 * Check a binary operator.
 	 * The result will have valid results at least for the states of interest (use model.getReach().copy() for all reachable states)
 	 * <br>[ REFS: <i>result</i>, DEREFS: statesOfInterest ]
@@ -435,9 +546,23 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		}
 
 		// Check operands recursively
+		// (for =>, | and &, operand 2 is only evaluated in the states where
+		// operand 1 does not decide the result, which matters for errors, e.g. in x>0 & mod(y,x)=0)
 		try {
 			res1 = checkExpression(expr.getOperand1(), statesOfInterest.copy());
-			res2 = checkExpression(expr.getOperand2(), statesOfInterest.copy());
+			JDDNode statesOfInterest2;
+			switch (op) {
+			case ExpressionBinaryOp.IMPLIES:
+			case ExpressionBinaryOp.AND:
+				statesOfInterest2 = restrictStatesOfInterest(statesOfInterest, res1, true);
+				break;
+			case ExpressionBinaryOp.OR:
+				statesOfInterest2 = restrictStatesOfInterest(statesOfInterest, res1, false);
+				break;
+			default:
+				statesOfInterest2 = statesOfInterest.copy();
+			}
+			res2 = checkExpression(expr.getOperand2(), statesOfInterest2);
 		} catch (PrismException e) {
 			if (res1 != null)
 				res1.clear();
@@ -554,6 +679,29 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	}
 
 	/**
+	 * Evaluate an integer constant that is an operand of an expression checked in {@code statesOfInterest}.
+	 * As when evaluating in each state, an error is only reported if some (reachable) state of interest needs it:
+	 * if there is none, null is returned instead.
+	 * <br>[ DEREFS: <i>none</i> ]
+	 */
+	private Integer evaluateIntConstant(Expression expr, JDDNode statesOfInterest) throws PrismLangException
+	{
+		try {
+			return expr.evaluateInt(constantValues);
+		} catch (PrismLangException e) {
+			if (reportIntegerErrors) {
+				JDDNode needed = JDD.And(statesOfInterest.copy(), reach.copy());
+				boolean none = needed.equals(JDD.ZERO);
+				JDD.Deref(needed);
+				if (none) {
+					return null;
+				}
+			}
+			throw e;
+		}
+	}
+
+	/**
 	 * Check a relational operator (=, !=, >, >=, < <=).
 	 * The result will have valid results at least for the states of interest (use model.getReach().copy() for all reachable states)
 	 * <br>[ REFS: <i>result</i>, DEREFS: statesOfInterest ]
@@ -569,7 +717,6 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 
 		// var relop int
 		if (expr1 instanceof ExpressionVar && expr2.isConstant() && expr2.getType() instanceof TypeInt) {
-			JDD.Deref(statesOfInterest);
 
 			ExpressionVar e1;
 			Expression e2;
@@ -586,9 +733,19 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			// get some info on the variable
 			l = varList.getLow(v);
 			h = varList.getHigh(v);
+			// evaluate the constant (it is only needed in the states of interest)
+			Integer iObj;
+			try {
+				iObj = evaluateIntConstant(e2, statesOfInterest);
+			} finally {
+				JDD.Deref(statesOfInterest);
+			}
+			if (iObj == null) {
+				return new StateValuesMTBDD(JDD.Constant(0), model);
+			}
+			i = iObj;
 			// create dd
 			dd = JDD.Constant(0);
-			i = e2.evaluateInt(constantValues);
 			switch (op) {
 			case ExpressionBinaryOp.EQ:
 				if (i >= l && i <= h)
@@ -622,7 +779,6 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		}
 		// int relop var
 		else if (expr1.isConstant() && expr1.getType() instanceof TypeInt && expr2 instanceof ExpressionVar) {
-			JDD.Deref(statesOfInterest);
 
 			Expression e1;
 			ExpressionVar e2;
@@ -639,9 +795,19 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			// get some info on the variable
 			l = varList.getLow(v);
 			h = varList.getHigh(v);
+			// evaluate the constant (it is only needed in the states of interest)
+			Integer iObj;
+			try {
+				iObj = evaluateIntConstant(e1, statesOfInterest);
+			} finally {
+				JDD.Deref(statesOfInterest);
+			}
+			if (iObj == null) {
+				return new StateValuesMTBDD(JDD.Constant(0), model);
+			}
+			i = iObj;
 			// create dd
 			dd = JDD.Constant(0);
-			i = e1.evaluateInt(constantValues);
 			switch (op) {
 			case ExpressionBinaryOp.EQ:
 				if (i >= l && i <= h)
@@ -1200,7 +1366,12 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		StateValues vals = null;
 		try {
 			// Check operand recursively, using the filter as the states of interest
-			vals = checkExpression(expr.getOperand(), ddFilter.copy());
+			// (for "first", just the first state satisfying the filter, the only one whose value is used)
+			JDDNode ddOfInterest = ddFilter.copy();
+			if (op == FilterOperator.FIRST) {
+				ddOfInterest = JDD.RestrictToFirst(ddOfInterest, allDDRowVars);
+			}
+			vals = checkExpression(expr.getOperand(), ddOfInterest);
 		} catch (PrismException e) {
 			JDD.Deref(ddFilter);
 			JDD.Deref(statesOfInterest);
