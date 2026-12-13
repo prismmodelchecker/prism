@@ -1,0 +1,16 @@
+// Model for testing how expressions in properties are evaluated across states:
+// operands that are not needed (e.g. b in a & b where a is false) are not evaluated,
+// so give no error, and errors in states that are not needed are ignored.
+// x takes the values 0, 1, 2 (all reachable); y is always 3.
+// The parameter p is unused, but allows parametric model checking.
+
+dtmc
+
+const double p;
+
+module M
+  x : [0..2] init 0;
+  y : [0..4] init 3;
+  [] x<2 -> (x'=x+1);
+  [] x=2 -> true;
+endmodule

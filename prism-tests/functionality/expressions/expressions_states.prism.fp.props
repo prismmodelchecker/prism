@@ -1,0 +1,41 @@
+// Floating-point evaluation: integer overflow (int is 32-bit)
+
+// RESULT: Error:overflow
+filter(forall, y*(x+1)*1000000000>0);
+
+// Floating-point evaluation: NaN and infinity (IEEE 754) in state-dependent expressions,
+// with NaN on either side of each operator
+
+// RESULT: true
+filter(forall, (x-x)/0 != (x-x)/0);
+
+// RESULT: false
+filter(exists, (x-x)/0 = (x-x)/0);
+
+// RESULT: false
+filter(exists, (x-x)/0 < x | x < (x-x)/0 | (x-x)/0 >= x | x >= (x-x)/0 | (x-x)/0 <= x | x <= (x-x)/0);
+
+// RESULT: true
+filter(forall, max(x,(x-x)/0) != max(x,(x-x)/0) & max((x-x)/0,x) != max((x-x)/0,x));
+
+// RESULT: true
+filter(forall, min(x,(x-x)/0) != min(x,(x-x)/0) & min((x-x)/0,x) != min((x-x)/0,x));
+
+// RESULT: true
+filter(forall, (x+1)/0-(x+1)/0 != (x+1)/0-(x+1)/0);
+
+// RESULT: true
+filter(forall, x*0*((x+1)/0) != x*0*((x+1)/0));
+
+// log(0,b) is -infinity for b>1 and +infinity for b<1, and log(infinity,b) the opposite
+
+// RESULT: true
+filter(forall, log(x*0,2)<0 & log(x*0,0.5)>0);
+
+// RESULT: true
+filter(forall, log((x+1)/0,2)>0 & log((x+1)/0,0.5)<0);
+
+// Comparing doubles with a tolerance
+
+// RESULT: true
+filter(forall, max((x+0.1)+0.2-(x+0.3),(x+0.3)-((x+0.1)+0.2))<1e-6);

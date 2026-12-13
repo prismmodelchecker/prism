@@ -1,0 +1,15 @@
+// Model for testing the evaluation of expressions in properties (see the .props files).
+// Variable z is always 0: adding it to a literal makes an expression depend on the state,
+// so that it is evaluated by each engine's model checker, not just as a constant.
+// The parameter p is unused, but allows parametric model checking.
+
+dtmc
+
+const double p;
+
+module M
+  z : [0..1] init 0;
+  s : [0..1] init 0;
+  [] s=0 -> (s'=1);
+  [] s=1 -> true;
+endmodule

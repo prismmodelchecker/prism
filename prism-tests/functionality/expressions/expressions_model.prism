@@ -1,0 +1,19 @@
+// Expressions in a model: as in properties, the second operand of & and the unchosen
+// branch of ? : are only evaluated where needed, so mod(y,x) gives no error for x=0;
+// and a comparison with NaN is false (here, in a guard), in all engines.
+// x takes the values 0, 1, 2; y is always 3; z records mod(y,x) (or 0 for x=0).
+// The parameter p is unused, but allows parametric model checking.
+
+dtmc
+
+const double p;
+
+module M
+  x : [0..2] init 0;
+  y : [0..4] init 3;
+  z : [0..4] init 0;
+  w : bool init false;
+  [] x<2 -> (x'=x+1) & (z'=(x+1>0 ? mod(y,x+1) : 0));
+  [] x=2 & !(x>0 & mod(y,x)=0) -> true;
+  [] x=2 & (x-x)/0 < 1 -> (w'=true);
+endmodule

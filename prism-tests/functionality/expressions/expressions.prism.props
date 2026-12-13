@@ -1,0 +1,261 @@
+// Expressions whose value (or error) is the same in all engines and modes.
+// Each expression is tested as a constant property and as one depending on the state
+// (z is always 0), which is evaluated by each engine's model checker.
+
+// RESULT: 7
+3+4;
+
+// RESULT: 7
+(3+z)+(4+z);
+
+// RESULT: 7/2
+7/2;
+
+// RESULT: 7/2
+(7+z)/(2+z);
+
+// RESULT: -7/2
+-7/2;
+
+// RESULT: -7/2
+(-7+z)/(2+z);
+
+// RESULT: 1/3
+1/3;
+
+// RESULT: 1/3
+(1+z)/(3+z);
+
+// RESULT: Infinity
+1/0;
+
+// RESULT: Infinity
+(1+z)/(0+z);
+
+// RESULT: -Infinity
+-1/0;
+
+// RESULT: -Infinity
+(-1+z)/(0+z);
+
+// RESULT: NaN
+0/0;
+
+// RESULT: NaN
+(0+z)/(0+z);
+
+// RESULT: NaN
+0.0/0.0;
+
+// RESULT: NaN
+(0.0+z)/(0.0+z);
+
+// RESULT: 1024
+pow(2,10);
+
+// RESULT: 1024
+pow((2+z),(10+z));
+
+// RESULT: Error:negative exponent not allowed
+pow(2,-2);
+
+// RESULT: Error:negative exponent not allowed
+pow((2+z),(-2+z));
+
+// RESULT: 1/4
+pow(2.0,-2);
+
+// RESULT: 1/4
+pow((2.0+z),(-2+z));
+
+// RESULT: Error:negative exponent not allowed
+1.0+pow(2,-2);
+
+// RESULT: Error:negative exponent not allowed
+(1.0+z)+pow((2+z),(-2+z));
+
+// RESULT: -2147483647-1
+pow(-2,31);
+
+// RESULT: -2147483647-1
+pow((-2+z),(31+z));
+
+// RESULT: 1
+pow(0,0);
+
+// RESULT: 1
+pow((0+z),(0+z));
+
+// RESULT: Infinity
+pow(0.0,-1);
+
+// RESULT: Infinity
+pow((0.0+z),(-1+z));
+
+// RESULT: 512
+2^3^2;
+
+// RESULT: 512
+(2+z)^(3+z)^(2+z);
+
+// RESULT: 1/2
+2.0^-1;
+
+// RESULT: 1/2
+(2.0+z)^(-1+z);
+
+// RESULT: 1
+mod(7,3);
+
+// RESULT: 1
+mod((7+z),(3+z));
+
+// RESULT: 2
+mod(-7,3);
+
+// RESULT: 2
+mod((-7+z),(3+z));
+
+// RESULT: Error:attempt to compute modulo
+mod(7,-3);
+
+// RESULT: Error:attempt to compute modulo
+mod((7+z),(-3+z));
+
+// RESULT: Error:attempt to compute modulo
+mod(7,0);
+
+// RESULT: Error:attempt to compute modulo
+mod((7+z),(0+z));
+
+// RESULT: 2
+floor(2.5);
+
+// RESULT: 2
+floor((2.5+z));
+
+// RESULT: -3
+floor(-2.5);
+
+// RESULT: -3
+floor((-2.5+z));
+
+// RESULT: -2
+ceil(-2.5);
+
+// RESULT: -2
+ceil((-2.5+z));
+
+// RESULT: 3
+round(2.5);
+
+// RESULT: 3
+round((2.5+z));
+
+// RESULT: -2
+round(-2.5);
+
+// RESULT: -2
+round((-2.5+z));
+
+// RESULT: 0
+round(-0.5);
+
+// RESULT: 0
+round((-0.5+z));
+
+// RESULT: Error:floor
+floor(0.0/0.0);
+
+// RESULT: Error:floor
+floor((0.0+z)/(0.0+z));
+
+// RESULT: Error:floor
+floor(1.0/0.0);
+
+// RESULT: Error:floor
+floor((1.0+z)/(0.0+z));
+
+// RESULT: 1
+min(1,2.5);
+
+// RESULT: 1
+min((1+z),(2.5+z));
+
+// RESULT: 5/2
+max(1,2.5);
+
+// RESULT: 5/2
+max((1+z),(2.5+z));
+
+// RESULT: -2
+min(3,-2,5);
+
+// RESULT: -2
+min((3+z),(-2+z),(5+z));
+
+// RESULT: true
+3=3.0;
+
+// RESULT: true
+(3+z)=(3.0+z);
+
+// RESULT: true
+1/3=2/6;
+
+// RESULT: true
+(1+z)/(3+z)=(2+z)/(6+z);
+
+// RESULT: true
+0.0=-0.0;
+
+// RESULT: true
+(0.0+z)=(-0.0+z);
+
+// RESULT: false
+0.0/0.0<1.0;
+
+// RESULT: false
+(0.0+z)/(0.0+z)<(1.0+z);
+
+// RESULT: true
+1.0/0.0>1e308;
+
+// RESULT: true
+(1.0+z)/(0.0+z)>(1e308+z);
+
+// RESULT: 1
+true ? 1 : 2.5;
+
+// RESULT: 1
+true ? (1+z) : (2.5+z);
+
+// RESULT: 2
+false ? mod(1,0) : 2;
+
+// RESULT: 2
+false ? mod((1+z),(0+z)) : (2+z);
+
+// RESULT: false
+false & mod(1,0)=0;
+
+// RESULT: false
+false & mod((1+z),(0+z))=(0+z);
+
+// RESULT: true
+true | mod(1,0)=0;
+
+// RESULT: true
+true | mod((1+z),(0+z))=(0+z);
+
+// RESULT: true
+false => mod(1,0)=0;
+
+// RESULT: true
+false => mod((1+z),(0+z))=(0+z);
+
+// RESULT: Error:negative exponent not allowed
+2^-2;
+
+// RESULT: Error:negative exponent not allowed
+(2+z)^(-2+z);

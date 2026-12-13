@@ -1,0 +1,12 @@
+// z is mod(3,1)=0, then mod(3,2)=1
+
+// RESULT: 1
+P=? [ F x=2 & z=1 ];
+
+// The guard with NaN is false, so w is never true
+
+// RESULT: 0
+P=? [ F w ];
+
+// RESULT: 3
+filter(count, true);

@@ -1,0 +1,73 @@
+// Operands not needed are not evaluated, so mod(y,x) gives no error for x=0
+
+// RESULT: true
+filter(forall, x>0 => mod(y,x)>=0);
+
+// RESULT: true
+filter(forall, x=0 | mod(y,x)>=0);
+
+// RESULT: true
+filter(forall, x=0 | (x>0 & mod(y,x)>=0));
+
+// RESULT: true
+filter(forall, (x>0 ? mod(y,x) : 0)>=0);
+
+// RESULT: true
+filter(forall, (x=0 ? 0 : mod(y,x))>=0);
+
+// RESULT: 1
+P=? [ F x>0 & mod(y,x)=1 ];
+
+// RESULT: true
+filter(forall, mod(y,x)>=0, x>0);
+
+// But otherwise, an error in a (needed) reachable state is reported
+
+// RESULT: Error:modulo
+filter(forall, mod(y,x)>=0);
+
+// RESULT: Error:modulo
+P=? [ F mod(y,x)=0 ];
+
+// RESULT: Error:negative exponent
+filter(forall, pow(2,x-1)>0);
+
+// RESULT: Error:floor
+filter(forall, floor((x-1)/0)>0);
+
+// A property itself is only evaluated in the initial state (x=0), so mod(3,0) for x=1 is not
+
+// RESULT: true
+mod(3,1-x)=0;
+
+// The same for operands that are constants compared with a variable
+
+// RESULT: true
+filter(forall, x=0 | x=mod(1,0), x=0);
+
+// RESULT: true
+filter(forall, x=0 | mod(1,0)=x, x=0);
+
+// filter(first, ...) only evaluates its operand in the first state satisfying the filter (x=0)
+
+// RESULT: 0
+filter(first, mod(1,1-x), true);
+
+// Operands are not needed where a P operator decides the result
+
+// RESULT: true
+filter(forall, (P>=0 [ F x=1 ]) | mod(1,x)=0);
+
+// RESULT: true
+filter(forall, ((P>=0 [ F x=1 ]) ? 1 : mod(1,x))=1);
+
+// <=>
+
+// RESULT: false
+false<=>true;
+
+// RESULT: true
+filter(forall, (x=1)<=>(x+1=2));
+
+// RESULT: true
+filter(forall, ((x=1)<=>(x=2)) = (x=0));

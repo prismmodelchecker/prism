@@ -1,0 +1,4 @@
+-ex -const p=0.5
+-m -const p=0.5
+-s -const p=0.5
+-h -const p=0.5
