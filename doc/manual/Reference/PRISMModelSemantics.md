@@ -136,25 +136,24 @@ For a Boolean expression $g$, we write $s\models g$ to mean that $\llbracket g\r
 ## Updates
 
 Transitions between states are defined by **updates**, which specify how variables change and the likelihood of this happening.
-An update $u$ takes the following form (see the [syntax reference](PRISMLanguageSyntax.md#updates)):
+An update $u$ takes one of the following forms (see the [syntax reference](PRISMLanguageSyntax.md#updates)),
+which can be nested:
 
 ```prism
-p1:u1 + ... + pn:un        // a weighted sum
-```
-
-where each $p_i$ is an expression defining a **weight** (usually a **probability**)
-and each $u_i$ is a list of assignments to distinct variables, or is empty:
-
-```prism
-(v1'=e1) & ... & (vk'=ek)  // assignments
 true                       // the empty update
+v'=e                       // an assignment
+(v1',...,vk')=e            // a tuple assignment
+u1 & u2                    // a product (or conjunction)
+p1:u1 + ... + pn:un        // a weighted sum
+c ? u1 : u2                // a conditional update
 ```
 
-where the $e_j$ are expressions giving new values for variables.
-If there is just one term, its weight can be omitted: $u_1$ is the same as $1{:}u_1$.
+where the $e$ are expressions giving new values for variables (possibly as distributions),
+each $p_i$ is an expression defining a **weight** (usually a **probability**)
+and $c$ is a Boolean expression.
 
 These expressions can refer to any variable in the model
-(e.g., an update `(x'=z+1)`, where `z` is a variable from another module).
+(e.g., an update `x'=z+1`, where `z` is a variable from another module).
 So, the semantics of an update $u$ defines, for any **source state** $s \in S$,
 a function $\llbracket u \rrbracket_s$ giving the weight (probability) $\llbracket u \rrbracket_s(s')$
 of a transition to each **target state** $s'$ if $u$ were applied in $s$:
@@ -164,44 +163,124 @@ $$\llbracket u \rrbracket_s : S \rightarrow \mathbb{R}_{\geq 0}$$
 This is usually a probability distribution over target states.
 The exception is for CTMCs, where the weights are rates, which do not need to sum to one.
 
+We write $\mathit{asg}(u)\subseteq V$ for the set of variables that are assigned *anywhere* in update $u$.
+For a product $u_1\,\&\,u_2$ (e.g. `(x'=1)&(y'=0.5:2+0.5:3)`),
+we require that $\mathit{asg}(u_1)$ and $\mathit{asg}(u_2)$ are disjoint.
+For a weighted sum or conditional update $u$, there are no such restrictions,
+but $\mathit{asg}(u)$ is the union of the sets $\mathit{asg}(u_i)$ for its component updates $u_i$.
+So, e.g., `0.2:x'=1 + 0.8:y'=2` and `z=1 ? (x'=1) : (y'=2)` are both
+considered to be updates over `x` and `y`, even though they never update them both.
+
 A variable that is not assigned keeps its value
 and a variable $v$ in an expression refers to its value in the source state, before any variable changes.
 So, for example, assuming three variables `x`, `y` and `z`,
 the update `(x'=x+1)&(y'=x)` increments `x`, sets `y` to the old value of `x` and leaves `z` unchanged.
 
+An expression in an update can also contain a [primed variable](../ThePRISMLanguage/ModulesAndCommands.md#primed-variables) $v'$,
+which refers to the new value of $v$, i.e., its value in the target state.
+With `(x'=x+1)&(y'=x')`, `y` is set to the new value of `x`.
+We write $\llbracket e\rrbracket_{s,s'}$ for the value of an expression $e$
+in which each unprimed variable $v$ has value $s(v)$ and each primed variable $v'$ has value $s'(v)$.
+If $e$ has no primed variables, this is just $\llbracket e\rrbracket_s$.
+
+The value $e$ on the right-hand side of an assignment is always evaluated as a **distribution**,
+as defined in the [expression semantics](PRISMExpressionSemantics.md#distributions):
+if $e$ is a single value, it is [converted](PRISMExpressionSemantics.md#distribution-conversion)
+to the distribution that gives this value probability 1.
+So $\llbracket e\rrbracket_{s,s'}(d)$ is the probability with which the value $d$ is assigned.
+For a tuple assignment, $d$ is a tuple $(d_1,\dots,d_k)$.
+
 ### Semantics of updates
 
-For a list of assignments $u_i = (v_1'=e_1)\,\&\dots\&\,(v_k'=e_k)$, we write $s[u_i]$
-for the state that results from applying $u_i$ in state $s$:
+We define $\llbracket u \rrbracket_s$ recursively, over the structure of $u$.
+Each part $u$ of an update is evaluated with respect to a **scope**: a set $X\supseteq\mathit{asg}(u)$ of variables whose new values it must determine.
+Any that it does not assign are left unchanged.
+A whole update $u$ is evaluated with the set $V$ of all variables as its scope, so its semantics is $\llbracket u\rrbracket_s=\llbracket u\rrbracket^V_s$.
+The semantics of $u$ for scope $X$ is a function $\llbracket u\rrbracket^X_s : S\to\mathbb{R}_{\geq 0}$, defined as follows:
 
 $$
-s[u_i](v)=
+\begin{aligned}
+\llbracket \mathtt{true}\rrbracket^X_s(s') &= \mathbf{1}_X(s')\\
+\llbracket v'=e\rrbracket^X_s(s') &= \llbracket e\rrbracket_{s,s'}(s'(v))\cdot\mathbf{1}_{X\setminus\{v\}}(s')\\
+\llbracket (v_1',\dots,v_k')=e\rrbracket^X_s(s') &= \llbracket e\rrbracket_{s,s'}(s'(v_1),\dots,s'(v_k))\cdot\mathbf{1}_{X\setminus\{v_1,\dots,v_k\}}(s')\\
+\llbracket u_1\,\&\,u_2\rrbracket^X_s(s') &= \llbracket u_1\rrbracket^{X_1}_s(s')\cdot\llbracket u_2\rrbracket^{X\setminus X_1}_s(s') \quad\text{where }X_1=\mathit{asg}(u_1)\\
+\llbracket p_1{:}u_1+\dots+p_n{:}u_n\rrbracket^X_s(s') &= \textstyle\sum_{i=1}^{n} \llbracket p_i\rrbracket_{s,s'}\cdot\llbracket u_i\rrbracket^X_s(s')\\
+\llbracket c\,?\,u_1:u_2\rrbracket^X_s(s') &=
 \begin{cases}
-\llbracket e_j\rrbracket_s & \text{if }v=v_j \text{ for some } j,\\
-s(v) & \text{otherwise.}
+\llbracket u_1\rrbracket^X_s(s') & \text{if }\llbracket c\rrbracket_{s,s'}=\mathrm{true},\\
+\llbracket u_2\rrbracket^X_s(s') & \text{otherwise}
 \end{cases}
+\end{aligned}
 $$
 
-If $u_i$ is `true`, then $s[u_i]=s$.
-The semantics $\llbracket u \rrbracket_s$ of an update $u=p_1{:}u_1+\dots+p_n{:}u_n$ is then:
+where $\mathbf{1}_X : S\to\{0,1\}$ checks that the variables in $X$ are unchanged:
+$\mathbf{1}_X(s')=1$ if $s'(v)=s(v)$ for all $v\in X$, and $\mathbf{1}_X(s')=0$ otherwise.
+
+The two sides of a product `&` split the scope between them,
+whereas each term of a weighted sum, and each branch of a conditional update, is evaluated with the whole scope.
+So a variable that is assigned in one term of a sum, but not in another, is left unchanged by the latter.
+The summation in the weighted sum rule means that the weights for updates leading to the same target state are added together.
+
+<a id="updates-without-primed-variables"></a>
+**Without primed variables** appearing in weights $p_i$, conditions $c$ or assigned values $e$,
+each update $u$ depends only on the source state $s$.
+The recursive definition can then be simplified, directly combining whole functions:
+
+$$
+\begin{aligned}
+\llbracket \mathtt{true}\rrbracket^X_s &= \mathbf{1}_X\\
+\llbracket v'=e\rrbracket^X_s &= [v\mapsto\llbracket e\rrbracket_s]\otimes\mathbf{1}_{X\setminus\{v\}}\\
+\llbracket (v_1',\dots,v_k')=e\rrbracket^X_s &= [(v_1,\dots,v_k)\mapsto\llbracket e\rrbracket_s]\otimes\mathbf{1}_{X\setminus\{v_1,\dots,v_k\}}\\
+\llbracket u_1\,\&\,u_2\rrbracket^X_s &= \llbracket u_1\rrbracket^{X_1}_s\otimes\llbracket u_2\rrbracket^{X\setminus X_1}_s \quad\text{where }X_1=\mathit{asg}(u_1)\\
+\llbracket p_1{:}u_1+\dots+p_n{:}u_n\rrbracket^X_s &= \textstyle\sum_{i=1}^{n} \llbracket p_i\rrbracket_s\cdot\llbracket u_i\rrbracket^X_s\\
+\llbracket c\,?\,u_1:u_2\rrbracket^X_s &=
+\begin{cases}
+\llbracket u_1\rrbracket^X_s & \text{if }\llbracket c\rrbracket_s=\mathrm{true},\\
+\llbracket u_2\rrbracket^X_s & \text{otherwise}
+\end{cases}
+\end{aligned}
+$$
+
+where:
+
+- $[v\mapsto\mu]$ gives the new value of $v$ the distribution $\mu$, i.e., $[v\mapsto\mu](s')=\mu(s'(v))$, and similarly for tuples;
+- $f\otimes g$ is the **product** of two functions $f,g:S\to\mathbb{R}_{\geq 0}$, i.e., $(f\otimes g)(s')=f(s')\cdot g(s')$;
+- sums of functions, and their multiplication by a number, are also defined separately for each $s'$.
+
+If weights are probabilities, then $\otimes$ is the usual product of independent distributions.
+This is the form of a **sum-product network**: the leaves are distributions for individual variables (or tuples),
+products combine distributions over disjoint sets of variables, and sums are mixtures of distributions over the same set.
+
+An even simpler common case is an update $u=p_1{:}u_1+\dots+p_n{:}u_n$ without primed variables,
+where each $u_i$ is a list of assignments $(v_1'=e_1)\,\&\dots\&\,(v_k'=e_k)$ of single values.
+Then each $u_i$ leads to one state, which we write $s[u_i]$, in which each $v_j$ has value $\llbracket e_j\rrbracket_s$
+and the other variables are unchanged. The definition then simplifies to:
 
 $$
 \llbracket u \rrbracket_s (s')=\sum_{i:\,s[u_i] = s'}\llbracket p_i\rrbracket_s.
 $$
 
-The summation means that the weights for terms leading to the same target state are added together.
-
 ### Conditions on updates
 
-For each update $u$ of a command that is enabled in a reachable state $s$, the conditions below must hold.
+For each update $u$ of a command that is enabled in a reachable state $s$, the conditions below must hold,
+as well as the [constraints on primed variables](PRISMLanguageSyntax.md#updates), which do not depend on $s$.
+The conditions apply to the parts of $u$ that are **used**, which is all of it except for
+the branches of `? :` that are not taken, and only for the next values that the rest of the update gives (even with probability zero):
+in `(x'=1) & (y'=unif([1..x']))`, the range of `unif` is only used with `x'=1`.
 
 - Weights are non-negative and finite.
-- For probabilities (in all model types except CTMCs), the weights add up to one.
+- For probabilities (in all model types except CTMCs), the weights in each weighted sum add up to one.
 - For rates (in CTMCs), $\llbracket u \rrbracket_s(s')$ is positive for some $s'$.
+- In all model types, each distribution in the value of an assignment is
+  [valid](PRISMExpressionSemantics.md#distributions): its probabilities sum to one, and the range of each `unif` is not empty.
 - Each value that is assigned to a variable with non-zero weight is in the variable's domain
   (a term of a sum with weight zero gives no transition).
 
 Except in CTMCs, these conditions ensure that $\llbracket u \rrbracket_s \in \mathrm{Dist}(S)$.
+This relies on the dependencies between primed variables not being cyclic: the new values of the variables can then be determined one at a time,
+in an order that respects the dependencies, each with a distribution that depends only on those before it.
+The order is not the order in which the update is written:
+`(y'=x')&(x'=1)` is the same as `(x'=1)&(y'=x')`.
 
 PRISM checks the weights when it builds the model and reports an error if they are invalid
 (see "[Probability/rate checks](../ConfiguringPRISM/OtherOptions.md#probabilityrate-checks)" for how to change these checks).
@@ -275,13 +354,17 @@ $$
 
 As for modules, $\llbracket \mathcal{P} \rrbracket_s$ is a multiset: each combination of commands gives a separate element.
 
-For two updates $u=p_1{:}u_1 + \dots + p_n{:}u_n$ and $v=q_1{:}v_1 + \dots + q_l{:}v_l$,
-the combined update $u\,\&\,v$ is the weighted sum with a term $(p_i\cdot q_j) : (u_i \,\&\, v_j)$ for each pair of their terms.
+The semantics of a combined update is as defined [above](#semantics-of-updates).
+For the updates $u$ and $v$ of two modules, it is the product of their individual semantics:
+$\llbracket u\,\&\,v\rrbracket_s=\llbracket u\rrbracket^{X}_s\otimes\llbracket v\rrbracket^{V\setminus X}_s$ where $X=\mathit{asg}(u)$.
+If $u$ and $v$ are weighted sums $p_1{:}u_1 + \dots + p_n{:}u_n$ and $q_1{:}v_1 + \dots + q_l{:}v_l$,
+this is equivalent to a sum with a term $(p_i\cdot q_j) : (u_i \,\&\, v_j)$ for each pair of their terms.
 So probabilities are multiplied and, in CTMCs, so are rates
 (which is why it is common to make all but one of the modules [*passive*](../ThePRISMLanguage/CompositionAndSynchronisation.md#composition-ctmcs), with rate 1).
-The two updates always assign disjoint sets of variables, as `&` requires,
+The two updates are independent, unless one refers to [primed variables](../ThePRISMLanguage/CompositionAndSynchronisation.md#synchronisation-primed) that the other assigns.
+They always assign disjoint sets of variables, as `&` requires,
 because synchronising commands can only assign local variables of their own module.
-The order in which updates are combined does not matter.
+Since $\otimes$ is associative and commutative, the order in which updates are combined does not matter.
 
 PRISM also allows the parallel composition of modules to be defined in more complex ways, using the `system ... endsystem` construct:
 see "[System composition](#system-composition)" below.
@@ -516,8 +599,10 @@ $$\llbracket M_i \rrbracket_s = \{\!\{ (a,\llbracket g\rrbracket_s,u) \mid (a,g,
 [Parallel composition](#parallel-composition) is as described above,
 with the enabling conditions of synchronising commands combined by conjunction.
 The semantics $\llbracket u \rrbracket_s$ of an update $u$ is also as described [above](#updates),
-except that it is a distribution over pairs $(Y,s')$.
-For each term of $u$, $s'$ gives the new values of the location variables and $Y$ is the set of clocks that are reset.
+except that it is a distribution over pairs $(Y,s')$,
+where $s'$ gives the new values of the location variables and $Y$ is the set of clocks that are reset.
+So, in the definition of $\llbracket u\rrbracket^X_s$, an assignment to a clock $x$ requires that $x\in Y$,
+and a clock in $X$ is unchanged if $x\not\in Y$.
 Then, if for each action $a$, $\llbracket \mathcal{P} \rrbracket_s$ contains at most one $a$-labelled triple:
 
 $$
@@ -621,16 +706,39 @@ is described in the [uncertain models guide](../ModelTypes/UncertainModels.md#pr
 
 In a PRISM model, some weights in updates are closed intervals $[\ell,h]$ instead of probabilities,
 and a probability $p$ is treated as the interval $[p,p]$.
-So an update $u = [\ell_1,h_1]{:}u_1 + \dots + [\ell_n,h_n]{:}u_n$ no longer gives a single distribution for each state $s$,
-but a set $\llbracket u\rrbracket_s$ of them, one for each way of choosing a probability from each interval, such that they sum to one:
+So an update $u$ no longer gives a single distribution for each state $s$, but a set $\llbracket u\rrbracket_s$ of them.
+Without primed variables, this is defined by the same recursion over whole functions as [above](#updates-without-primed-variables),
+except that $\llbracket u\rrbracket^X_s$ is now a set of functions,
+and $\llbracket e\rrbracket_s$ is the set of distributions that a value $e$ can represent.
+There is one function for each way of choosing from the sets for the parts of an update:
 
 $$
-\llbracket u\rrbracket_s = \textstyle\big\{\, \mu\in\mathrm{Dist}(S) \,\mid\, \mu(s')=\sum_{i:\,s[u_i]=s'} p_i,\ \llbracket\ell_i\rrbracket_s\leq p_i\leq\llbracket h_i\rrbracket_s,\ \sum_{i=1}^{n}p_i=1 \,\big\}
+\begin{aligned}
+\llbracket v'=e\rrbracket^X_s &= \{\, [v\mapsto\mu]\otimes\mathbf{1}_{X\setminus\{v\}} \mid \mu\in\llbracket e\rrbracket_s \,\}\\
+\llbracket u_1\,\&\,u_2\rrbracket^X_s &= \{\, f_1\otimes f_2 \mid f_1\in\llbracket u_1\rrbracket^{X_1}_s,\ f_2\in\llbracket u_2\rrbracket^{X\setminus X_1}_s \,\} \quad\text{where }X_1=\mathit{asg}(u_1)\\
+\llbracket [\ell_1,h_1]{:}u_1+\dots+[\ell_n,h_n]{:}u_n\rrbracket^X_s &= \textstyle\big\{\, \sum_{i=1}^{n} p_i\cdot f_i \,\mid\, \llbracket\ell_i\rrbracket_s\leq p_i\leq\llbracket h_i\rrbracket_s,\ \sum_{i=1}^{n}p_i=1,\ f_i\in\llbracket u_i\rrbracket^X_s \,\big\}
+\end{aligned}
 $$
 
-PRISM represents this set using a pair of functions
+and similarly for tuple assignments; `true` gives just the set $\{\mathbf{1}_X\}$, and `? :` is as before.
+So the probabilities in the two sides of a product, such as the updates of two synchronising modules, are chosen independently.
+
+With primed variables, the parts of an update are evaluated using the new values in each target state, as [above](#semantics-of-updates),
+but the choice of probabilities is the same for all target states.
+The exception is when the weights of a sum (or of a distribution in a value) themselves refer to primed variables:
+then the probabilities $p_i$ are chosen separately for each combination of values of those variables.
+For example, in `(x' = 0.5:0 + 0.5:1) & ([0.1+0.2*x',0.3+0.2*x']:(y'=0) + [0.4,0.9]:(y'=1))`,
+there is one choice for when the new value of `x` is 0, and another for when it is 1.
+
+PRISM does not represent this set exactly. Instead, it uses a pair of functions
 $\llbracket u \rrbracket^\ell_s$ and $\llbracket u \rrbracket^h_s$,
-giving lower and upper bounds for each target state $s'$:
+giving lower and upper bounds for each target state $s'$.
+Each is defined in the same way as for a single distribution,
+using the lower bound $\ell$ of every weight (including those in distributions) for $\llbracket u \rrbracket^\ell_s$,
+and the upper bound $h$ for $\llbracket u \rrbracket^h_s$.
+So the bounds are added when several terms of a sum lead to the same successor,
+and multiplied in products and for nested weights.
+For example, for a sum $u = [\ell_1,h_1]{:}u_1 + \dots + [\ell_n,h_n]{:}u_n$ in which each $u_i$ leads to a single state $s[u_i]$:
 
 $$
 \llbracket u \rrbracket^\ell_s(s') = \sum_{i:\,s[u_i]=s'} \llbracket \ell_i \rrbracket_s
@@ -638,33 +746,35 @@ $$
 \llbracket u \rrbracket^h_s(s') = \sum_{i:\,s[u_i]=s'} \llbracket h_i \rrbracket_s
 $$
 
-The distributions within these bounds are exactly those in $\llbracket u\rrbracket_s$.
+In this case, the distributions within these bounds are exactly those in $\llbracket u\rrbracket_s$.
 
 For an update of a command enabled in a reachable state $s$,
-the [conditions on weights](#conditions-on-updates) are replaced by the following:
+the [conditions on weights](#conditions-on-updates) are replaced by the following,
+for each weighted sum and each distribution that is used, with weights $[\ell_1,h_1],\dots,[\ell_n,h_n]$:
 
-- the bounds are non-negative, with $\llbracket\ell_i\rrbracket_s\leq \llbracket h_i\rrbracket_s$ for each $i$
-- the bounds admit at least one distribution: $\sum_i \llbracket\ell_i\rrbracket_s \leq 1 \leq \sum_i \llbracket h_i\rrbracket_s$
+- the bounds are non-negative and finite, with $\ell_i\leq h_i$ for each $i$
+- the bounds admit at least one distribution: $\sum_i \ell_i \leq 1 \leq \sum_i h_i$
 
 Since a probability is at most 1, the upper bounds of the model are capped at 1: below, we write
 $\min(1,\llbracket u \rrbracket^h_s)$ for the function mapping each $s'$ to $\min(1,\llbracket u \rrbracket^h_s(s'))$.
 
-When modules synchronise, the bounds for the weights of a combined update $u\,\&\,v$ are the products of those for $u$ and $v$.
-If the probabilities for the two modules are chosen independently,
-every resulting distribution lies within these bounds but, in general, so do others,
+For a product, the bounds are $\llbracket u_1\rrbracket^{\ell}_s\otimes\llbracket u_2\rrbracket^{\ell}_s$
+and $\llbracket u_1\rrbracket^{h}_s\otimes\llbracket u_2\rrbracket^{h}_s$ (each with the scopes above).
+Every distribution in $\llbracket u\rrbracket_s$ lies within them but, in general, so do others,
 so the bounds over-approximate independent uncertainty.
-For example, if two modules synchronise using the commands:
+For example, if `x` and `y` are both initially 0, the update:
 
 ```prism
-[a] true -> [0.4,0.6]:(x'=0) + [0.4,0.6]:(x'=1);
-[a] true -> [0.4,0.6]:(y'=0) + [0.4,0.6]:(y'=1);
+([0.4,0.6]:(x'=0) + [0.4,0.6]:(x'=1)) & ([0.4,0.6]:(y'=0) + [0.4,0.6]:(y'=1))
 ```
 
-the bounds are $[0.16,0.36]$ for each of the four target states. These allow, for states
+gives the bounds $[0.16,0.36]$ for each of the four target states. These allow, for states
 $(0,0)$, $(0,1)$, $(1,0)$ and $(1,1)$, the probabilities:
 
 - $0.34, 0.16, 0.16, 0.34$, where the new values of `x` and `y` are correlated;
 - $0.36, 0.32, 0.16, 0.16$, where `x` is 0 with probability $0.68$, which is outside its own interval.
+
+The same applies to intervals nested within other weights.
 
 For an IMDP, as for an [MDP](#transition-semantics), if for each action $a$,
 $\llbracket \mathcal{P} \rrbracket_s$ contains at most one $a$-labelled pair $(a,u)$, then
@@ -689,7 +799,7 @@ A [labelled transition system](../ModelTypes/Non-probabilisticModels.md) (LTS) i
 
 - $T \subseteq S\times A\times S$ is a transition relation
 
-A PRISM model is an LTS if it has no model type keyword and none of its updates has a weight
+A PRISM model is an LTS if it has no model type keyword and none of its updates has a weight or distribution
 (see "[PRISM models](#prism-models)").
 Then each update $u$ has exactly one successor in each state,
 the only state $s'$ with $\llbracket u \rrbracket_s(s')=1$, and the transitions are:

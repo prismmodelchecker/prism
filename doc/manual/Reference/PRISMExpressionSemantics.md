@@ -32,6 +32,9 @@ The type of an expression comes from its parts:
   a query with a bound, such as `P>0.5 [ ... ]`, is a `bool`,
   and so is a label, such as `"goal"` or `"init"`.
 
+[Updates](PRISMLanguageSyntax.md#updates) can also use expressions that are not of these types:
+see [distributions, ranges and tuples](#distributions).
+
 <a id="type-conversions"></a>
 ### Type conversions
 
@@ -138,12 +141,20 @@ only as much as they need, from left to right:
 
 So an operand that is not evaluated cannot cause an error, and `x>0 & mod(y,x)=0` is safe when `x` is 0.
 
+<a id="primed-variables"></a>
+In [updates](PRISMLanguageSyntax.md#updates), an expression can also refer to a
+[primed variable](../ThePRISMLanguage/ModulesAndCommands.md#primed-variables) `x'`, which has the same type as `x`.
+Its value is the new value of `x`, i.e., its value in the state that the transition leads to,
+whereas an unprimed `x` is its value in the state that the transition leaves.
+If the update does not assign `x`, these are the same.
+The [model semantics reference](PRISMModelSemantics.md#updates) defines this precisely.
+
 <a id="operators"></a>
 ## Operators
 
 We now explain the typing rules and semantics of the PRISM language's **operators**,
 and then its built-in **functions**, focusing on the core types `bool`, `int` and `double`.
-A subsequent section describes how [clocks](#clocks) are handled.
+Subsequent sections describe how other types (e.g., [distributions](#distributions) and [clocks](#clocks)) are handled.
 
 In the tables below, "number" means `int` or `double`.
 Where an operator takes two numbers and one is a `double`, the other is [converted](#type-conversions) to a `double` first.
@@ -238,7 +249,79 @@ In [exact evaluation](#exact), `log` is an error.
 <a id="other-functions"></a>
 ### Other functions
 
+The function `unif(r)` (in updates) is described under "[Distributions, ranges and tuples](#distributions)" below.
 The function `multi` (in properties) is described on the [syntax page](PRISMLanguageSyntax.md#functions).
+
+<a id="distributions"></a>
+## Distributions, ranges and tuples
+
+In [updates](PRISMLanguageSyntax.md#updates) of a PRISM model's commands,
+a variable can be assigned a random value, by sampling from a probability distribution over values of its type,
+for example `x' = 0.5:1 + 0.5:2` or `y' = unif([1..6])`.
+Several variables can be assigned at the same time, using a joint distribution,
+as in `(x',y') = (0.5:1 + 0.5:2) & unif([1..6])`, or a tuple of values, as in `(x',b') = (2,true)`.
+So, expressions in these contexts can also have the following types, built from the [core types](#types):
+
+- **tuples** of two or more values, each with a core type;
+- **distributions** over values with a core type, or over tuples;
+- **sets** of `int`s, for ranges.
+
+<a id="distribution-conversion"></a>
+**Conversion to distributions:** where a distribution is expected, a single value or tuple `v` can also be used,
+and is converted to the distribution in which `v` has probability 1.
+This applies to the right-hand side `e` of an assignment `x' = e`, to each `ei` in `p1:e1 + ... + pn:en`
+and to one branch of `c ? e1 : e2` if the other is a distribution.
+It does not apply to the operands of a product distribution `d1 & d2`,
+where both `d1` and `d2` must already be distributions
+(so write explicitly `(1:v)` instead of `v` if needed).
+
+**Types:** these are as follows, where distributions include values that are converted to one:
+
+| Expression | Operand types | Type |
+| --- | --- | --- |
+| `p1:e1 + ... + pn:en` | `p1`,...,`pn` numbers; `e1`,...,`en` distributions over the same type | distribution over that type |
+| `unif(r)` | a range `[a..b]` | distribution over `int` |
+| `[a..b]` | `int`s | set of `int`s |
+| `d1 & d2` | distributions | distribution over tuples, with the components for `d1` followed by those for `d2` |
+| `(e1,...,ek)` | core types | tuple |
+| `c ? d1 : d2` | `c` a `bool`; `d1`,`d2` distributions over the same type | distribution over that type |
+| `c ? t1 : t2` | `c` a `bool`; `t1`,`t2` tuples of the same type | tuple |
+
+Where types need to be the same, `int` and `double` can be mixed, giving `double`, as for [other operators](#type-conversions).
+So `0.5:1 + 0.5:2.0` is a distribution over `double`.
+For tuples, this applies to each component, and the number of components must be the same.
+
+**Values:** the value of a distribution is a function $\mu$ giving the probability $\mu(v)$ of each value $v$.
+Writing $\mu_i$ for the value of `ei` or `di`, the expressions above have the following values:
+
+| Expression | Value |
+| --- | --- |
+| `p1:e1 + ... + pn:en` | $\mu(v)=p_1\cdot\mu_1(v)+\dots+p_n\cdot\mu_n(v)$; if `pi` is zero, the values in `ei` are not evaluated, but any distributions in `ei` must still be valid (see below) |
+| `unif([a..b])` | $\mu(v)=1/(b-a+1)$ for each integer $v$ from `a` to `b` |
+| `[a..b]` | the set of integers from `a` to `b`, inclusive |
+| `d1 & d2` | $\mu(v,w)=\mu_1(v)\cdot\mu_2(w)$, where $(v,w)$ is a single tuple with the components of $v$ followed by those of $w$ |
+| `(e1,...,ek)` | the tuple of the values of `e1`,...,`ek` |
+| `c ? e1 : e2` | the value of `e1` if `c` is `true`, otherwise that of `e2`; only that one is evaluated |
+
+The probability $\mu(v)$ is zero for all other values $v$.
+
+Examples:
+
+- `0.5:1 + 0.3:2 + 0.2:1` gives 1 probability 0.7 and 2 probability 0.3;
+- `0.5:unif([1..2]) + 0.5:3` gives 1 and 2 probability 0.25 each, and 3 probability 0.5;
+- `(0.5:1 + 0.5:2) & (1:3)` gives the tuples `(1,3)` and `(2,3)` probability 0.5 each.
+
+The probabilities `p1`,...,`pn` must be non-negative and sum to one, and the range `[a..b]` of `unif` must not be empty
+(i.e., `a` is at most `b`). Otherwise, evaluating the distribution is an error.
+This is the same for all types of model: in a CTMC, rates are attached to
+[updates](../ThePRISMLanguage/ContinuousTime.md#rates), not to values.
+The probabilities can also be intervals, in which case the expression represents a set of distributions:
+see [uncertain models](PRISMModelSemantics.md#uncertain-models).
+
+No other operator or function can be applied to distributions, ranges or tuples.
+So `unif([1..2])+1` is a type error, as is `&` between a distribution and a single value.
+The [model semantics reference](PRISMModelSemantics.md#semantics-of-updates) defines the transitions
+that result from assigning distributions to variables.
 
 <a id="clocks"></a>
 ## Clocks
