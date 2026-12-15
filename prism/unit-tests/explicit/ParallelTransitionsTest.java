@@ -2,10 +2,14 @@ package explicit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.File;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import io.ImportTestUtils;
 import parser.ast.ModulesFile;
 import parser.ast.PropertiesFile;
 import prism.Prism;
@@ -22,6 +26,9 @@ public class ParallelTransitionsTest
 	// From state 0: to 1 by a or b, to 2 by c. From 1: to 3 by a, to 0 by b. From 2: to 3 by a or c.
 	private static final String MODULE = "module m s:[0..3] init 0; [a] s=0 -> (s'=1); [b] s=0 -> (s'=1); [c] s=0 -> RATE(s'=2);"
 			+ "[a] s=1 -> (s'=3); [b] s=1 -> (s'=0); [c] s=2 -> (s'=3); [a] s=2 -> (s'=3); [] s=3 -> true; endmodule\n" + REWARDS;
+
+	@TempDir
+	File dir;
 
 	private Prism prism;
 
@@ -84,12 +91,14 @@ public class ParallelTransitionsTest
 	@Test
 	public void testIDTMC() throws PrismException
 	{
-		// (the intervals are wide, so that they are still valid when both commands are combined)
-		String model = "dtmc\nmodule m s:[0..3] init 0; [a] s=0 -> [0.1,0.9]:(s'=1) + [0.1,0.9]:(s'=2);"
-				+ "[b] s=0 -> [0.1,0.9]:(s'=1) + [0.1,0.9]:(s'=3); [] s>0 -> true; endmodule\n";
+		// (imported, since at most one command can be enabled in each state of an IDTMC)
+		String tra = "4 7\n0 1 [0.1,0.9] a\n0 2 [0.1,0.9] a\n0 1 [0.1,0.9] b\n0 3 [0.1,0.9] b\n1 1 [1,1]\n2 2 [1,1]\n3 3 [1,1]\n";
+		prism.loadModelFromExplicitFiles(ImportTestUtils.importerForText(dir, tra, null));
 		// The LTL formula, checked on a product, is equivalent to the first one for this model
 		for (String op : new String[] { "Pmin", "Pmax" }) {
-			check(model, op + "=? [ (F s=1) & (G s<2) ]", get(model, op + "=? [ F s=1 ]"));
+			double expected = op.equals("Pmin") ? 0.2 : 0.8;
+			ImportTestUtils.check(prism, op + "=? [ F x=1 ]", expected);
+			ImportTestUtils.check(prism, op + "=? [ (F x=1) & (G x<2) ]", expected);
 		}
 	}
 }

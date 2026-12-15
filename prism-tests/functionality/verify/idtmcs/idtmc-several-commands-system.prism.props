@@ -1,0 +1,4 @@
+// RESULT (CASE=1): 0.6
+// RESULT (CASE=2): Error:More than one command is enabled in state
+// RESULT (CASE=3): Error:More than one command is enabled in state
+Pmax=? [ F x=1 ];

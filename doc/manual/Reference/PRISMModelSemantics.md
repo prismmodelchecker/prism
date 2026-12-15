@@ -817,9 +817,9 @@ and these are undefined if there is no such pair.
 PRISM does not check that actions are unique, so in general each element of $\llbracket \mathcal{P} \rrbracket_s$
 is a separate choice, with its own bounds.
 
-For an IDTMC, this page only defines the semantics for models in which
-each reachable state $s$ has at most one element $(a,u)$ in $\llbracket \mathcal{P} \rrbracket_s$,
-in which case $\check{P}(s,\cdot)=\llbracket u \rrbracket^\ell_s$ and $\hat{P}(s,\cdot)=\min(1,\llbracket u \rrbracket^h_s)$.
+For an IDTMC, each reachable state $s$ must have at most one element $(a,u)$ in $\llbracket \mathcal{P} \rrbracket_s$,
+i.e., at most one command enabled (after synchronisation).
+Then $\check{P}(s,\cdot)=\llbracket u \rrbracket^\ell_s$ and $\hat{P}(s,\cdot)=\min(1,\llbracket u \rrbracket^h_s)$.
 
 Intervals can also be used in POMDPs, giving an **interval POMDP** (IPOMDP),
 which is a tuple $\mathcal{M}=(S,\underline{s},A,\check{P},\hat{P},Z,O)$

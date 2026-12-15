@@ -50,8 +50,8 @@ but also allows choices that are correlated between them,
 so it over-approximates independent uncertainty
 (see the [semantics reference](../Reference/PRISMModelSemantics.md#uncertain-models)).
 
-In an IDTMC, each state should have at most one enabled command:
-PRISM does not check this, and the intervals it builds for a state with several enabled commands are incorrect.
+In an IDTMC, at most one command can be enabled in each (reachable) state:
+PRISM reports an error otherwise.
 
 <a id="properties"></a>
 ## Properties

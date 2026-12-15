@@ -1,0 +1,3 @@
+-ex -const CASE=1
+-ex -const CASE=2
+-ex -const CASE=3

@@ -240,6 +240,7 @@ public class Updater<Value> extends PrismComponent
 		if (systemComposition != null) {
 			calculateTransitionsSystem(state, transitionList);
 			normaliseTransitionsDTMC(transitionList);
+			checkTransitionsIDTMC(transitionList, state);
 			return;
 		}
 
@@ -315,6 +316,7 @@ public class Updater<Value> extends PrismComponent
 		}
 		
 		normaliseTransitionsDTMC(transitionList);
+		checkTransitionsIDTMC(transitionList, state);
 	
 		// Check validity of the computed transitions
 		// (not needed currently)
@@ -335,6 +337,17 @@ public class Updater<Value> extends PrismComponent
 		if (modelType == ModelType.DTMC) {
 			Value probSum = transitionList.getProbabilitySum();
 			transitionList.scaleProbabilitiesBy(eval.divide(eval.one(), probSum));
+		}
+	}
+	
+	/**
+	 * For an IDTMC, check that there is at most one choice in state {@code state}:
+	 * a choice between several commands has no meaning (yet).
+	 */
+	private void checkTransitionsIDTMC(TransitionList<Value> transitionList, State state) throws PrismException
+	{
+		if (modelType == ModelType.IDTMC && transitionList.getNumChoices() > 1) {
+			throw new PrismException("More than one command is enabled in state " + state.toString(modulesFile) + ", which is not allowed in an IDTMC");
 		}
 	}
 	

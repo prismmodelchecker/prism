@@ -1,0 +1,24 @@
+// At most one command can be enabled in each reachable state of an IDTMC
+// CASE=1: two commands enabled in an unreachable state (allowed)
+// CASE=2: two commands enabled in a reachable state (error)
+// CASE=3: likewise, for commands of different modules (error)
+
+dtmc
+
+const int CASE;
+
+module M
+	x : [0..3] init 0;
+
+	[] x=0 -> [0.4,0.6]:(x'=1) + [0.4,0.6]:(x'=2);
+	[] x=1 | x=2 -> true;
+	[] x=3 -> (x'=1);
+	[] x=3 -> (x'=2);
+	[] CASE=2 & x=1 -> (x'=0);
+endmodule
+
+module N
+	y : [0..1] init 0;
+
+	[] CASE=3 & x=2 & y=0 -> (y'=1);
+endmodule
