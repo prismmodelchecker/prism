@@ -328,7 +328,8 @@ public class ExpressionBinaryOp extends Expression
 					}
 				}
 			} catch (ArithmeticException e) {
-				throw new PrismLangException(e.getMessage(), this);
+				// (not e.getMessage(), which can be null: the JVM may omit it for exceptions thrown often)
+				throw new PrismLangException("integer overflow", this);
 			}
 		}
 	}
