@@ -1,0 +1,16 @@
+// RESULT (c=1): Error:modulo
+// RESULT (c=2): 0
+// RESULT (c=3): 0
+// RESULT (c=4): Error:overflow
+// RESULT (c=5): Error:modulo
+// RESULT (c=6): Error:modulo
+// RESULT (c=7): Error:modulo
+// RESULT (c=8): Error:modulo
+// RESULT (c=9): 0
+// RESULT (c=10): 0
+// RESULT (c=11): Error:modulo
+// RESULT (c=12): Error:modulo
+// RESULT (c=13): Error:modulo
+// RESULT (c=14): 0
+// RESULT (c=15): Error:modulo
+Pmax=? [ F y=1 ];

@@ -1,0 +1,25 @@
+// Errors (here, mod(y,x) with x=0) within Boolean expressions in reward structures,
+// i.e., in guards and in conditions within reward values, are reported if they occur
+// in a reachable state in which they are evaluated, by all engines: the guard of
+// a transition reward only in states with a transition with its action.
+// Each item is only used (beyond c=k) for one value of c.
+
+mdp
+
+const int c;
+
+module M
+	x : [0..1] init 0; // always 0
+	y : [0..1] init 0;
+
+	[a] y=0 -> (y'=1);
+	[b] y=1 -> true;
+endmodule
+
+rewards
+	c=1 & mod(y,x)=0 : 1;
+	c=2 & x=1 & mod(y,x-1)=0 : 1;
+	[b] c=3 & mod(y,x)=0 : 1;
+	[a] c=4 & (y=0 | mod(y,x)=0) : 1;
+	c=5 : (mod(y,x)=0 ? 1 : 2);
+endrewards

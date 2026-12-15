@@ -84,9 +84,10 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	protected JDDVars allDDRowVars;
 	protected JDDVars allDDColVars;
 	protected JDDVars[] varDDRowVars;
-	// Whether to report errors in integer-valued operators (e.g. overflow) in the states of interest;
-	// not when translating expressions during model construction, where states may not be reachable
-	protected boolean reportIntegerErrors = true;
+	// If true (when translating expressions during model construction), an error
+	// in an integer-valued operator (e.g. overflow) is not reported, but recorded as NaN,
+	// since the states where it occurs may not be reachable; otherwise, it is reported
+	protected boolean errorsAsNaN = false;
 	// DD vars for the next values of variables (primed variables), if they can be translated
 	// (when translating updates during model construction); otherwise null
 	protected JDDVars[] varDDColVarsForPrimes = null;
@@ -165,7 +166,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		this.constantValues = constantValues;
 		// Create dummy model
 		reach = null;
-		reportIntegerErrors = false;
+		errorsAsNaN = true;
 		ProbModel probModel = new ProbModel(JDD.Constant(0),  // trans
 		                      JDD.Constant(0),  // start
 		                      allDDRowVars.copy(), // allDDRowVars
@@ -289,7 +290,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	public StateValues checkExpression(Expression expr, JDDNode statesOfInterest) throws PrismException
 	{
 		// For integer-valued operators/functions, check for errors (e.g. overflow) in the states of interest
-		if (reportIntegerErrors && canGiveIntegerError(expr)) {
+		if (canGiveIntegerError(expr)) {
 			JDDNode soi = statesOfInterest.copy();
 			StateValues res;
 			try {
@@ -329,6 +330,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	 * Check the result {@code res} of evaluating an integer-valued operator/function {@code expr}:
 	 * values outside the range of int (including NaN, used to flag errors such as modulo by 0)
 	 * are an error if they occur in a (reachable) state of interest.
+	 * Errors are reported, or, if {@link #errorsAsNaN} is true, recorded as NaN in the result.
 	 * <br>[ REFS: <i>result</i>, DEREFS: res, statesOfInterest ]
 	 */
 	private StateValues checkIntegerResult(Expression expr, StateValues res, JDDNode statesOfInterest) throws PrismException
@@ -338,6 +340,15 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			inRange = JDD.Interval(((StateValuesMTBDD) res).getJDDNode().copy(), Integer.MIN_VALUE, Integer.MAX_VALUE);
 		} else {
 			inRange = res.convertToStateValuesDV().getDoubleVector().getBDDFromInterval(Integer.MIN_VALUE, Integer.MAX_VALUE, allDDRowVars, odd);
+		}
+		if (errorsAsNaN) {
+			JDD.Deref(statesOfInterest);
+			if (res instanceof StateValuesMTBDD) {
+				JDDNode dd = JDD.ITE(inRange, ((StateValuesMTBDD) res).getJDDNode(), JDD.Constant(Double.NaN));
+				return new StateValuesMTBDD(dd, model);
+			}
+			JDD.Deref(inRange);
+			return res;
 		}
 		JDDNode errors = JDD.And(statesOfInterest, JDD.Not(inRange));
 		if (reach != null) {
@@ -718,7 +729,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		try {
 			return expr.evaluateInt(constantValues);
 		} catch (PrismLangException e) {
-			if (reportIntegerErrors) {
+			if (!errorsAsNaN) {
 				JDDNode needed = JDD.And(statesOfInterest.copy(), reach.copy());
 				boolean none = needed.equals(JDD.ZERO);
 				JDD.Deref(needed);

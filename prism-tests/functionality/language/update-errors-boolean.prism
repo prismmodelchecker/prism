@@ -1,0 +1,46 @@
+// Errors (here, mod(y,x) with x=0, or integer overflow) within Boolean expressions,
+// i.e., in guards, conditions, Boolean values and conditions within values, weights and unif bounds,
+// are reported if they occur in a reachable state, by all engines.
+// As in the evaluation of expressions, the right operand of & (and |, =>) and the branches of ?:
+// are only evaluated where needed, and values (but not selectors) in terms with weight zero are not used.
+// Each command is only enabled (and its guard only evaluated beyond c=k) for one value of c.
+
+mdp
+
+const int c;
+
+module M
+	x : [0..1] init 0; // always 0
+	y : [0..1] init 0;
+	z : [0..1] init 0;
+	b : bool init false;
+
+	// Guards
+	[] c=1 & mod(y,x)=0 -> (y'=1);
+	[] c=2 & x>0 & mod(y,x)=0 -> (y'=1);
+	[] c=3 & x=1 & mod(y,x-1)=0 -> (y'=1);
+	[] c=4 & 2147483647+(1-x)>0 -> (y'=1);
+	// Conditions and values
+	[] c=5 -> (mod(y,x)=0 ? (y'=1) : true);
+	[] c=6 -> (b'=(mod(y,x)=0));
+	[] c=7 -> (y'=(mod(y,x)=0 ? 1 : 0));
+	// Conditions and values referring to primed variables
+	[] c=8 -> (z'=0) & (mod(y,z')=0 ? (y'=1) : true);
+	[] c=9 -> (z'=1) & ((z'=0 & mod(y,z')=0) ? (y'=1) : true);
+	[] c=10 -> (z'=1) & (y'=(z'=0 & mod(y,z'-1)=0) ? 1 : 0);
+	// Weights and unif bounds
+	[] c=11 -> (mod(y,x)=0 ? 0.5 : 0.5):(y'=1) + 0.5:true;
+	[] c=12 -> (y'=unif([0..(mod(y,x)=0 ? 1 : 0)]));
+	// Terms with weight zero: conditions are used, values are not
+	[] c=13 -> 1:true + 0:(mod(y,x)=0 ? (y'=1) : true);
+	[] c=14 -> 1:true + 0:(y'=(mod(y,x)=0 ? 1 : 0));
+	// A guard is evaluated even if the command cannot synchronise
+	[a] c=15 & mod(y,x)=0 -> (y'=1);
+
+	[] true -> true;
+endmodule
+
+module N
+	w : [0..1] init 0;
+	[a] false -> (w'=1);
+endmodule

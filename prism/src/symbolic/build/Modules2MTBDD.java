@@ -35,6 +35,8 @@ import java.util.Iterator;
 import jdd.*;
 import parser.*;
 import parser.ast.*;
+import parser.type.TypeBool;
+import parser.type.TypeInt;
 import prism.*;
 import simulator.ModulesFileModelGenerator;
 import symbolic.comp.StateModelChecker;
@@ -141,6 +143,11 @@ public class Modules2MTBDD extends PrismNativeComponent
 	private FactoredUpdate.Node updateRoot;
 	/** BDD of all states in which some error occurs (checked against the reachable states) */
 	private JDDNode errorStatesDD;
+	/**
+	 * BDD of the states in which evaluating a guard gives an error: these are errors whether or not
+	 * the command is enabled, or can synchronise, so are not combined through the parallel composition
+	 */
+	private JDDNode guardErrorStates;
 	/**
 	 * While translating a synchronising command whose update refers to the next values of other modules'
 	 * variables: the outcomes with errors found so far (see {@link #addPathErrors}), else null
@@ -342,6 +349,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			// errors in states (e.g. values out of range) are collected during translation
 			// and only reported later if such a state is reachable
 			errorStates = new ErrorStates();
+			guardErrorStates = JDD.Constant(0);
 			
 			// translate modules file into dd
 			translateModules();
@@ -478,8 +486,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 			errorStates.clear();
 			errorStates = null;
 		}
-		JDD.DerefNonNull(errorStatesDD);
+		JDD.DerefNonNull(errorStatesDD, guardErrorStates);
 		errorStatesDD = null;
+		guardErrorStates = null;
 		// deref spare dds
 		if (globalDDRowVars != null)
 			globalDDRowVars.derefAll();
@@ -1128,6 +1137,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// collect the states with errors: from each action, and from the checks after synchronisation
 		// (including the outcomes with errors that are only known after synchronisation)
 		errorStatesDD = JDD.Or(errorStates.takeStates(), sysDDs.ind.errors);
+		errorStatesDD = JDD.Or(errorStatesDD, guardErrorStates);
+		guardErrorStates = JDD.Constant(0);
 		errorStatesDD = JDD.Or(errorStatesDD, JDD.ThereExists(sysDDs.ind.errorOutcomes, allDDColVars));
 		for (i = 0; i < numSynchs; i++) {
 			errorStatesDD = JDD.Or(errorStatesDD, sysDDs.synchs[i].errors);
@@ -1903,6 +1914,16 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// translate guard
 		guardDD = translateExpression(command.getGuard());
 		guardDD = JDD.Times(guardDD, range.copy());
+		// errors in the guard (in any state, as the guard of every command is evaluated)
+		JDDNode guardErrors;
+		try {
+			guardErrors = JDD.And(translateErrors(command.getGuard()), range.copy());
+		} catch (Exception|StackOverflowError e) {
+			JDD.Deref(guardDD);
+			throw e;
+		}
+		errorStates.addSource(guardErrors.copy(), EXPRESSION_ERROR, command.getGuard());
+		guardErrorStates = JDD.Or(guardErrorStates, guardErrors);
 		// check for false guard
 		if (guardDD.equals(JDD.ZERO)) {
 			// display a warning (unless guard is "false", in which case was probably intentional
@@ -2375,6 +2396,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 				// (unless the condition refers to primed variables: then this depends on the next values,
 				// so errors in the branches are not recorded here but by checkPrimedValues)
 				boolean rowsOnly = dependsOnRowVarsOnly(condDD);
+				// errors in the condition itself (evaluated whatever the weight, like other selectors)
+				addExpressionErrors(cond.condition, true);
 				errorStates.pushContext(rowsOnly ? condDD.copy() : JDD.Constant(0));
 				try {
 					thenDD = timesIdentities(m, translateNode(m, cond.thenNode, synch, guard), cond.thenNode.getAssigned(), node.getAssigned());
@@ -2451,6 +2474,10 @@ public class Modules2MTBDD extends PrismNativeComponent
 			if (!checkPath && FactoredUpdate.getPrimedVars(assign.getValue()).isEmpty()) {
 				return;
 			}
+			// (errors in subexpressions may not be visible in the value itself)
+			if (mayHideErrors(assign.getValue())) {
+				addPathExpressionErrors(m, root, node, assign.getValue(), checkPath, true, synch, guard);
+			}
 			int v = varList.getIndex(assign.getVarName());
 			JDDNode value = translateExpression(assign.getValue());
 			// (primes in the value may just refer to unchanged variables of other modules)
@@ -2477,15 +2504,21 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 			// (primes in the bounds may just refer to unchanged variables of other modules)
 			boolean rowsOnly = dependsOnRowVarsOnly(low) && dependsOnRowVarsOnly(high);
-			// an empty range (whatever the weight, as in the explicit engine)
-			JDDNode empty = (condPathPrimed || !rowsOnly) ? JDD.Times(JDD.Apply(JDD.GREATERTHAN, low.copy(), high.copy()), guard.copy()) : JDD.Constant(0);
+			// an empty range, or an error in a bound (whatever the weight, as in the explicit engine)
+			JDDNode invalid = (condPathPrimed || !rowsOnly) ? JDD.Times(unifInvalidRange(low.copy(), high.copy()), guard.copy()) : JDD.Constant(0);
 			// values out of range (only where the weight is nonzero, as for other values)
 			JDDNode outOfRange = (checkPath || !rowsOnly) ? JDD.Times(unifOutOfRange(v, low, high), guard.copy()) : JDD.Constant(0);
 			if (!(checkPath || !rowsOnly)) {
 				JDD.Deref(low, high);
 			}
 			try {
-				addPathErrors(m, root, node, empty, false, synch, guard, "Empty range in unif", unif.distr);
+				addPathErrors(m, root, node, invalid, false, synch, guard, UNIF_RANGE_ERROR, unif.distr);
+				// (errors in subexpressions may not be visible in the bounds themselves)
+				for (Expression bound : new Expression[] { unif.range.getLow(), unif.range.getHigh() }) {
+					if (mayHideErrors(bound)) {
+						addPathExpressionErrors(m, root, node, bound, condPathPrimed, false, synch, guard);
+					}
+				}
 			} catch (Exception|StackOverflowError e) {
 				JDD.Deref(outOfRange);
 				throw e;
@@ -2507,6 +2540,11 @@ public class Modules2MTBDD extends PrismNativeComponent
 		} else if (node instanceof FactoredUpdate.Cond) {
 			FactoredUpdate.Cond cond = (FactoredUpdate.Cond) node;
 			boolean condPrimed = !FactoredUpdate.getPrimedVars(cond.condition).isEmpty();
+			// errors in the condition itself, if they depend on the next values
+			// (as for other selectors, whatever the weight; otherwise recorded by translateNode)
+			if (condPathPrimed || condPrimed) {
+				addPathExpressionErrors(m, root, node, cond.condition, condPathPrimed, false, synch, guard);
+			}
 			checkPrimedValues(m, root, cond.thenNode, checkPath || condPrimed, condPathPrimed || condPrimed, synch, guard);
 			checkPrimedValues(m, root, cond.elseNode, checkPath || condPrimed, condPathPrimed || condPrimed, synch, guard);
 		}
@@ -2525,6 +2563,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 			return;
 		}
 		boolean checkSum = sum.needsSumCheck(root, modelType) && prism.getDoProbChecks();
+		// (errors in subexpressions may not be visible in the weights themselves)
+		for (Expression w : sum.weights) {
+			if (w != null && mayHideErrors(w)) {
+				addPathExpressionErrors(m, root, sum, w, condPathPrimed, false, synch, guard);
+			}
+		}
 		List<JDDNode> pdds = new ArrayList<>();
 		try {
 			boolean rowsOnly = true;
@@ -2579,6 +2623,18 @@ public class Modules2MTBDD extends PrismNativeComponent
 		JDDNode nonEmpty = JDD.Apply(JDD.LESSTHANEQUALS, low.copy(), high.copy());
 		JDDNode outside = JDD.Or(JDD.LessThan(low, varList.getLow(v)), JDD.GreaterThan(high, varList.getHigh(v)));
 		return JDD.And(nonEmpty, outside);
+	}
+
+	/**
+	 * The BDD of where unif([low..high]) has no values: the range is empty, or there is an error in a bound (NaN).
+	 * <br>[ REFS: <i>result</i>, DEREFS: <i>low, high</i> ]
+	 */
+	private JDDNode unifInvalidRange(JDDNode low, JDDNode high)
+	{
+		JDDNode empty = JDD.Apply(JDD.GREATERTHAN, low.copy(), high.copy());
+		JDDNode lowError = JDD.Not(JDD.Interval(low, Integer.MIN_VALUE, Integer.MAX_VALUE));
+		JDDNode highError = JDD.Not(JDD.Interval(high, Integer.MIN_VALUE, Integer.MAX_VALUE));
+		return JDD.Or(empty, JDD.Or(lowError, highError));
 	}
 
 	/**
@@ -2829,6 +2885,10 @@ public class Modules2MTBDD extends PrismNativeComponent
 					// likewise infinite or NaN weights (which are lost if multiplied by zero)
 					errorStates.addSelector(JDD.And(notFinite(pdd.copy()), guard.copy()), s + " in update are not finite", sum.weights.get(i));
 				}
+				// (errors in subexpressions may not be visible in the weight itself)
+				if (sum.weights.get(i) != null && mayHideErrors(sum.weights.get(i))) {
+					addExpressionErrors(sum.weights.get(i), true);
+				}
 				if (total != null) {
 					total = JDD.Plus(total, pdd.copy());
 				}
@@ -2937,6 +2997,15 @@ public class Modules2MTBDD extends PrismNativeComponent
 			int low = varList.getLow(v), high = varList.getHigh(v);
 			errorStates.add(JDD.Not(JDD.Interval(tmp2.copy(), low, high)), "Value of variable " + varList.getName(v) + " is out of range [" + low + ".." + high + "]", assign);
 		}
+		// (errors in subexpressions may not be visible in the value itself)
+		if (mayHideErrors(assign.getValue())) {
+			try {
+				addExpressionErrors(assign.getValue(), false);
+			} catch (Exception|StackOverflowError e) {
+				JDD.Deref(tmp1, tmp2);
+				throw e;
+			}
+		}
 		JDDNode outOfRange = keepOutOfRange ? JDD.Not(JDD.Interval(tmp2.copy(), varList.getLow(v), varList.getHigh(v))) : JDD.Constant(0);
 		tmp2 = JDD.Times(tmp2, guard.copy());
 		JDDNode cl = JDD.Or(JDD.Apply(JDD.EQUALS, tmp1, tmp2), outOfRange);
@@ -2970,10 +3039,16 @@ public class Modules2MTBDD extends PrismNativeComponent
 			// If the bounds refer to primed variables, they range over next values that may not occur,
 			// so this is checked for the whole update instead (see checkPrimedValues)
 			if (dependsOnRowVarsOnly(low) && dependsOnRowVarsOnly(high)) {
-				// (an empty range whatever the weight, as in the explicit engine)
-				errorStates.addSelector(JDD.Apply(JDD.GREATERTHAN, low.copy(), high.copy()), "Empty range in unif", unif.distr);
+				// (an empty or invalid range whatever the weight, as in the explicit engine)
+				errorStates.addSelector(unifInvalidRange(low.copy(), high.copy()), UNIF_RANGE_ERROR, unif.distr);
 				int vlow = varList.getLow(v), vhigh = varList.getHigh(v);
 				errorStates.add(unifOutOfRange(v, low.copy(), high.copy()), "Value of variable " + varList.getName(v) + " is out of range [" + vlow + ".." + vhigh + "]", unif.distr);
+			}
+			// (errors in subexpressions may not be visible in the bounds themselves)
+			for (Expression bound : new Expression[] { unif.range.getLow(), unif.range.getHigh() }) {
+				if (mayHideErrors(bound)) {
+					addExpressionErrors(bound, true);
+				}
 			}
 			if (keepOutOfRange) {
 				outOfRange = unifOutOfRange(v, low.copy(), high.copy());
@@ -3055,6 +3130,188 @@ public class Modules2MTBDD extends PrismNativeComponent
 		return v;
 	}
 
+	/** Description of an error found by {@link #translateErrors} (explicit evaluation gives a more precise one) */
+	private static final String EXPRESSION_ERROR = "Integer overflow or invalid argument";
+
+	/** Description of an error in the range of a uniform choice */
+	private static final String UNIF_RANGE_ERROR = "Empty range or invalid bound in unif";
+
+	/**
+	 * Translate the states in which evaluating an expression gives an error (as a 0-1 MTBDD,
+	 * over row variables, and column variables if it refers to primed variables).
+	 * Errors in integer-valued operators are found as NaN (see {@link StateModelChecker}),
+	 * but these are not always visible in the values of expressions containing them, e.g., guards
+	 * (see {@link #mayHideErrors}), so they are found here separately. As in the explicit engine, the right operands of
+	 * {@code &}, {@code |} and {@code =>}, and the branches of {@code ? :}, are only evaluated where needed.
+	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
+	 */
+	private JDDNode translateErrors(Expression e) throws PrismException
+	{
+		if (!mayHaveErrors(e)) {
+			return JDD.Constant(0);
+		}
+		if (e instanceof ExpressionITE) {
+			ExpressionITE ite = (ExpressionITE) e;
+			JDDNode cond = translateExpression(ite.getOperand1());
+			JDDNode errs = null;
+			try {
+				errs = translateErrors(ite.getOperand1());
+				errs = JDD.Or(errs, JDD.And(cond.copy(), translateErrors(ite.getOperand2())));
+				errs = JDD.Or(errs, JDD.And(JDD.Not(cond.copy()), translateErrors(ite.getOperand3())));
+			} catch (Exception|StackOverflowError ex) {
+				JDD.DerefNonNull(errs);
+				throw ex;
+			} finally {
+				JDD.Deref(cond);
+			}
+			return errs;
+		}
+		if (e instanceof ExpressionBinaryOp) {
+			ExpressionBinaryOp op = (ExpressionBinaryOp) e;
+			int o = op.getOperator();
+			if (o == ExpressionBinaryOp.AND || o == ExpressionBinaryOp.OR || o == ExpressionBinaryOp.IMPLIES) {
+				// right operand only evaluated where the left one is true (& and =>) or false (|)
+				JDDNode left = translateExpression(op.getOperand1());
+				if (o == ExpressionBinaryOp.OR) {
+					left = JDD.Not(left);
+				}
+				JDDNode errs = null;
+				try {
+					errs = translateErrors(op.getOperand1());
+					errs = JDD.Or(errs, JDD.And(left.copy(), translateErrors(op.getOperand2())));
+				} catch (Exception|StackOverflowError ex) {
+					JDD.DerefNonNull(errs);
+					throw ex;
+				} finally {
+					JDD.Deref(left);
+				}
+				return errs;
+			}
+		}
+		JDDNode errs;
+		// errors in an integer-valued expression (including in its operands) are NaN
+		if (e.getType() instanceof TypeInt) {
+			errs = JDD.Not(JDD.Interval(translateExpression(e), Integer.MIN_VALUE, Integer.MAX_VALUE));
+			if (!mayHideErrors(e)) {
+				return errs;
+			}
+		} else {
+			errs = JDD.Constant(0);
+		}
+		for (Expression child : operands(e)) {
+			try {
+				errs = JDD.Or(errs, translateErrors(child));
+			} catch (Exception|StackOverflowError ex) {
+				JDD.Deref(errs);
+				throw ex;
+			}
+		}
+		return errs;
+	}
+
+	/**
+	 * Record the errors in evaluating an expression (see {@link #translateErrors}) in the current context
+	 * (or selector context, if {@code selector}), if they do not depend on the next values of variables;
+	 * otherwise they are recorded by {@link #checkPrimedValues}.
+	 * (This is decided from the errors themselves, since an error can make the value
+	 * of an expression with primed variables, e.g. a condition, constant.)
+	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
+	 */
+	private void addExpressionErrors(Expression e, boolean selector) throws PrismException
+	{
+		JDDNode errs = translateErrors(e);
+		if (!dependsOnRowVarsOnly(errs)) {
+			JDD.Deref(errs);
+		} else if (selector) {
+			errorStates.addSelector(errs, EXPRESSION_ERROR, e);
+		} else {
+			errorStates.add(errs, EXPRESSION_ERROR, e);
+		}
+	}
+
+	/**
+	 * Record the errors in evaluating an expression (see {@link #translateErrors}) in a part {@code target}
+	 * of the update {@code root}, as for {@link #addPathErrors}, if they depend on the next values of
+	 * variables, i.e., if {@code pathPrimed} or the errors themselves do (otherwise, they are recorded
+	 * by {@link #addExpressionErrors}).
+	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
+	 */
+	private void addPathExpressionErrors(int m, FactoredUpdate.Node root, FactoredUpdate.Node target, Expression e, boolean pathPrimed, boolean nonzeroWeights, boolean synch, JDDNode guard) throws PrismException
+	{
+		JDDNode errs = translateErrors(e);
+		if (!pathPrimed && dependsOnRowVarsOnly(errs)) {
+			JDD.Deref(errs);
+			return;
+		}
+		addPathErrors(m, root, target, JDD.And(errs, guard.copy()), nonzeroWeights, synch, guard, EXPRESSION_ERROR, e);
+	}
+
+	/**
+	 * The operands of an expression, as used by {@link #translateErrors}
+	 * (empty for anything else, e.g., variables and constants).
+	 */
+	private static List<Expression> operands(Expression e)
+	{
+		List<Expression> list = new ArrayList<>();
+		if (e instanceof ExpressionITE) {
+			list.add(((ExpressionITE) e).getOperand1());
+			list.add(((ExpressionITE) e).getOperand2());
+			list.add(((ExpressionITE) e).getOperand3());
+		} else if (e instanceof ExpressionBinaryOp) {
+			list.add(((ExpressionBinaryOp) e).getOperand1());
+			list.add(((ExpressionBinaryOp) e).getOperand2());
+		} else if (e instanceof ExpressionUnaryOp) {
+			list.add(((ExpressionUnaryOp) e).getOperand());
+		} else if (e instanceof ExpressionFunc) {
+			for (int i = 0; i < ((ExpressionFunc) e).getNumOperands(); i++) {
+				list.add(((ExpressionFunc) e).getOperand(i));
+			}
+		}
+		return list;
+	}
+
+	/**
+	 * Might evaluating an expression give an error, i.e., does it contain an integer-valued operator
+	 * that can (overflow, modulo by a non-positive number, rounding a value that is not finite, etc.)?
+	 */
+	private static boolean mayHaveErrors(Expression e)
+	{
+		if (e.getType() instanceof TypeInt && (e instanceof ExpressionFunc
+				|| (e instanceof ExpressionUnaryOp && ((ExpressionUnaryOp) e).getOperator() == ExpressionUnaryOp.MINUS)
+				|| (e instanceof ExpressionBinaryOp && ExpressionBinaryOp.isArithmetic(((ExpressionBinaryOp) e).getOperator())))) {
+			return true;
+		}
+		for (Expression child : operands(e)) {
+			if (mayHaveErrors(child)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Might evaluating an expression give an error that is not visible (as NaN) in its value
+	 * (see {@link #translateErrors})? This is the case for errors in Boolean (sub)expressions
+	 * and in the operands of mod and pow (e.g., pow(NaN,0) is 1).
+	 */
+	private static boolean mayHideErrors(Expression e)
+	{
+		if (e.getType() instanceof TypeBool) {
+			return mayHaveErrors(e);
+		}
+		boolean hides = false;
+		if (e instanceof ExpressionFunc) {
+			int code = ((ExpressionFunc) e).getNameCode();
+			hides = code == ExpressionFunc.MOD || code == ExpressionFunc.POW;
+		}
+		for (Expression child : operands(e)) {
+			if (mayHideErrors(child) || (hides && mayHaveErrors(child))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * Translate an arbitrary expression.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
@@ -3103,10 +3360,17 @@ public class Modules2MTBDD extends PrismNativeComponent
 				// translate states predicate and reward expression
 				states = translateExpression(rs.getStates(i));
 				rewards = translateExpression(rs.getReward(i));
+				// errors in the guard, and in subexpressions of the reward (where the guard is true),
+				// which may not be visible in their values (see translateErrors)
+				JDDNode errs = translateErrors(rs.getStates(i));
+				if (mayHideErrors(rs.getReward(i))) {
+					errs = JDD.Or(errs, JDD.And(states.copy(), translateErrors(rs.getReward(i))));
+				}
 				
 				// first case: item corresponds to state rewards
 				synch = rs.getSynch(i);
 				if (synch == null) {
+					errorStates.add(errs, EXPRESSION_ERROR, rs.getRewardStructItem(i));
 					// restrict rewards to relevant states
 					item = JDD.Times(states, rewards);
 					// record states with infinite/NaN rewards (an error only if reachable)
@@ -3123,8 +3387,15 @@ public class Modules2MTBDD extends PrismNativeComponent
 					} else if ((k = synchs.indexOf(synch)) != -1) {
 						compDDs = sysDDs.synchs[k];
 					} else {
+						JDD.Deref(errs);
 						throw new PrismLangException("Invalid action name \"" + synch + "\" in reward structure item", rs.getRewardStructItem(i));
 					}
+					// (guards of transition rewards are only evaluated in states with a transition with the action)
+					JDDNode hasTrans = JDD.ThereExists(JDD.GreaterThan(compDDs.trans.copy(), 0), allDDColVars);
+					if (modelType == ModelType.MDP) {
+						hasTrans = JDD.ThereExists(hasTrans, allDDNondetVars);
+					}
+					errorStates.add(JDD.And(errs, hasTrans), EXPRESSION_ERROR, rs.getRewardStructItem(i));
 					// identify corresponding transitions
 					// (for dtmcs/ctmcs, keep actual values - need to weight rewards; for mdps just store 0/1)
 					if (modelType == ModelType.MDP) {
@@ -3171,7 +3442,22 @@ public class Modules2MTBDD extends PrismNativeComponent
 		
 		// first, handle case where multiple initial states specified with init...endinit
 		if (modulesFile.getInitialStates() != null) {
-			start = translateExpression(modulesFile.getInitialStates());
+			Expression init = modulesFile.getInitialStates();
+			// errors in the expression (evaluated in every state): evaluate it in such a state, which gives the error
+			JDDNode errs = JDD.And(translateErrors(init), range.copy());
+			if (!errs.equals(JDD.ZERO)) {
+				JDDNode stateDD = JDD.RestrictToFirst(errs, allDDRowVars);
+				State state;
+				try {
+					state = Model.convertBddToState(stateDD, allDDRowVars, varList);
+				} finally {
+					JDD.Deref(stateDD);
+				}
+				init.evaluateBoolean(constantValues, state);
+				throw new PrismLangException(EXPRESSION_ERROR + " in state " + state.toString(modulesFile), init);
+			}
+			JDD.Deref(errs);
+			start = translateExpression(init);
 			JDD.Ref(range);
 			start = JDD.And(start, range);
 			if (start.equals(JDD.ZERO)) throw new PrismLangException("No initial states: \"init\" construct evaluates to false", modulesFile.getInitialStates());

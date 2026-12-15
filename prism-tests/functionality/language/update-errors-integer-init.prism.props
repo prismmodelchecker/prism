@@ -1,0 +1,3 @@
+// RESULT (CASE=1): Error:modulo
+// RESULT (CASE=2): 2
+filter(sum, x, "init");

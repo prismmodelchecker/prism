@@ -1,0 +1,6 @@
+// RESULT (c=1): Error:modulo
+// RESULT (c=2): 0
+// RESULT (c=3): Error:modulo
+// RESULT (c=4): 1
+// RESULT (c=5): Error:modulo
+Rmax=? [ C<=2 ];

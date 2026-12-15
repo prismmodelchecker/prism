@@ -1,0 +1,36 @@
+// Errors in integer-valued expressions are reported where they are used as the operands of
+// others (mod and pow here) or as bounds of unif, on all engines, also in CTMCs, where rates
+// need not sum to one (the symbolic engines used to give wrong transitions).
+// CASE=1: overflow in the operand of mod, in an assigned value (error)
+// CASE=2: likewise, in a guard (error)
+// CASE=3: modulo by zero in an operand of pow, in a rate (error)
+// CASE=4: likewise, in a reward (error)
+// CASE=5: modulo by zero in a bound of unif (error)
+// CASE=6: likewise, for both bounds, in a term with rate 0 (error)
+// CASE=7: all of these, only where they are not evaluated in reachable states
+
+ctmc
+
+const int CASE;
+
+module M
+	s : [0..12] init 2;
+	z : [0..1] init 0; // always 0
+	b : bool init false;
+
+	[] CASE=1 -> 1:(s'=mod(s*1103515245+12345,13)) + 1:(b'=true);
+	[] CASE=2 & mod(s*1103515245+12345,13)=0 -> 1:(b'=true);
+	[] CASE=2 & s=2 -> 1:(b'=true);
+	[] CASE=3 -> pow(mod(1,z),0)/2:(s'=1) + 1:(b'=true);
+	[] CASE=4 | CASE=7 -> 1:(b'=true);
+	[] CASE=5 -> 1:(s'=unif([mod(1,z)..2])) + 1:(b'=true);
+	[] CASE=6 -> 0:(s'=unif([mod(1,z)..mod(1,z)])) + 1:(b'=true);
+	[] CASE=7 & z=1 -> pow(mod(1,z-1),0):(s'=mod(s*1103515245+12345,13)) + 1:(s'=unif([mod(1,z-1)..2]));
+	[] CASE=7 & s=1 & mod((s+1)*1103515245+12345,13)=0 -> 1:(b'=false);
+endmodule
+
+rewards
+	!b : 2;
+	CASE=4 : pow(mod(1,z),0);
+	CASE=7 & z=1 : pow(mod(1,z-1),0);
+endrewards

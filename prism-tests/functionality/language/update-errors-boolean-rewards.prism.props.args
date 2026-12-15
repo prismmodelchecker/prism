@@ -1,0 +1,4 @@
+-ex -const c=1:5
+-m -const c=1:5
+-s -const c=1:5
+-h -const c=1:5

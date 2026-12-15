@@ -1,0 +1,16 @@
+// Errors in integer-valued expressions in init...endinit, which is evaluated in every state.
+// CASE=1: modulo by zero (error)
+// CASE=2: likewise, but only where it is not evaluated
+
+dtmc
+
+const int CASE;
+
+module M
+	x : [0..3];
+	z : [0..1];
+
+	[] true -> true;
+endmodule
+
+init (CASE=1 & mod(1,z)=0) | (CASE=2 & z=1 & mod(1,z)=0 & x=2) endinit

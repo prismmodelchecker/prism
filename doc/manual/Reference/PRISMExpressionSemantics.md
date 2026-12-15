@@ -113,6 +113,7 @@ An expression in a model or a property is evaluated in a state of the model, usi
 state's variables and of the constants. An expression in a model is evaluated in every reachable state
 where it is used: for example, a guard in every reachable state,
 but the expressions in a command's update only in the states where the command is enabled.
+The exception is `init...endinit`, which is evaluated in every state, reachable or not.
 An expression in a property is evaluated in the states that model checking needs: for example, the property
 itself in the initial state, and the argument of `F` in a `P` operator in every reachable state.
 

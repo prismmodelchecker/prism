@@ -1,0 +1,35 @@
+// Errors in integer-valued expressions (overflow, modulo, rounding) during model construction
+// are reported if they occur in a reachable state where the expression is used, on all engines,
+// even if the value of the whole expression would be within range.
+// CASE=1: overflow within an assigned value (error)
+// CASE=2: overflow of an intermediate value (error)
+// CASE=3: modulo by zero in a reachable state (error)
+// CASE=4: rounding an infinite value (error)
+// CASE=5: overflow in a bound of unif (error)
+// CASE=6: overflow in a reward (error)
+// CASE=7: overflow only in unreachable states, and in a branch of ? : that is not taken
+
+mdp
+
+const int CASE;
+
+module M
+	x : [0..3] init 0;
+	y : [0..9] init 0;
+	z : [0..1] init 0; // always 0
+
+	[] CASE=1 & x<3 -> (x'=x+1) & (y'=min(5,x+2147483646));
+	[] CASE=2 & x<3 -> (x'=x+1) & (y'=(x+2147483646)-2147483646);
+	[] CASE=3 & x<3 -> (x'=x+1) & (y'=mod(5,2-x));
+	[] CASE=4 & x<3 -> (x'=x+1) & (y'=min(5,floor(1/(2-x))));
+	[] CASE=5 & x<3 -> (x'=x+1) & (y'=unif([0..min(1,x+2147483646)]));
+	[] CASE=6 & x<3 -> (x'=x+1);
+	[] CASE=7 & x<3 -> (x'=x+1) & (y'=x<2 ? 1 : (z=0 ? 2 : min(5,x+2147483646)));
+	[] CASE=7 & z=1 -> (y'=min(5,x+2147483647));
+endmodule
+
+rewards
+	x<3 : 1;
+	CASE=6 & x=2 : min(5,x+2147483646);
+	CASE=7 & z=1 : min(5,x+2147483647);
+endrewards
