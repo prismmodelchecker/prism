@@ -1054,10 +1054,10 @@ Cudd_addLogXY(
 	if (cuddV(G) <= 0 || cuddV(G) == 1.0 || G==DD_PLUS_INFINITY(dd) || cuddV(G) != cuddV(G)) value = (0.0/0.0);
 	// If arg is <0 or NaN, then result is NaN
 	else if (cuddV(F) < 0 || cuddV(F) != cuddV(F)) value = (0.0/0.0);
-	// If arg is +Inf, then result is +Inf
-	else if (F==DD_PLUS_INFINITY(dd)) return DD_PLUS_INFINITY(dd);
-	// If arg is (positive/negative) 0, then result is -Inf
-	else if (cuddV(F) == 0.0 || cuddV(F) == -0.0) return DD_MINUS_INFINITY(dd);
+	// If arg is +Inf, then result is +Inf (for base > 1) or -Inf (for base < 1)
+	else if (F==DD_PLUS_INFINITY(dd)) return cuddV(G) > 1.0 ? DD_PLUS_INFINITY(dd) : DD_MINUS_INFINITY(dd);
+	// If arg is (positive/negative) 0, then result is -Inf (for base > 1) or +Inf (for base < 1)
+	else if (cuddV(F) == 0.0 || cuddV(F) == -0.0) return cuddV(G) > 1.0 ? DD_MINUS_INFINITY(dd) : DD_PLUS_INFINITY(dd);
 	// Default case: normal log
 	else value = log(cuddV(F)) / log(cuddV(G));
 	// Create/return result
