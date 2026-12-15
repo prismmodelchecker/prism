@@ -57,6 +57,7 @@ import org.jfree.chart.encoders.*;
 
 import net.sf.epsgraphics.*;
 
+import parser.Values;
 import prism.*;
 import settings.*;
 
@@ -197,6 +198,10 @@ public class Graph extends ChartPanel implements SettingOwner, EntityResolver, O
 			renderer.setDrawSeriesLineAsPath(true);
 			renderer.setAutoPopulateSeriesPaint(true);
 			renderer.setAutoPopulateSeriesShape(true);
+			// Show values as for results elsewhere (the JFreeChart default rounds to 3 decimal places)
+			renderer.setBaseToolTipGenerator((dataset, series, item) ->
+				dataset.getSeriesKey(series) + ": (" + Values.valToString(dataset.getXValue(series, item))
+				+ ", " + Values.valToString(dataset.getYValue(series, item)) + ")");
 		}
 		
 		plot.setDrawingSupplier(new DefaultDrawingSupplier(
