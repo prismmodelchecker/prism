@@ -1,6 +1,7 @@
 // Expressions whose value (or error) is the same in all engines and modes.
 // Each expression is tested as a constant property and as one depending on the state
 // (z is always 0), which is evaluated by each engine's model checker.
+// See the PRISM expression semantics page of the manual for the semantics.
 
 // RESULT: 7
 3+4;

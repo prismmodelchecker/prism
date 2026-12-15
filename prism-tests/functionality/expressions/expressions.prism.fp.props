@@ -1,6 +1,7 @@
 // Expressions evaluated in floating-point mode (32-bit ints, IEEE 754 doubles).
 // Each expression is tested as a constant property and as one depending on the state
 // (z is always 0), which is evaluated by each engine's model checker.
+// See the PRISM expression semantics page of the manual for the semantics.
 
 // RESULT: Error:integer overflow
 2147483647+1;

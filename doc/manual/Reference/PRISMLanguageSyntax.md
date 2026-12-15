@@ -305,6 +305,7 @@ A prefix operator (`-` or `!`) can also be the operand of a more tightly binding
 in which case it applies to as much as its own precedence allows:
 `a = !b` means `a = (!b)`, and `a = !b & c` means `(a = (!b)) & c`.
 Division `/` always gives a double, not integer division: `22/7` is 3.142857..., not 3.
+The types of operands and results, and how each operator is evaluated, are on the [expression semantics](PRISMExpressionSemantics.md#operators) page.
 In properties (see below), the [temporal operators](#temporal-operators) bind less tightly than all of these.
 
 <a id="functions"></a>
@@ -319,6 +320,8 @@ In properties (see below), the [temporal operators](#temporal-operators) bind le
 | `mod(i,n)` | `i` modulo `n`, for integers, with `n` positive (`mod(-7,3)` is 2) |
 | `log(x,b)` | logarithm of `x` to base `b` |
 | `multi(p,...)` | in properties only: a [multi-objective](../PropertySpecification/Multi-objectiveProperties.md) query |
+
+Their types, errors and special cases are on the [expression semantics](PRISMExpressionSemantics.md#functions) page.
 
 <a id="properties"></a>
 ## Properties
