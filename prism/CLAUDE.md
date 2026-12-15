@@ -145,6 +145,13 @@ split into commits that only touch `src/io/github/pmctools/umbj` (which should n
 any other classes from the PRISM codebase) and PRISM-specific code. The first line
 of commit messages for the former type should be prefixed "umbj: ".
 
+### CUDD
+
+The `cudd/` directory (in the repo root) is a copy of https://github.com/prismmodelchecker/cudd
+(CUDD 3.0.0 with PRISM's changes). Make changes to CUDD there first, then copy the changed
+files across unchanged. The PRISM commit that copies them touches only `cudd/`, has the subject
+"Update cudd (from repo).", and lists the cudd repo's commit subjects as `* ...` bullets in its body.
+
 ## Coding Guidelines
 
 - Keep fixes minimal and localized; do not refactor unrelated code in the same change.
@@ -188,7 +195,7 @@ When summarising a bug fix, include:
 
 - The first line is a short sentence summarising the change (aim for 72 characters or fewer), ending with a full stop.
 - Put any further detail (qualifications, examples, lists of changes) in a body, after a blank line, rather than lengthening the first line.
-- Keep the usual prefixes where they apply, e.g. "Manual: " or "umbj: " (see above).
+- Keep the usual prefixes where they apply, e.g. "Manual: " or "umbj: " (see above), and the fixed subject for CUDD updates (see above).
 
 ## Pull Requests
 
