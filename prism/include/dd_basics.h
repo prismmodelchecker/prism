@@ -46,6 +46,11 @@
 #define APPLY_POW 15
 #define APPLY_MOD 16
 #define APPLY_LOGXY 17
+// (variants of MINUS/TIMES/DIVIDE that follow IEEE 754 for infinity and NaN, for evaluating expressions)
+#define APPLY_MINUS_IEEE 18
+#define APPLY_TIMES_IEEE 19
+#define APPLY_DIVIDE_IEEE 20
+#define APPLY_ROUND 21
 
 //------------------------------------------------------------------------------
 

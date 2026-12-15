@@ -468,13 +468,13 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				dd = JDD.Apply(JDD.PLUS, dd1, dd2);
 				break;
 			case ExpressionBinaryOp.MINUS:
-				dd = JDD.Apply(JDD.MINUS, dd1, dd2);
+				dd = JDD.Apply(JDD.MINUS_IEEE, dd1, dd2);
 				break;
 			case ExpressionBinaryOp.TIMES:
-				dd = JDD.Apply(JDD.TIMES, dd1, dd2);
+				dd = JDD.Apply(JDD.TIMES_IEEE, dd1, dd2);
 				break;
 			case ExpressionBinaryOp.DIVIDE:
-				dd = JDD.Apply(JDD.DIVIDE, dd1, dd2);
+				dd = JDD.Apply(JDD.DIVIDE_IEEE, dd1, dd2);
 				break;
 			case ExpressionBinaryOp.POW:
 				// Deref dd1/dd2 because may still need below
@@ -743,7 +743,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				dd = JDD.Not(dd1);
 				break;
 			case ExpressionUnaryOp.MINUS:
-				dd = JDD.Apply(JDD.MINUS, JDD.Constant(0), dd1);
+				dd = JDD.Apply(JDD.MINUS_IEEE, JDD.Constant(0), dd1);
 				break;
 			default:
 				throw new PrismException("Unknown unary operator");
@@ -826,7 +826,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				break;
 			case ExpressionFunc.ROUND:
 				// NB: Round result kept as double, so don't need to check if operand is NaN
-				dd1 = JDD.MonadicApply(JDD.FLOOR, JDD.Plus(dd1, JDD.Constant(0.5)));
+				dd1 = JDD.MonadicApply(JDD.ROUND, dd1);
 				break;
 			}
 			return new StateValuesMTBDD(dd1, model);
@@ -849,11 +849,21 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			case ExpressionFunc.ROUND:
 				// NB: Round result kept as double, so don't need to check if operand is NaN
 				for (i = 0; i < n; i++)
-					dv1.setElement(i, Math.round(dv1.getElement(i)));
+					dv1.setElement(i, roundHalfUp(dv1.getElement(i)));
 				break;
 			}
 			return new StateValuesDV(dv1, model);
 		}
+	}
+
+	/**
+	 * Round as {@link Math#round(double)} does (halfway rounds up), but keeping the result
+	 * as a double, so that infinity and NaN are kept too.
+	 */
+	private static double roundHalfUp(double x)
+	{
+		double r = Math.floor(x);
+		return (x - r >= 0.5) ? r + 1.0 : r;
 	}
 
 	/**
@@ -990,11 +1000,11 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				switch (op) {
 				case ExpressionFunc.MIN:
 					for (i2 = 0; i2 < n2; i2++)
-						dv1.setElement(i2, Math.min(dv1.getElement(i), dv2.getElement(i)));
+						dv1.setElement(i2, Math.min(dv1.getElement(i2), dv2.getElement(i2)));
 					break;
 				case ExpressionFunc.MAX:
 					for (i2 = 0; i2 < n2; i2++)
-						dv1.setElement(i2, Math.max(dv1.getElement(i), dv2.getElement(i)));
+						dv1.setElement(i2, Math.max(dv1.getElement(i2), dv2.getElement(i2)));
 					break;
 				}
 				dv2.clear();

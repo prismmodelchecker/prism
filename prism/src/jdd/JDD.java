@@ -175,6 +175,14 @@ public class JDD
 	public static final int POW = 15;
 	public static final int MOD = 16;
 	public static final int LOGXY = 17;
+	// variants of MINUS/TIMES/DIVIDE that follow IEEE 754 for infinity and NaN, for evaluating expressions
+	// (MINUS, TIMES and DIVIDE give x-x=0, 0*x=0 and 0/x=0, even for infinity/NaN, which model checking
+	// relies on; MIN, MAX and the comparisons follow IEEE 754 themselves)
+	public static final int MINUS_IEEE = 18;
+	public static final int TIMES_IEEE = 19;
+	public static final int DIVIDE_IEEE = 20;
+	// round (halfway rounds up, as in Java's Math.round)
+	public static final int ROUND = 21;
 
 	// print vector/matrix accuracy
 	public static final int ZERO_ONE = 1;

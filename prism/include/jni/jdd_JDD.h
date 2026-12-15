@@ -41,6 +41,14 @@ extern "C" {
 #define jdd_JDD_MOD 16L
 #undef jdd_JDD_LOGXY
 #define jdd_JDD_LOGXY 17L
+#undef jdd_JDD_MINUS_IEEE
+#define jdd_JDD_MINUS_IEEE 18L
+#undef jdd_JDD_TIMES_IEEE
+#define jdd_JDD_TIMES_IEEE 19L
+#undef jdd_JDD_DIVIDE_IEEE
+#define jdd_JDD_DIVIDE_IEEE 20L
+#undef jdd_JDD_ROUND
+#define jdd_JDD_ROUND 21L
 #undef jdd_JDD_ZERO_ONE
 #define jdd_JDD_ZERO_ONE 1L
 #undef jdd_JDD_LOW
