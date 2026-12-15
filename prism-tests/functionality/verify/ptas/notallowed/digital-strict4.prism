@@ -1,0 +1,21 @@
+// Clock constraints that are only strict, or not closed, because of where they appear
+// (the ones in the model itself are all fine for digital clocks)
+
+pta
+
+formula late = x>=2;
+
+module M
+
+	s : [0..2];
+	x : clock;
+
+	invariant
+	(s=0 => x<=3)
+	endinvariant
+
+	[] s=0 & !(x>2) -> 0.6 : (s'=1) + 0.4 : (s'=2);
+	[] s=0 & x>=3 -> (s'=2);
+	[] s>0 -> true;
+
+endmodule

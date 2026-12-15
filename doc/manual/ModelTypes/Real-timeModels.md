@@ -142,7 +142,10 @@ For the digital clocks engine:
   cannot use **strict** comparison operators
   (e.g., `x<=5` is allowed, but `x<5` is not),
   or compare two clocks (e.g., `x<=y`).
-  On the other hand, guards and invariants can use other Boolean combinations of comparisons of clocks (e.g., `x<=1 | x>=2` or `x!=1`).
+  In guards, invariants and the targets of `F` and `U` formulas,
+  strict constraints include those that are only strict because they are negated,
+  such as `!(x>=5)` or `x>=5 => s=1`, and the use of `!=`, as in `x!=5`.
+  On the other hand, guards and invariants can use other Boolean combinations of comparisons of clocks (e.g., `x<=1 | x>=2`).
 - In both models and properties, **diagonal** clock constraints are not allowed,
   i.e., those containing references to two clocks, such as `x<=y`.
 

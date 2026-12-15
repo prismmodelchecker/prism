@@ -1,0 +1,18 @@
+// The second guard is only strict because of the negations (issue #141)
+// Digital clocks would give 0 for Pmax=? [ F s=2 ], rather than 1
+
+pta
+
+module M
+
+	s : [0..2];
+	x : clock;
+
+	invariant
+	(s=0 => x<=1)
+	endinvariant
+
+	[] s=0 & x>=1 -> (s'=1)&(x'=0);
+	[] s=0 & !(x>=1) & !(x<=0) -> (s'=2);
+
+endmodule

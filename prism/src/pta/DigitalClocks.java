@@ -47,11 +47,13 @@ import parser.ast.Expression;
 import parser.ast.ExpressionBinaryOp;
 import parser.ast.ExpressionConstant;
 import parser.ast.ExpressionFunc;
+import parser.ast.ExpressionITE;
 import parser.ast.ExpressionIdent;
 import parser.ast.ExpressionLabel;
 import parser.ast.ExpressionProb;
 import parser.ast.ExpressionProp;
 import parser.ast.ExpressionTemporal;
+import parser.ast.ExpressionUnaryOp;
 import parser.ast.ExpressionVar;
 import parser.ast.LabelList;
 import parser.ast.Module;
@@ -533,24 +535,136 @@ public class DigitalClocks extends PrismComponent
 	/**
 	 * Look for a strict clock constraint. If found return the offending element. Else, return null.
 	 * Optionally, pass in a LabelList to look up labels (can be null).
+	 * In guards, invariants and the targets of F/U, this includes constraints that are only strict
+	 * because of where they appear, e.g., !(x>=2) or x>=2 => s=1, and those that are not closed, e.g., x!=2.
+	 * Elsewhere (e.g., in G, or the left of U), just the operators < and > are looked for.
 	 */
 	public ASTElement findAStrictClockConstraint(ASTElement ast, LabelList labelList) throws PrismLangException
 	{
 		try {
 			ASTTraverse astt = new ASTTraverse()
 			{
-				// Clock constraints
-				public void visitPost(ExpressionBinaryOp e) throws PrismLangException
+				// Are we tracking whether subexpressions are negated?
+				private boolean tracking = false;
+				// Is the current subexpression in a positive and/or a negated position?
+				private boolean pos = true;
+				private boolean neg = false;
+				// The innermost expression that changed the position
+				private Expression changer = null;
+				// What to report if a clock is found (null if the current comparison is not strict)
+				private Expression strict = null;
+
+				// Visit an operand of e whose position differs from that of e
+				private void visitOperand(Expression e, Expression operand, boolean posNew, boolean negNew) throws PrismLangException
 				{
-					if (e.getOperand1().getType() instanceof TypeClock) {
-						if (e.getOperator() == ExpressionBinaryOp.GT || e.getOperator() == ExpressionBinaryOp.LT)
-							throw new PrismLangException("Found one", e);
-					} else if (e.getOperand2().getType() instanceof TypeClock) {
-						if (e.getOperator() == ExpressionBinaryOp.GT || e.getOperator() == ExpressionBinaryOp.LT)
-							throw new PrismLangException("Found one", e);
+					boolean posOld = pos, negOld = neg;
+					Expression changerOld = changer;
+					if (tracking) {
+						pos = posNew;
+						neg = negNew;
+						changer = e;
+					}
+					operand.accept(this);
+					pos = posOld;
+					neg = negOld;
+					changer = changerOld;
+				}
+
+				// Guards and invariants
+				public void visitPre(Module e) throws PrismLangException
+				{
+					tracking = true;
+				}
+
+				public void visitPost(Module e) throws PrismLangException
+				{
+					tracking = false;
+				}
+
+				// Targets of F/U (negating the path formula does not affect these)
+				public Object visit(ExpressionTemporal e) throws PrismLangException
+				{
+					boolean trackingOld = tracking, posOld = pos, negOld = neg;
+					pos = true;
+					neg = false;
+					tracking = false;
+					if (e.getOperand1() != null) e.getOperand1().accept(this);
+					tracking = e.getOperator() == ExpressionTemporal.P_F || e.getOperator() == ExpressionTemporal.P_U;
+					if (e.getOperand2() != null) e.getOperand2().accept(this);
+					tracking = trackingOld;
+					pos = posOld;
+					neg = negOld;
+					return null;
+				}
+
+				public Object visit(ExpressionUnaryOp e) throws PrismLangException
+				{
+					if (e.getOperator() == ExpressionUnaryOp.NOT) {
+						visitOperand(e, e.getOperand(), neg, pos);
+						return null;
+					}
+					return super.visit(e);
+				}
+
+				public Object visit(ExpressionITE e) throws PrismLangException
+				{
+					visitOperand(e, e.getOperand1(), true, true);
+					e.getOperand2().accept(this);
+					e.getOperand3().accept(this);
+					return null;
+				}
+
+				// Functions that are not continuous, e.g., floor(x)<=2 means x<3
+				public Object visit(ExpressionFunc e) throws PrismLangException
+				{
+					int f = e.getNameCode();
+					Expression strictOld = strict;
+					if (tracking && (f == ExpressionFunc.FLOOR || f == ExpressionFunc.CEIL || f == ExpressionFunc.ROUND || f == ExpressionFunc.MOD)) {
+						strict = e;
+					}
+					super.visit(e);
+					strict = strictOld;
+					return null;
+				}
+
+				public Object visit(ExpressionBinaryOp e) throws PrismLangException
+				{
+					int op = e.getOperator();
+					if (op == ExpressionBinaryOp.IMPLIES) {
+						visitOperand(e, e.getOperand1(), neg, pos);
+						e.getOperand2().accept(this);
+						return null;
+					}
+					if (op == ExpressionBinaryOp.IFF) {
+						visitOperand(e, e.getOperand1(), true, true);
+						visitOperand(e, e.getOperand2(), true, true);
+						return null;
+					}
+					if (!ExpressionBinaryOp.isRelOp(op)) {
+						return super.visit(e);
+					}
+					// Comparison: any clock in the operands (except within a nested comparison) is an error if this is strict
+					Expression strictOld = strict;
+					strict = null;
+					if (pos && (op == ExpressionBinaryOp.LT || op == ExpressionBinaryOp.GT || (tracking && op == ExpressionBinaryOp.NE))) {
+						strict = e;
+					} else if (neg && (op == ExpressionBinaryOp.LE || op == ExpressionBinaryOp.GE || op == ExpressionBinaryOp.EQ)) {
+						strict = changer;
+					}
+					// For equality of Booleans, operands can be in either position
+					visitOperand(e, e.getOperand1(), true, true);
+					visitOperand(e, e.getOperand2(), true, true);
+					strict = strictOld;
+					return null;
+				}
+
+				public void visitPost(ExpressionVar e) throws PrismLangException
+				{
+					if (strict != null && e.getType() instanceof TypeClock) {
+						throw new PrismLangException("Found one", strict);
 					}
 				}
-				
+
 				// Recurse on labels
 				public void visitPost(ExpressionLabel e) throws PrismLangException
 				{

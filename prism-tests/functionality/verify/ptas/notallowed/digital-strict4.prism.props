@@ -1,0 +1,88 @@
+label "late" = x>=2;
+
+// Not strict, or strict but negated
+
+// RESULT: 0.6
+Pmax=? [ F s=1 ];
+
+// RESULT: 0.6
+Pmax=? [ F s=1 & !(x>1) ];
+
+// RESULT: 0.6
+Pmax=? [ F !(x>=2 => s!=1) ];
+
+// RESULT: 0.6
+Pmax=? [ F s=1 & !(x!=2) ];
+
+// RESULT: 0.6
+Pmax=? [ F s=1 & "late" ];
+
+// RESULT: 0.6
+Pmax=? [ F (s=1 ? x>=2 : false) ];
+
+// Negation outside the F does not matter
+
+// RESULT: 0.4
+Pmin=? [ !(F s=1 & x>=2) ];
+
+// RESULT: true
+!(P<0.5 [ F s=1 & x>=2 ]);
+
+// RESULT: 1.0
+Pmax=? [ G !(s=1 & x>=2) ];
+
+// Strict because negated (clock on either side)
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & !(x>=2) ];
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & !(2<=x) ];
+
+// RESULT: Error:strict
+Pmax=? [ F !(s=0 | x<=2) ];
+
+// RESULT: Error:strict
+Pmax=? [ true U s=1 & !(x>=2) ];
+
+// RESULT: Error:strict
+Pmin=? [ !(F s=1 & !(x>=2)) ];
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & !"late" ];
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & !late ];
+
+// Other operators that (can) negate
+
+// RESULT: Error:strict
+Pmax=? [ F x>=2 => s=1 ];
+
+// RESULT: Error:strict
+Pmax=? [ F x>=2 <=> s=1 ];
+
+// RESULT: Error:strict
+Pmax=? [ F (x>=2) = (s=1) ];
+
+// RESULT: Error:strict
+Pmax=? [ F (x>=2 ? s=1 : s=2) ];
+
+// Not closed
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & x!=2 ];
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & !(x=2) ];
+
+// Clock within an expression
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & min(x,3)<2 ];
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & floor(x)<=2 ];
+
+// RESULT: Error:strict
+Pmax=? [ F s=1 & ceil(x)>=1 ];
