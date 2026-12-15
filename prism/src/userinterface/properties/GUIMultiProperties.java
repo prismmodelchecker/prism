@@ -98,6 +98,7 @@ import parser.type.TypeDouble;
 import parser.type.TypeInt;
 import parser.type.TypeInterval;
 import prism.PrismException;
+import prism.PrismLangException;
 import prism.PrismSettings;
 import prism.PrismSettingsListener;
 import prism.Result;
@@ -792,6 +793,21 @@ public class GUIMultiProperties extends GUIPlugin implements MouseListener, List
 		}
 	}
 
+	/**
+	 * Could the current properties list be opened again, if saved to a file now?
+	 * This needs the syntax to be right, but not all properties to be valid: some may
+	 * e.g. use constants of a model that has been closed or changed since.
+	 */
+	private boolean canReopenProperties()
+	{
+		try {
+			getPrism().parsePropertiesString(null, propList.toFileString(null, consTable, labTable), false);
+			return true;
+		} catch (PrismLangException e) {
+			return false;
+		}
+	}
+
 	// Save properties
 	// NB: This used to be in a thread but I have taken it out because:
 	//	 (a) We sometimes need to know whether save was successful before continuing
@@ -802,8 +818,8 @@ public class GUIMultiProperties extends GUIPlugin implements MouseListener, List
 		if (activeFile == null) {
 			return a_saveAs();
 		} else {
-			// only allow save if all props valid (can't reopen file otherwise)
-			if (!propList.allPropertiesAreValid()) {
+			// only allow save if props can be reopened
+			if (!propList.allPropertiesAreValid() && !canReopenProperties()) {
 				message("Cannot save properties list: some properties are invalid");
 				return CANCEL;
 			} else {
@@ -833,8 +849,8 @@ public class GUIMultiProperties extends GUIPlugin implements MouseListener, List
 
 	public int a_saveAs()
 	{
-		// only allow save if all props valid (can't reopen file otherwise)
-		if (!propList.allPropertiesAreValid()) {
+		// only allow save if props can be reopened
+		if (!propList.allPropertiesAreValid() && !canReopenProperties()) {
 			message("Cannot save properties list: some properties are invalid");
 			return CANCEL;
 		}

@@ -1679,6 +1679,21 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public PropertiesFile parsePropertiesString(ModelInfo modelInfo, String s) throws PrismLangException
 	{
+		return parsePropertiesString(modelInfo, s, true);
+	}
+
+	/**
+	 * Parse a PRISM properties file from a string, using a specific ModelInfo object (e.g. ModulesFile)
+	 * for context (i.e. definitions of variables, constants, labels, etc.).
+	 * You can also choose whether to do "tidy", i.e. post-parse checks and processing
+	 * (this must be done at some point but may want to postpone to allow parsing of files with errors).
+	 * Usually, just use {@link #parsePropertiesString(String)}, which uses the currently loaded model.
+	 * @param modelInfo Accompanying model info (null if not needed)
+	 * @param s String to parse
+	 * @param tidy Whether or not to do "tidy" (post-parse checks and processing)
+	 */
+	public PropertiesFile parsePropertiesString(ModelInfo modelInfo, String s, boolean tidy) throws PrismLangException
+	{
 		PrismParser prismParser;
 		PropertiesFile propertiesFile = null;
 
@@ -1697,7 +1712,8 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			throw new PrismLangException("Concurrency error in parser");
 		}
 
-		propertiesFile.tidyUp();
+		if (tidy)
+			propertiesFile.tidyUp();
 
 		return propertiesFile;
 	}
