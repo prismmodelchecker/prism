@@ -1,0 +1,5 @@
+// RESULT: 1
+Pmin=? [ F s=1 & g=1 & t=1 ];
+
+// RESULT: 1
+Pmax=? [ F s=2 & g=0 & t=2 ];

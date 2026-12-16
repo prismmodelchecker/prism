@@ -1,0 +1,38 @@
+// It is an error for commands of two synchronising modules, both enabled
+// in a reachable state, to assign the same global variable.
+// CASE=1: only both enabled in an unreachable state (so no error)
+// CASE=2: both enabled in a reachable state
+// CASE=3: one only assigns the variable with some probability
+// CASE=4: one only assigns the variable in some states (with ?:)
+// CASE=5: both enabled, but a third module blocks the action (so no error)
+// CASE=6: both assign the same value
+
+mdp
+
+const int CASE;
+
+global g : [0..1] init 0;
+
+module M1
+	x : [0..2] init 0;
+
+	[a] x=0|x=2 -> (g'=1) & (x'=1);
+	[a] x=1 -> (x'=0);
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[a] CASE=1 & x>=1 -> (g'=0);
+	[a] CASE=2 & x=0 -> (g'=0);
+	[a] CASE=3 & x=0 -> 0.5:(g'=0) + 0.5:(y'=1);
+	[a] CASE=4 & x=0 -> (x=1 ? (g'=0) : true);
+	[a] CASE=5 & x=0 -> (g'=0);
+	[a] CASE=6 & x=0 -> (g'=1);
+	[a] true -> (y'=1-y);
+endmodule
+
+module M3
+	[a] CASE!=5 -> true;
+	[] CASE=5 -> true;
+endmodule

@@ -98,6 +98,8 @@ public class Updater<Value> extends PrismComponent
 	// Element j of enabledModules is a BitSet showing modules which enable action j
 	// (where j=0 denotes independent, otherwise 1-indexed action label)
 	protected BitSet enabledModules[];
+	// Global variables
+	protected BitSet globalVars;
 	// For real-time models, the guards over clock variables attached to (some) updates
 	protected Map<FactoredUpdate,Expression> clockGuards;
 
@@ -119,6 +121,14 @@ public class Updater<Value> extends PrismComponent
 		numSynchs = synchs.size();
 		numRewardStructs = modulesFile.getNumRewardStructs();
 		this.varList = varList;
+
+		// Store info about which vars are global
+		globalVars = new BitSet();
+		for (int v = 0; v < varList.getNumVars(); v++) {
+			if (varList.getModule(v) == -1) {
+				globalVars.set(v);
+			}
+		}
 
 		// Store evaluator
 		this.eval = eval;
@@ -233,8 +243,10 @@ public class Updater<Value> extends PrismComponent
 			// Check counts to see if this action is blocked by some module
 			if (enabledModules[i].cardinality() < synchModuleCounts[i - 1])
 				continue;
-			// If not, proceed...
+			// If not, check for cyclic dependencies, and that at most one module assigns each global variable
 			checkNoCyclesForSynch(i, state);
+			checkNoGlobalConflicts(i, state);
+			// Then proceed...
 			for (j = enabledModules[i].nextSetBit(0); j >= 0; j = enabledModules[i].nextSetBit(j + 1)) {
 				count = updateLists.get(j).get(i).size();
 				// Case where there is only 1 Updates for this module
@@ -303,6 +315,43 @@ public class Updater<Value> extends PrismComponent
 	}
 	
 	// Private helpers
+	
+	/**
+	 * Check that no global variable is assigned by enabled commands of two different modules
+	 * that synchronise on the {@code i}th (1-indexed) action. This depends only on the commands,
+	 * not on which part of their updates is used, i.e., a command assigns all variables that appear primed
+	 * on the left-hand side of an assignment in it.
+	 */
+	private void checkNoGlobalConflicts(int i, State state) throws PrismLangException
+	{
+		if (globalVars.isEmpty()) {
+			return;
+		}
+		// Global variables assigned by the modules so far
+		BitSet assigned = new BitSet();
+		for (int m = enabledModules[i].nextSetBit(0); m >= 0; m = enabledModules[i].nextSetBit(m + 1)) {
+			BitSet assignedByModule = new BitSet();
+			for (FactoredUpdate ups : updateLists.get(m).get(i)) {
+				BitSet assignedByCommand = ups.getRoot().getAssigned();
+				if (assignedByCommand.intersects(assigned)) {
+					BitSet both = (BitSet) assignedByCommand.clone();
+					both.and(assigned);
+					int v = both.nextSetBit(0);
+					// Find the other module
+					int m2 = enabledModules[i].nextSetBit(0);
+					while (updateLists.get(m2).get(i).stream().noneMatch(u -> u.getRoot().getAssigned().get(v))) {
+						m2 = enabledModules[i].nextSetBit(m2 + 1);
+					}
+					String s = "Global variable \"" + varList.getName(v) + "\" is modified by both modules \"" + modulesFile.getModuleName(m2) + "\" and \"" + modulesFile.getModuleName(m) + "\"";
+					s += " when synchronising on \"" + synchs.get(i - 1) + "\" in state " + state.toString(modulesFile);
+					throw new PrismLangException(s, ups.getCommand());
+				}
+				assignedByModule.or(assignedByCommand);
+			}
+			assignedByModule.and(globalVars);
+			assigned.or(assignedByModule);
+		}
+	}
 	
 	/**
 	 * Determine the enabled updates for the 'm'th module from (global) state 'state'.

@@ -27,6 +27,7 @@
 package symbolic.build;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 import java.util.HashSet;
@@ -95,7 +96,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 	private JDDVars allDDNondetVars;	// all dd vars (all non-det.)
 	// dds/dd vars - globals
 	private JDDVars globalDDRowVars;	// dd vars for all globals (rows)
-	private JDDVars globalDDColVars;	// dd vars for all globals (cols)
 	// dds/dd vars - modules
 	private JDDVars[] moduleDDRowVars;	// dd vars for each module (rows)
 	private JDDVars[] moduleDDColVars;	// dd vars for each module (cols)
@@ -119,6 +119,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 	// for each synchronising action, do some of its commands refer to (next values of)
 	// other modules' variables? (if so, probability/rate sums are checked after synchronisation)
 	private boolean[] synchReadsOtherModulesPrimes;
+	// global variables assigned by some synchronising command and, for each module and synchronising action,
+	// those assigned by commands of other modules that may synchronise with it
+	private BitSet synchGlobals = new BitSet();
+	private BitSet[][] otherModulesGlobals;
+	// those not assigned by the (synchronising) command being translated, whose next values are left open
+	private BitSet openGlobals = new BitSet();
 	
 	// symmetry info
 	private boolean doSymmetry;			// use symmetry reduction
@@ -260,6 +266,13 @@ public class Modules2MTBDD extends PrismNativeComponent
 		/** BDD (over row and column variables) for outcomes with errors that depend on
 		 * the next values of variables of other components (see {@link CommandDDs#errorOutcomes}) */
 		public JDDNode errorOutcomes;
+		/** For a synchronising action, BDD for the states in which an enabled command assigns each global variable
+		 * (if any do). In other states, {@code trans} leaves the next value of the variable open
+		 * if another component may assign it (see {@link #setUnchanged}). */
+		public java.util.Map<Integer, JDDNode> assigned = new java.util.TreeMap<>();
+		/** For a synchronising action, BDD for the states in which each global variable is assigned
+		 * by enabled commands of two modules that synchronise, which is an error (if there are any). */
+		public java.util.Map<Integer, JDDNode> conflicts = new java.util.TreeMap<>();
 		/** MTBDD for each reward structure */
 		public JDDNode rewards[];
 		/** minimal index of dd vars used for local nondeterminism */
@@ -279,6 +292,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 			JDD.DerefNonNull(trans);
 			JDD.DerefNonNull(errors);
 			JDD.DerefNonNull(errorOutcomes);
+			assigned.values().forEach(JDD::Deref);
+			conflicts.values().forEach(JDD::Deref);
 			JDD.DerefArrayNonNull(rewards);
 		}
 	}
@@ -522,8 +537,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// deref spare dds
 		if (globalDDRowVars != null)
 			globalDDRowVars.derefAll();
-		if (globalDDColVars != null)
-			globalDDColVars.derefAll();
 		if (moduleDDRowVars != null)
 			JDDVars.derefAllArray(moduleDDRowVars);
 		if (moduleDDColVars != null)
@@ -774,7 +787,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// put refs for all globals and all vars in each module together
 		// create arrays
 		globalDDRowVars = new JDDVars();
-		globalDDColVars = new JDDVars();
 		moduleDDRowVars = new JDDVars[numModules];
 		moduleDDColVars = new JDDVars[numModules];
 		for (i = 0; i < numModules; i++) {
@@ -788,7 +800,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 			// if global...
 			if (m == -1) {
 				globalDDRowVars.copyVarsFrom(varDDRowVars[i]);
-				globalDDColVars.copyVarsFrom(varDDColVars[i]);
 			}
 			// otherwise...
 			else {
@@ -941,6 +952,28 @@ public class Modules2MTBDD extends PrismNativeComponent
 				checkNoCyclesForSynchs(synchGroup);
 			}
 		}
+		otherModulesGlobals = new BitSet[numModules][numSynchs];
+		for (BitSet[] sets : otherModulesGlobals) {
+			Arrays.setAll(sets, i -> new BitSet());
+		}
+		for (int m = 0; m < numModules; m++) {
+			for (FactoredUpdate fu : factoredUpdates[m]) {
+				String synch = fu.getCommand().getSynch();
+				BitSet globals = (BitSet) fu.getRoot().getAssigned().clone();
+				globals.stream().filter(v -> varList.getModule(v) != -1).forEach(globals::clear);
+				if ("".equals(synch) || globals.isEmpty()) {
+					continue;
+				}
+				synchGlobals.or(globals);
+				for (String other : groups.get(findGroup(group, synch))) {
+					for (int m2 = 0; m2 < numModules; m2++) {
+						if (m2 != m) {
+							otherModulesGlobals[m2][synchs.indexOf(other)].or(globals);
+						}
+					}
+				}
+			}
+		}
 		synchReadsOtherModulesPrimes = new boolean[numSynchs];
 		for (int m = 0; m < numModules; m++) {
 			for (int l = 0; l < factoredUpdates[m].length; l++) {
@@ -967,13 +1000,31 @@ public class Modules2MTBDD extends PrismNativeComponent
 	}
 
 	/**
-	 * Get the variables of modules other than {@code m} that an update refers to primed.
+	 * Get the global variables whose next values are left open when translating a command of module {@code m}, because
+	 * it does not assign them but one that it synchronises with may do so.
+	 */
+	private BitSet getOpenGlobals(int m, FactoredUpdate fu)
+	{
+		BitSet globals = new BitSet();
+		String synch = fu.getCommand().getSynch();
+		if (!"".equals(synch)) {
+			globals.or(otherModulesGlobals[m][synchs.indexOf(synch)]);
+			globals.andNot(fu.getRoot().getAssigned());
+		}
+		return globals;
+	}
+
+	/**
+	 * Get the variables that an update of module {@code m} refers to primed but that only other modules
+	 * can assign: the variables of other modules, and global variables that are left open
+	 * (see {@link #getOpenGlobals}).
 	 */
 	private BitSet otherModulesPrimedReads(int m, FactoredUpdate fu)
 	{
 		BitSet reads = (BitSet) fu.getRoot().getPrimedReads().clone();
+		BitSet globals = getOpenGlobals(m, fu);
 		for (int v = reads.nextSetBit(0); v >= 0; v = reads.nextSetBit(v + 1)) {
-			if (varList.getModule(v) == m || varList.getModule(v) == -1) {
+			if (varList.getModule(v) == m || (varList.getModule(v) == -1 && !globals.get(v))) {
 				reads.clear(v);
 			}
 		}
@@ -1202,12 +1253,11 @@ public class Modules2MTBDD extends PrismNativeComponent
 	
 	private void translateModules() throws PrismException
 	{
-		SystemFullParallel sys;
 		JDDNode tmp;
 		int i;
 		
 		if (modulesFile.getSystemDefn() == null) {
-			sys = new SystemFullParallel();
+			SystemFullParallel sys = new SystemFullParallel();
 			for (i = 0; i < numModules; i++) {
 				sys.addOperand(new SystemModule(moduleNames[i]));
 			}
@@ -1255,6 +1305,13 @@ public class Modules2MTBDD extends PrismNativeComponent
 		
 		// build system recursively (descend parse tree)
 		sysDDs = translateSystemDefnRec(sys, synchMin);
+		for (ComponentDDs compDDs : sysDDs.synchs) {
+			setUnchanged(compDDs);
+		}
+		addGlobalConflictErrors(sysDDs.ind);
+		for (ComponentDDs compDDs : sysDDs.synchs) {
+			addGlobalConflictErrors(compDDs);
+		}
 		checkSynchronisedProbRates(sysDDs);
 		addSynchCycleErrors(sysDDs);
 		
@@ -1714,6 +1771,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			if (sys.containsAction(synchs.get(i))) {
 				
 				// move these transitions into the independent bit
+				setUnchanged(sysDDs1.synchs[i]);
 				sysDDs.ind = combineComponentDDs(sysDDs.ind, sysDDs1.synchs[i]);
 				
 				// create empty mtbdd for action
@@ -1841,6 +1899,18 @@ public class Modules2MTBDD extends PrismNativeComponent
 			JDDNode out2 = allOutcomes(compDDs2);
 			compDDs.errorOutcomes = JDD.Or(JDD.And(compDDs1.errorOutcomes, out2), JDD.And(compDDs2.errorOutcomes, out1));
 		}
+		// it is an error if both parts assign the same global variable
+		compDDs.conflicts = combineStates(compDDs1.conflicts, compDDs2.conflicts);
+		for (int v : compDDs1.assigned.keySet()) {
+			if (compDDs2.assigned.containsKey(v)) {
+				JDDNode both = JDD.And(compDDs1.assigned.get(v).copy(), compDDs2.assigned.get(v).copy());
+				compDDs.conflicts.merge(v, both, JDD::Or);
+			}
+		}
+		compDDs.assigned = combineStates(compDDs1.assigned, compDDs2.assigned);
+		// (for both of these too, both parts must be enabled)
+		compDDs.conflicts.replaceAll((v, dd) -> JDD.And(dd, compDDs.guards.copy()));
+		compDDs.assigned.replaceAll((v, dd) -> JDD.And(dd, compDDs.guards.copy()));
 		// compute new min/max
 		compDDs.min = (compDDs1.min < compDDs2.min) ? compDDs1.min : compDDs2.min;
 		compDDs.max = (compDDs1.max > compDDs2.max) ? compDDs1.max : compDDs2.max;
@@ -1899,6 +1969,15 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// create object to store result
 		compDDs = new ComponentDDs();
 		
+		// global variables assigned by one part are unchanged by the other
+		for (int g : synchGlobals.stream().toArray()) {
+			JDDNode assigned1 = compDDs1.assigned.getOrDefault(g, JDD.ZERO);
+			JDDNode assigned2 = compDDs2.assigned.getOrDefault(g, JDD.ZERO);
+			setUnchanged(compDDs1, g, JDD.And(assigned2.copy(), JDD.Not(assigned1.copy())));
+			setUnchanged(compDDs2, g, JDD.And(assigned1.copy(), JDD.Not(assigned2.copy())));
+		}
+		compDDs.assigned = combineStates(compDDs1.assigned, compDDs2.assigned);
+		compDDs.conflicts = combineStates(compDDs1.conflicts, compDDs2.conflicts);
 		// errors of either part
 		compDDs.errors = JDD.Or(compDDs1.errors, compDDs2.errors);
 		compDDs.errorOutcomes = JDD.Or(compDDs1.errorOutcomes, compDDs2.errorOutcomes);
@@ -1964,6 +2043,51 @@ public class Modules2MTBDD extends PrismNativeComponent
 		return compDDs;
 	}
 	
+	/**
+	 * Get the union, for each global variable, of the states stored for two components
+	 * (see {@link ComponentDDs#assigned} and {@link ComponentDDs#conflicts}).
+	 * <br>[ REFS: <i>result</i>, DEREFS: <i>states1, states2</i> ]
+	 */
+	private java.util.Map<Integer, JDDNode> combineStates(java.util.Map<Integer, JDDNode> states1, java.util.Map<Integer, JDDNode> states2)
+	{
+		states2.forEach((v, dd) -> states1.merge(v, dd, JDD::Or));
+		return states1;
+	}
+
+	/**
+	 * Record as errors the states where modules that synchronise assign the same global variable,
+	 * once a component has been composed with all others (see {@link ComponentDDs#conflicts}).
+	 */
+	private void addGlobalConflictErrors(ComponentDDs compDDs)
+	{
+		compDDs.conflicts.forEach((v, dd) -> errorStates.add(dd, "Global variable \"" + varList.getName(v) + "\" is modified by two modules that synchronise", null));
+		compDDs.conflicts.clear();
+	}
+
+	/**
+	 * Make global variables unchanged by the transitions of a component that leave them open,
+	 * i.e., where it assigns them in no enabled command (see {@link ComponentDDs#assigned}),
+	 * because it will not be synchronised with any others.
+	 */
+	private void setUnchanged(ComponentDDs compDDs)
+	{
+		for (int v : synchGlobals.stream().toArray()) {
+			JDDNode assigned = compDDs.assigned.containsKey(v) ? compDDs.assigned.remove(v) : JDD.Constant(0);
+			setUnchanged(compDDs, v, JDD.Not(assigned));
+		}
+	}
+
+	/**
+	 * Make global variable {@code v} unchanged by the transitions of a component from the states {@code states}.
+	 * <br>[ REFS: <i>none</i>, DEREFS: <i>states</i> ]
+	 */
+	private void setUnchanged(ComponentDDs compDDs, int v, JDDNode states)
+	{
+		JDDNode unchanged = JDD.Or(JDD.Not(states), varIdentities[v].copy());
+		compDDs.trans = JDD.Times(compDDs.trans, unchanged.copy());
+		compDDs.errorOutcomes = JDD.And(compDDs.errorOutcomes, unchanged);
+	}
+
 	// translate a single module to a dd
 	// for a given synchronizing action ("" = none)
 	
@@ -2008,6 +2132,28 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 		}
 
+		// find the states where some command assigns each global variable:
+		// there, commands that do not assign it leave it unchanged
+		java.util.Map<Integer, JDDNode> assigned = new java.util.TreeMap<>();
+		if (!"".equals(synch)) {
+			for (int v : synchGlobals.stream().toArray()) {
+				JDDNode states = JDD.Constant(0);
+				for (l = 0; l < numCommands; l++) {
+					if (factoredUpdates[m][l].getRoot().getAssigned().get(v)) {
+						states = JDD.Or(states, commandsDDs[l].guard.copy());
+					}
+				}
+				for (l = 0; l < numCommands; l++) {
+					if (!factoredUpdates[m][l].getRoot().getAssigned().get(v)) {
+						JDDNode unchanged = JDD.Or(JDD.Not(states.copy()), varIdentities[v].copy());
+						commandsDDs[l].up = JDD.Times(commandsDDs[l].up, unchanged.copy());
+						commandsDDs[l].errorOutcomes = JDD.And(commandsDDs[l].errorOutcomes, unchanged);
+					}
+				}
+				assigned.put(v, states);
+			}
+		}
+
 		// combine guard/updates dds for each command
 		if (modelType == ModelType.DTMC) {
 			compDDs = combineCommandsProb(m, commandsDDs);
@@ -2018,6 +2164,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 		} else {
 			throw new PrismException("Unknown model type");
 		}
+		compDDs.assigned = assigned;
 
 		// deref guards/updates
 		for (CommandDDs c : commandsDDs) {
@@ -2077,6 +2224,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 				}
 				expr2mtbdd.setVarDDColVarsForPrimes(colVars);
 			}
+			openGlobals = getOpenGlobals(m, factoredUpdates[m][l]);
 			// errors in the update only matter where the guard is true
 			errorStates.pushContext(guardDD.copy());
 			// (errors in outcomes that depend on the next values of other modules' variables
@@ -2085,7 +2233,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 				deferredErrorOutcomes = JDD.Constant(0);
 			}
 			try {
-				up = translateUpdates(m, l, command, synch, guardDD);
+				up = translateUpdates(m, l, command, guardDD);
 				up.up = JDD.Times(up.up, guardDD.copy());
 				upDD = up.up.copy();
 				checkCommandProbRates(m, module, l, command, guardDD, upDD, otherModulesPrimes && synch);
@@ -2096,6 +2244,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 				throw e;
 			} finally {
 				errorStates.popContext();
+				openGlobals = new BitSet();
 				expr2mtbdd.setVarDDColVarsForPrimes(varDDColVars);
 				if (up != null) {
 					up.clear();
@@ -2131,7 +2280,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 		if (prism.getDoProbChecks()) {
 			// sum probs/rates in updates
 			JDDNode sum = JDD.SumAbstract(upDD.copy(), moduleDDColVars[m]);
-			sum = JDD.SumAbstract(sum, globalDDColVars);
+			for (int v = 0; v < numVars; v++) {
+				// (global variables that other modules may assign are not constrained yet)
+				if (varList.getModule(v) == -1 && !openGlobals.get(v)) {
+					sum = JDD.SumAbstract(sum, varDDColVars[v]);
+				}
+			}
 			sum = JDD.Times(sum, guardDD.copy());
 			// check sums for NaNs
 			JDDNode nan = JDD.Not(JDD.Interval(sum.copy(), Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY));
@@ -2443,10 +2597,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * @param m the module index
 	 * @param l the command index inside the module
 	 * @param command the command
-	 * @param synch true if this command is synchronising (named action)
 	 * @param guard the guard
 	 */
-	private UpdateDDs translateUpdates(int m, int l, Command command, boolean synch, JDDNode guard) throws PrismException
+	private UpdateDDs translateUpdates(int m, int l, Command command, JDDNode guard) throws PrismException
 	{
 		FactoredUpdate fu = factoredUpdates[m][l];
 		FactoredUpdate.Node root = fu.getRoot();
@@ -2454,9 +2607,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 		JDDNode dd;
 		// For a weighted sum of updates (the usual case), warn about terms that do nothing
 		if (root instanceof FactoredUpdate.Sum && command.getUpdate() instanceof UpdateWeightedSum) {
-			dd = translateSum(m, (FactoredUpdate.Sum) root, synch, guard, l, (UpdateWeightedSum) command.getUpdate());
+			dd = translateSum(m, (FactoredUpdate.Sum) root, guard, l, (UpdateWeightedSum) command.getUpdate());
 		} else {
-			dd = translateNode(m, root, synch, guard);
+			dd = translateNode(m, root, guard);
 			if (dd.equals(JDD.ZERO)) {
 				warnUpdateDoesNothing(m, l, 0, command.getUpdate());
 			}
@@ -2471,7 +2624,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 					findMaybeOutOfRange(root, guard);
 				} while (maybeOutOfRange.cardinality() > n);
 			}
-			checkPrimedValues(m, root, root, false, false, synch, guard);
+			checkPrimedValues(m, root, root, false, false, guard);
 		} catch (Exception|StackOverflowError e) {
 			JDD.Deref(dd);
 			throw e;
@@ -2488,12 +2641,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * The result only constrains the variables that the node assigns.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 */
-	private JDDNode translateNode(int m, FactoredUpdate.Node node, boolean synch, JDDNode guard) throws PrismException
+	private JDDNode translateNode(int m, FactoredUpdate.Node node, JDDNode guard) throws PrismException
 	{
 		if (node instanceof FactoredUpdate.Leaf) {
-			return translateAssignment(m, ((FactoredUpdate.Leaf) node).assignment, synch, guard);
+			return translateAssignment(m, ((FactoredUpdate.Leaf) node).assignment, guard);
 		} else if (node instanceof FactoredUpdate.Unif) {
-			return translateUnif(m, (FactoredUpdate.Unif) node, synch, guard);
+			return translateUnif(m, (FactoredUpdate.Unif) node, guard);
 		} else if (node instanceof FactoredUpdate.Product) {
 			// take product of factors
 			FactoredUpdate.Product product = (FactoredUpdate.Product) node;
@@ -2506,7 +2659,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 					errorStates.pushWeightContext(JDD.Constant(0));
 				}
 				try {
-					dd = JDD.Times(dd, translateNode(m, factor, synch, guard));
+					dd = JDD.Times(dd, translateNode(m, factor, guard));
 				} catch (Exception|StackOverflowError e) {
 					JDD.Deref(dd);
 					throw e;
@@ -2518,7 +2671,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 			return dd;
 		} else if (node instanceof FactoredUpdate.Sum) {
-			return translateSum(m, (FactoredUpdate.Sum) node, synch, guard, -1, null);
+			return translateSum(m, (FactoredUpdate.Sum) node, guard, -1, null);
 		} else if (node instanceof FactoredUpdate.Cond) {
 			FactoredUpdate.Cond cond = (FactoredUpdate.Cond) node;
 			JDDNode condDD = null, thenDD = null, elseDD = null;
@@ -2532,13 +2685,13 @@ public class Modules2MTBDD extends PrismNativeComponent
 				addExpressionErrors(cond.condition, true);
 				errorStates.pushContext(rowsOnly ? condDD.copy() : JDD.Constant(0));
 				try {
-					thenDD = timesIdentities(m, translateNode(m, cond.thenNode, synch, guard), cond.thenNode.getAssigned(), node.getAssigned());
+					thenDD = timesIdentities(m, translateNode(m, cond.thenNode, guard), cond.thenNode.getAssigned(), node.getAssigned());
 				} finally {
 					errorStates.popContext();
 				}
 				errorStates.pushContext(rowsOnly ? JDD.Not(condDD.copy()) : JDD.Constant(0));
 				try {
-					elseDD = timesIdentities(m, translateNode(m, cond.elseNode, synch, guard), cond.elseNode.getAssigned(), node.getAssigned());
+					elseDD = timesIdentities(m, translateNode(m, cond.elseNode, guard), cond.elseNode.getAssigned(), node.getAssigned());
 				} finally {
 					errorStates.popContext();
 				}
@@ -2648,7 +2801,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * @param checkPath whether values in {@code node} are only used for some outcomes: the path from {@code root} to it has conditions or weights that refer to primed variables, or factors whose weight may be zero
 	 * @param condPathPrimed whether the path from {@code root} to {@code node} has conditions that refer to primed variables
 	 */
-	private void checkPrimedValues(int m, FactoredUpdate.Node root, FactoredUpdate.Node node, boolean checkPath, boolean condPathPrimed, boolean synch, JDDNode guard) throws PrismException
+	private void checkPrimedValues(int m, FactoredUpdate.Node root, FactoredUpdate.Node node, boolean checkPath, boolean condPathPrimed, JDDNode guard) throws PrismException
 	{
 		if (node instanceof FactoredUpdate.Leaf) {
 			ExpressionAssignment assign = ((FactoredUpdate.Leaf) node).assignment;
@@ -2657,7 +2810,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 			// (errors in subexpressions may not be visible in the value itself)
 			if (mayHideErrors(assign.getValue())) {
-				addPathExpressionErrors(m, root, node, assign.getValue(), checkPath, true, synch, guard);
+				addPathExpressionErrors(m, root, node, assign.getValue(), checkPath, true, guard);
 			}
 			int v = varList.getIndex(assign.getVarName());
 			JDDNode value = translateExpression(assign.getValue());
@@ -2668,7 +2821,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 			int low = varList.getLow(v), high = varList.getHigh(v);
 			JDDNode outOfRange = JDD.Times(JDD.Not(JDD.Interval(value, low, high)), guard.copy());
-			addPathErrors(m, root, node, outOfRange, true, synch, guard, "Value of variable " + varList.getName(v) + " is out of range [" + low + ".." + high + "]", assign);
+			addPathErrors(m, root, node, outOfRange, true, guard, "Value of variable " + varList.getName(v) + " is out of range [" + low + ".." + high + "]", assign);
 		} else if (node instanceof FactoredUpdate.Unif) {
 			FactoredUpdate.Unif unif = (FactoredUpdate.Unif) node;
 			if (!checkPath && !unif.boundsPrimed) {
@@ -2693,11 +2846,11 @@ public class Modules2MTBDD extends PrismNativeComponent
 				JDD.Deref(low, high);
 			}
 			try {
-				addPathErrors(m, root, node, invalid, false, synch, guard, UNIF_RANGE_ERROR, unif.distr);
+				addPathErrors(m, root, node, invalid, false, guard, UNIF_RANGE_ERROR, unif.distr);
 				// (errors in subexpressions may not be visible in the bounds themselves)
 				for (Expression bound : new Expression[] { unif.range.getLow(), unif.range.getHigh() }) {
 					if (mayHideErrors(bound)) {
-						addPathExpressionErrors(m, root, node, bound, condPathPrimed, false, synch, guard);
+						addPathExpressionErrors(m, root, node, bound, condPathPrimed, false, guard);
 					}
 				}
 			} catch (Exception|StackOverflowError e) {
@@ -2705,18 +2858,18 @@ public class Modules2MTBDD extends PrismNativeComponent
 				throw e;
 			}
 			int vlow = varList.getLow(v), vhigh = varList.getHigh(v);
-			addPathErrors(m, root, node, outOfRange, true, synch, guard, "Value of variable " + varList.getName(v) + " is out of range [" + vlow + ".." + vhigh + "]", unif.distr);
+			addPathErrors(m, root, node, outOfRange, true, guard, "Value of variable " + varList.getName(v) + " is out of range [" + vlow + ".." + vhigh + "]", unif.distr);
 		} else if (node instanceof FactoredUpdate.Product) {
 			FactoredUpdate.Product product = (FactoredUpdate.Product) node;
 			for (FactoredUpdate.Node factor : product.factors) {
-				checkPrimedValues(m, root, factor, checkPath || otherFactorMayBeZero(product, factor), condPathPrimed, synch, guard);
+				checkPrimedValues(m, root, factor, checkPath || otherFactorMayBeZero(product, factor), condPathPrimed, guard);
 			}
 		} else if (node instanceof FactoredUpdate.Sum) {
 			FactoredUpdate.Sum sum = (FactoredUpdate.Sum) node;
-			checkPrimedWeights(m, root, sum, condPathPrimed, synch, guard);
+			checkPrimedWeights(m, root, sum, condPathPrimed, guard);
 			for (int i = 0; i < sum.terms.size(); i++) {
 				boolean weightPrimed = sum.weights.get(i) != null && !FactoredUpdate.getPrimedVars(sum.weights.get(i)).isEmpty();
-				checkPrimedValues(m, root, sum.terms.get(i), checkPath || weightPrimed, condPathPrimed, synch, guard);
+				checkPrimedValues(m, root, sum.terms.get(i), checkPath || weightPrimed, condPathPrimed, guard);
 			}
 		} else if (node instanceof FactoredUpdate.Cond) {
 			FactoredUpdate.Cond cond = (FactoredUpdate.Cond) node;
@@ -2724,10 +2877,10 @@ public class Modules2MTBDD extends PrismNativeComponent
 			// errors in the condition itself, if they depend on the next values
 			// (as for other selectors, whatever the weight; otherwise recorded by translateNode)
 			if (condPathPrimed || condPrimed) {
-				addPathExpressionErrors(m, root, node, cond.condition, condPathPrimed, false, synch, guard);
+				addPathExpressionErrors(m, root, node, cond.condition, condPathPrimed, false, guard);
 			}
-			checkPrimedValues(m, root, cond.thenNode, checkPath || condPrimed, condPathPrimed || condPrimed, synch, guard);
-			checkPrimedValues(m, root, cond.elseNode, checkPath || condPrimed, condPathPrimed || condPrimed, synch, guard);
+			checkPrimedValues(m, root, cond.thenNode, checkPath || condPrimed, condPathPrimed || condPrimed, guard);
+			checkPrimedValues(m, root, cond.elseNode, checkPath || condPrimed, condPathPrimed || condPrimed, guard);
 		}
 	}
 
@@ -2738,7 +2891,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * (see {@link FactoredUpdate.Sum#needsSumCheck}).
 	 * @param condPathPrimed whether the path from {@code root} to {@code sum} has conditions that refer to primed variables
 	 */
-	private void checkPrimedWeights(int m, FactoredUpdate.Node root, FactoredUpdate.Sum sum, boolean condPathPrimed, boolean synch, JDDNode guard) throws PrismException
+	private void checkPrimedWeights(int m, FactoredUpdate.Node root, FactoredUpdate.Sum sum, boolean condPathPrimed, JDDNode guard) throws PrismException
 	{
 		if (!condPathPrimed && !sum.weightsPrimed) {
 			return;
@@ -2747,7 +2900,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// (errors in subexpressions may not be visible in the weights themselves)
 		for (Expression w : sum.weights) {
 			if (w != null && mayHideErrors(w)) {
-				addPathExpressionErrors(m, root, sum, w, condPathPrimed, false, synch, guard);
+				addPathExpressionErrors(m, root, sum, w, condPathPrimed, false, guard);
 			}
 		}
 		List<JDDNode> pdds = new ArrayList<>();
@@ -2772,18 +2925,18 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 			try {
 				try {
-					addPathErrors(m, root, sum, JDD.Times(negative, guard.copy()), false, synch, guard, s + " in update are negative", sum.source);
+					addPathErrors(m, root, sum, JDD.Times(negative, guard.copy()), false, guard, s + " in update are negative", sum.source);
 				} catch (Exception|StackOverflowError e) {
 					JDD.Deref(notFinite);
 					throw e;
 				}
-				addPathErrors(m, root, sum, JDD.Times(notFinite, guard.copy()), false, synch, guard, s + " in update are not finite", sum.source);
+				addPathErrors(m, root, sum, JDD.Times(notFinite, guard.copy()), false, guard, s + " in update are not finite", sum.source);
 			} catch (Exception|StackOverflowError e) {
 				JDD.Deref(total);
 				throw e;
 			}
 			if (checkSum) {
-				addPathErrors(m, root, sum, JDD.Times(notOne(total), guard.copy()), false, synch, guard, "Probabilities in distribution do not sum to one", sum.source);
+				addPathErrors(m, root, sum, JDD.Times(notOne(total), guard.copy()), false, guard, "Probabilities in distribution do not sum to one", sum.source);
 			} else {
 				JDD.Deref(total);
 			}
@@ -2826,7 +2979,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * so that the states are found after synchronisation.
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>atTarget</i> ]
 	 */
-	private void addPathErrors(int m, FactoredUpdate.Node root, FactoredUpdate.Node target, JDDNode atTarget, boolean nonzeroWeights, boolean synch, JDDNode guard, String description, ASTElement where) throws PrismException
+	private void addPathErrors(int m, FactoredUpdate.Node root, FactoredUpdate.Node target, JDDNode atTarget, boolean nonzeroWeights, JDDNode guard, String description, ASTElement where) throws PrismException
 	{
 		if (atTarget.equals(JDD.ZERO)) {
 			JDD.Deref(atTarget);
@@ -2838,7 +2991,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 		errorStates.pushContext(JDD.Constant(0));
 		keepOutOfRange = nonzeroWeights;
 		try {
-			dd = translatePathTo(m, root, target, atTarget, nonzeroWeights, synch, guard);
+			dd = translatePathTo(m, root, target, atTarget, nonzeroWeights, guard);
 		} finally {
 			keepOutOfRange = false;
 			errorStates.popContext();
@@ -2876,7 +3029,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * ({@link #maybeOutOfRange}) are assumed to allow any outcome, since such values are not represented.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 */
-	private JDDNode translatePathTo(int m, FactoredUpdate.Node node, FactoredUpdate.Node target, JDDNode atTarget, boolean nonzeroWeights, boolean synch, JDDNode guard) throws PrismException
+	private JDDNode translatePathTo(int m, FactoredUpdate.Node node, FactoredUpdate.Node target, JDDNode atTarget, boolean nonzeroWeights, JDDNode guard) throws PrismException
 	{
 		if (node == target) {
 			return atTarget.copy();
@@ -2886,13 +3039,13 @@ public class Modules2MTBDD extends PrismNativeComponent
 				try {
 					JDDNode fdd;
 					if (containsNode(factor, target)) {
-						fdd = translatePathTo(m, factor, target, atTarget, nonzeroWeights, synch, guard);
+						fdd = translatePathTo(m, factor, target, atTarget, nonzeroWeights, guard);
 					} else if (nonzeroWeights && factor.getSelectorPrimedReads().intersects(maybeOutOfRange)) {
 						fdd = JDD.Constant(1);
 					} else if (nonzeroWeights) {
-						fdd = translateNode(m, factor, synch, guard);
+						fdd = translateNode(m, factor, guard);
 					} else {
-						fdd = translateSupport(m, factor, synch, guard);
+						fdd = translateSupport(m, factor, guard);
 					}
 					dd = JDD.Times(dd, fdd);
 				} catch (Exception|StackOverflowError e) {
@@ -2905,7 +3058,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			FactoredUpdate.Sum sum = (FactoredUpdate.Sum) node;
 			for (int i = 0; i < sum.terms.size(); i++) {
 				if (containsNode(sum.terms.get(i), target)) {
-					JDDNode dd = translatePathTo(m, sum.terms.get(i), target, atTarget, nonzeroWeights, synch, guard);
+					JDDNode dd = translatePathTo(m, sum.terms.get(i), target, atTarget, nonzeroWeights, guard);
 					dd = timesIdentities(m, dd, sum.terms.get(i).getAssigned(), sum.getAssigned());
 					if (!nonzeroWeights || FactoredUpdate.getPrimedVars(sum.weights.get(i)).intersects(maybeOutOfRange)) {
 						return dd;
@@ -2924,7 +3077,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			FactoredUpdate.Cond cond = (FactoredUpdate.Cond) node;
 			boolean inThen = containsNode(cond.thenNode, target);
 			FactoredUpdate.Node branch = inThen ? cond.thenNode : cond.elseNode;
-			JDDNode dd = translatePathTo(m, branch, target, atTarget, nonzeroWeights, synch, guard);
+			JDDNode dd = translatePathTo(m, branch, target, atTarget, nonzeroWeights, guard);
 			dd = timesIdentities(m, dd, branch.getAssigned(), node.getAssigned());
 			if (nonzeroWeights && cond.condReads.intersects(maybeOutOfRange)) {
 				return dd;
@@ -2947,11 +3100,11 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * No errors are recorded (they are recorded when the node is translated by {@link #translateNode}).
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 */
-	private JDDNode translateSupport(int m, FactoredUpdate.Node node, boolean synch, JDDNode guard) throws PrismException
+	private JDDNode translateSupport(int m, FactoredUpdate.Node node, JDDNode guard) throws PrismException
 	{
 		errorStates.pushContext(JDD.Constant(0));
 		try {
-			return translateSupportRec(m, node, synch, guard);
+			return translateSupportRec(m, node, guard);
 		} finally {
 			errorStates.popContext();
 		}
@@ -2961,17 +3114,17 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * Recursive part of {@link #translateSupport}.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 */
-	private JDDNode translateSupportRec(int m, FactoredUpdate.Node node, boolean synch, JDDNode guard) throws PrismException
+	private JDDNode translateSupportRec(int m, FactoredUpdate.Node node, JDDNode guard) throws PrismException
 	{
 		if (node instanceof FactoredUpdate.Leaf) {
-			return translateAssignment(m, ((FactoredUpdate.Leaf) node).assignment, synch, guard);
+			return translateAssignment(m, ((FactoredUpdate.Leaf) node).assignment, guard);
 		} else if (node instanceof FactoredUpdate.Unif) {
-			return JDD.GreaterThan(translateUnif(m, (FactoredUpdate.Unif) node, synch, guard), 0);
+			return JDD.GreaterThan(translateUnif(m, (FactoredUpdate.Unif) node, guard), 0);
 		} else if (node instanceof FactoredUpdate.Product) {
 			JDDNode dd = JDD.Constant(1);
 			for (FactoredUpdate.Node factor : ((FactoredUpdate.Product) node).factors) {
 				try {
-					dd = JDD.And(dd, translateSupportRec(m, factor, synch, guard));
+					dd = JDD.And(dd, translateSupportRec(m, factor, guard));
 				} catch (Exception|StackOverflowError e) {
 					JDD.Deref(dd);
 					throw e;
@@ -2983,7 +3136,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			JDDNode dd = JDD.Constant(0);
 			for (FactoredUpdate.Node term : sum.terms) {
 				try {
-					dd = JDD.Or(dd, timesIdentities(m, translateSupportRec(m, term, synch, guard), term.getAssigned(), sum.getAssigned()));
+					dd = JDD.Or(dd, timesIdentities(m, translateSupportRec(m, term, guard), term.getAssigned(), sum.getAssigned()));
 				} catch (Exception|StackOverflowError e) {
 					JDD.Deref(dd);
 					throw e;
@@ -2995,8 +3148,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 			JDDNode condDD = null, thenDD = null, elseDD = null;
 			try {
 				condDD = translateExpression(cond.condition);
-				thenDD = timesIdentities(m, translateSupportRec(m, cond.thenNode, synch, guard), cond.thenNode.getAssigned(), node.getAssigned());
-				elseDD = timesIdentities(m, translateSupportRec(m, cond.elseNode, synch, guard), cond.elseNode.getAssigned(), node.getAssigned());
+				thenDD = timesIdentities(m, translateSupportRec(m, cond.thenNode, guard), cond.thenNode.getAssigned(), node.getAssigned());
+				elseDD = timesIdentities(m, translateSupportRec(m, cond.elseNode, guard), cond.elseNode.getAssigned(), node.getAssigned());
 			} catch (Exception|StackOverflowError e) {
 				JDD.DerefNonNull(condDD, thenDD, elseDD);
 				throw e;
@@ -3029,7 +3182,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * that {@code sum} was built from, and terms that do nothing give warnings.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 */
-	private JDDNode translateSum(int m, FactoredUpdate.Sum sum, boolean synch, JDDNode guard, int l, UpdateWeightedSum ups) throws PrismException
+	private JDDNode translateSum(int m, FactoredUpdate.Sum sum, JDDNode guard, int l, UpdateWeightedSum ups) throws PrismException
 	{
 		JDDNode dd = JDD.Constant(0);
 		int n = sum.terms.size();
@@ -3055,7 +3208,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 				// errors in its selectors are recorded whatever the weight, as in the explicit engine
 				errorStates.pushWeightContext(dependsOnRowVarsOnly(pdd) ? JDD.Not(JDD.Equals(pdd.copy(), 0.0)) : JDD.Constant(0));
 				try {
-					udd = translateNode(m, term, synch, guard);
+					udd = translateNode(m, term, guard);
 				} finally {
 					errorStates.popContext();
 				}
@@ -3134,13 +3287,13 @@ public class Modules2MTBDD extends PrismNativeComponent
 
 	/**
 	 * Multiply {@code dd} by the identities for the variables of module {@code m} (or global ones)
-	 * not in {@code assigned}.
+	 * not in {@code assigned}, except for those in {@link #openGlobals}.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>dd</i> ]
 	 */
 	private JDDNode timesIdentities(int m, JDDNode dd, BitSet assigned)
 	{
 		for (int i = 0; i < numVars; i++) {
-			if ((varList.getModule(i) == m || varList.getModule(i) == -1) && !assigned.get(i)) {
+			if ((varList.getModule(i) == m || varList.getModule(i) == -1) && !assigned.get(i) && !openGlobals.get(i)) {
 				dd = JDD.Times(dd, varIdentities[i].copy());
 			}
 		}
@@ -3166,12 +3319,11 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 * @param m the module index
 	 * @param assign the assignment
-	 * @param synch true if this command is synchronising (named action)
 	 * @param guard the guard for this command
 	 */
-	private JDDNode translateAssignment(int m, ExpressionAssignment assign, boolean synch, JDDNode guard) throws PrismException
+	private JDDNode translateAssignment(int m, ExpressionAssignment assign, JDDNode guard) throws PrismException
 	{
-		int v = checkAssignedVariable(m, assign, synch);
+		int v = checkAssignedVariable(m, assign);
 		// create dd
 		JDDNode tmp1 = colValues(v);
 		JDDNode tmp2;
@@ -3214,12 +3366,11 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 * @param m the module index
 	 * @param unif the node of the factored update
-	 * @param synch true if this command is synchronising (named action)
 	 * @param guard the guard for this command
 	 */
-	private JDDNode translateUnif(int m, FactoredUpdate.Unif unif, boolean synch, JDDNode guard) throws PrismException
+	private JDDNode translateUnif(int m, FactoredUpdate.Unif unif, JDDNode guard) throws PrismException
 	{
-		int v = checkAssignedVariable(m, unif.assignment, synch);
+		int v = checkAssignedVariable(m, unif.assignment);
 		JDDNode values = null, low = null, high = null, outOfRange = null;
 		try {
 			values = colValues(v);
@@ -3298,9 +3449,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 	/**
 	 * Check that the variable of an assignment can be assigned by a command of module m,
 	 * and return its index.
-	 * @param synch true if this command is synchronising (named action)
 	 */
-	private int checkAssignedVariable(int m, ExpressionAssignment assign, boolean synch) throws PrismLangException
+	private int checkAssignedVariable(int m, ExpressionAssignment assign) throws PrismLangException
 	{
 		// get variable
 		String s = assign.getVarName();
@@ -3312,11 +3462,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// (i.e. belongs to this module or is global)
 		if (varList.getModule(v) != -1 && varList.getModule(v) != m) {
 			throw new PrismLangException("Cannot modify variable \"" + s + "\" from module \"" + moduleNames[m] + "\"", assign.getVar());
-		}
-		// print out a warning if this update is in a command with a synchronising
-		// action AND it modifies a global variable
-		if (varList.getModule(v) == -1 && synch) {
-			throw new PrismLangException("Synchronous command cannot modify global variable", assign.getVar());
 		}
 		return v;
 	}
@@ -3427,14 +3572,14 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * by {@link #addExpressionErrors}).
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
 	 */
-	private void addPathExpressionErrors(int m, FactoredUpdate.Node root, FactoredUpdate.Node target, Expression e, boolean pathPrimed, boolean nonzeroWeights, boolean synch, JDDNode guard) throws PrismException
+	private void addPathExpressionErrors(int m, FactoredUpdate.Node root, FactoredUpdate.Node target, Expression e, boolean pathPrimed, boolean nonzeroWeights, JDDNode guard) throws PrismException
 	{
 		JDDNode errs = translateErrors(e);
 		if (!pathPrimed && dependsOnRowVarsOnly(errs)) {
 			JDD.Deref(errs);
 			return;
 		}
-		addPathErrors(m, root, target, JDD.And(errs, guard.copy()), nonzeroWeights, synch, guard, EXPRESSION_ERROR, e);
+		addPathErrors(m, root, target, JDD.And(errs, guard.copy()), nonzeroWeights, guard, EXPRESSION_ERROR, e);
 	}
 
 	/**

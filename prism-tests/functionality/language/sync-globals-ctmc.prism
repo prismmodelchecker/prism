@@ -1,0 +1,21 @@
+// A global variable assigned in synchronising commands of a CTMC, where several
+// commands of a module are enabled, only some of which assign the variable.
+
+ctmc
+
+global g : [0..1] init 0;
+
+module M1
+	x : [0..1] init 0;
+
+	[a] x=0 -> 2:(g'=1);
+	[a] x=0 -> 3:(x'=1);
+	[a] x=1 -> (x'=0);
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[a] true -> (y'=1);
+	[a] x=1 -> (g'=0);
+endmodule

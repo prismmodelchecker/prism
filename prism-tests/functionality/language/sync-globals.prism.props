@@ -1,0 +1,13 @@
+// RESULT: 10
+filter(count, true, true);
+
+// RESULT: 1/2
+Pmax=? [ X g=1 & y=1 & z=1 & x=1 ];
+// RESULT: 1/2
+Pmax=? [ X g=0 & y=0 & z=0 & x=1 ];
+
+// RESULT: 0.4
+filter(max, Pmax=? [ X g=2 & y=0 & z=2 ], x=1);
+
+// RESULT: true
+filter(forall, x=0 | g!=1 => P>=1 [ X z=g ]);

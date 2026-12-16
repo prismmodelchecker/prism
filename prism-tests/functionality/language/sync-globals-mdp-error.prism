@@ -1,0 +1,20 @@
+// Commands of synchronising modules that assign the same global variable (an error),
+// with no other commands for the action, in an MDP with a later module without the action.
+
+mdp
+
+global g : [0..1] init 0;
+
+module M1
+	[a] true -> (g'=1);
+endmodule
+
+module M2
+	[a] true -> (g'=0);
+endmodule
+
+module M3
+	z : [0..1] init 0;
+
+	[b] z=0 -> (z'=1);
+endmodule

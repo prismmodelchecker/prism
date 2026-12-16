@@ -262,10 +262,6 @@ public class ModulesFileSemanticCheck extends SemanticCheck
 			String s = "Module \"" + m.getName() + "\" is not allowed to modify variable \"" + var + "\"";
 			throw new PrismLangException(s, varIdent);
 		}
-		if (isGlobal && !c.getSynch().equals("")) {
-			String s = "Synchronous command cannot modify global variable";
-			throw new PrismLangException(s, varIdent);
-		}
 	}
 
 	public void visitPost(UpdateWeightedSum e) throws PrismLangException

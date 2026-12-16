@@ -1,0 +1,8 @@
+// RESULT: 3
+filter(count, true, true);
+
+// RESULT: 1
+P=? [ F g=2 & z=2 ];
+
+// RESULT: 0.4375
+P=? [ F<=3 g=2 & z=2 ];

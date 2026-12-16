@@ -1,0 +1,5 @@
+// RESULT: 0
+Pmax=? [ F x=1 | y=1 ];
+
+// RESULT: 4
+filter(count, true, true);

@@ -1,0 +1,27 @@
+// With system...endsystem, two modules can have commands for an action that assign the same global
+// variable if they never synchronise on it: action a of M1 is blocked because M3 does not have it.
+
+mdp
+
+global g : [0..1] init 0;
+
+module M1
+	x : [0..1] init 0;
+
+	[a] true -> (g'=1) & (x'=1);
+	[] g=0 -> (g'=1);
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[a] true -> (g'=0) & (y'=1);
+endmodule
+
+module M3
+	z : [0..1] init 0;
+
+	[c] true -> (z'=1-z);
+endmodule
+
+system (M1 |[a]| M3) || M2 endsystem

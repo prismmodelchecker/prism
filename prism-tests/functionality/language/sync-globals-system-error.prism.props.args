@@ -1,0 +1,4 @@
+-m -const together=false
+-m -const together=true
+-s -const together=true
+-h -const together=true

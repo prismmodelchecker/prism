@@ -1,0 +1,18 @@
+// With system...endsystem, as otherwise, it is an error if two modules that synchronise
+// both have a command enabled that assigns the same global variable, but not if they are never enabled together.
+
+dtmc
+
+const bool together;
+
+global g : [0..1] init 0;
+
+module M1
+	[a] g=0 -> (g'=1);
+endmodule
+
+module M2
+	[b] g=1 | together -> (g'=0);
+endmodule
+
+system M1 |[a]| M2{b<-a} endsystem

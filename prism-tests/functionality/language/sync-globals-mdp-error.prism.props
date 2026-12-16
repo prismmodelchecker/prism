@@ -1,0 +1,2 @@
+// RESULT: Error:Global variable "g" is modified by both modules "M1" and "M2"
+Pmax=? [ F g=1 ];

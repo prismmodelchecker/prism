@@ -1,0 +1,30 @@
+// Global variables assigned in synchronising commands, by different modules
+// in different states, and read by other modules (current and next values).
+// M2 also has a choice between commands that do and do not assign g.
+
+mdp
+
+global g : [0..2] init 0;
+
+module M1
+	x : [0..1] init 0;
+
+	[a] x=0 -> 0.5:(g'=1)&(x'=1) + 0.5:(x'=1);
+	[a] x=1 -> (x'=0);
+	[b] x=1 & g=1 -> (g'=min(g+1,2));
+endmodule
+
+module M2
+	y : [0..2] init 0;
+
+	[a] x=1 -> 0.4:(g'=2)&(y'=0) + 0.6:(g'=0);
+	[a] x=1 -> (y'=1);
+	[a] x=0 -> (y'=g');
+endmodule
+
+module M3
+	z : [0..2] init 0;
+
+	[a] true -> (z'=g');
+	[b] true -> (z'=2-g');
+endmodule

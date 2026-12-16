@@ -1,0 +1,7 @@
+// RESULT (CASE=1): 1
+// RESULT (CASE=2): Error:Global variable "g" is modified by both modules "M1" and "M2"
+// RESULT (CASE=3): Error:Global variable "g" is modified by both modules "M1" and "M2"
+// RESULT (CASE=4): Error:Global variable "g" is modified by both modules "M1" and "M2"
+// RESULT (CASE=5): 0
+// RESULT (CASE=6): Error:Global variable "g" is modified by both modules "M1" and "M2"
+Pmax=? [ F g=1 ];

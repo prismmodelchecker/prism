@@ -1,0 +1,3 @@
+// RESULT (together=false): 0
+// RESULT (together=true): Error:Global variable "g" is modified
+P=? [ F g=1 ];

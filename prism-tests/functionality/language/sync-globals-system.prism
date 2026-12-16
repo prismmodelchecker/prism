@@ -1,0 +1,26 @@
+// Global variables assigned in synchronising commands, with system...endsystem
+// (not supported by the explicit engine). M1 and M2 are interleaved, so both
+// can assign g when synchronising (after renaming) with M3, which reads it.
+
+dtmc
+
+global g : [0..2] init 0;
+
+module M1
+	x : [0..1] init 0;
+
+	[a] x=0 -> (g'=1) & (x'=1);
+endmodule
+
+module M2
+	[a] x=1 & g=1 -> 0.25:(g'=2) + 0.75:true;
+endmodule
+
+module M3
+	z : [0..2] init 0;
+
+	[b] z=g & g!=2 -> (z'=g');
+	[c] z=2 -> true;
+endmodule
+
+system ((M1 ||| M2) |[a]| M3{b<-a}) / {a} endsystem

@@ -1,0 +1,24 @@
+// A global variable assigned in synchronising commands of a PTA.
+
+pta
+
+global g : [0..1] init 0;
+
+module M1
+	s : [0..2] init 0;
+	x : clock;
+
+	invariant
+		(s=0 => x<=3) & (s=1 => x<=1)
+	endinvariant
+
+	[a] s=0 & x>=1 -> 0.5:(s'=1)&(g'=1)&(x'=0) + 0.5:(x'=0);
+	[a] s=1 -> (s'=2);
+endmodule
+
+module M2
+	t : [0..2] init 0;
+
+	[a] s=0 -> (t'=g');
+	[a] s=1 -> (g'=0) & (t'=2);
+endmodule
