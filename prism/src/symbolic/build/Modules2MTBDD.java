@@ -162,6 +162,29 @@ public class Modules2MTBDD extends PrismNativeComponent
 	/** Maximum number of reachable states with possible errors that are checked explicitly */
 	private static final int MAX_ERROR_STATES_CHECKED = 10;
 
+	/** Combinations of synchronising commands that have cyclic dependencies through primed variables */
+	private List<SynchCycle> synchCycles = new ArrayList<>();
+	/** Maximum number of combinations of commands of an action to check for cyclic dependencies */
+	private static final int MAX_COMBINATIONS_CHECKED = 10000;
+
+	/** A combination of commands synchronising on an action that has a cyclic dependency through primed variables */
+	private static class SynchCycle
+	{
+		/** Index of the action */
+		public final int synchIndex;
+		/** Commands (at most one for each module) */
+		public final List<FactoredUpdate> updates;
+		/** A primed variable in the cycle */
+		public final Expression primedVar;
+
+		public SynchCycle(int synchIndex, List<FactoredUpdate> updates, Expression primedVar)
+		{
+			this.synchIndex = synchIndex;
+			this.updates = updates;
+			this.primedVar = primedVar;
+		}
+	}
+
 	/** Data structure to store mtbdds for a command */
 	private static class CommandDDs
 	{
@@ -874,7 +897,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 	/**
 	 * Build the factored form of the update of each command, and check that values referring
 	 * to primed variables have no cyclic dependencies, within one command (when it is built)
-	 * and between synchronising commands of different modules (conservatively).
+	 * and find those between synchronising commands of different modules, which are errors
+	 * if the commands are enabled together (for system...endsystem, always).
 	 * (The explicit engine does this just for commands that are enabled instead.)
 	 */
 	private void buildFactoredUpdates() throws PrismException
@@ -908,8 +932,14 @@ public class Modules2MTBDD extends PrismNativeComponent
 		for (String synch : synchs) {
 			groups.computeIfAbsent(findGroup(group, synch), k -> new ArrayList<>()).add(synch);
 		}
-		for (List<String> synchGroup : groups.values()) {
-			checkNoCyclesForSynchs(synchGroup);
+		if (modulesFile.getSystemDefn() == null) {
+			for (int i = 0; i < numSynchs; i++) {
+				findCyclesForSynch(i);
+			}
+		} else {
+			for (List<String> synchGroup : groups.values()) {
+				checkNoCyclesForSynchs(synchGroup);
+			}
 		}
 		synchReadsOtherModulesPrimes = new boolean[numSynchs];
 		for (int m = 0; m < numModules; m++) {
@@ -1011,7 +1041,84 @@ public class Modules2MTBDD extends PrismNativeComponent
 		}
 		Expression primedVar = FactoredUpdate.findCycle(updates);
 		if (primedVar != null) {
-			throw new PrismLangException("Possible cyclic dependency between primed variables in updates of commands synchronising on \"" + String.join("\", \"", synchGroup) + "\"", primedVar);
+			throw new PrismLangException(cycleDescription(synchGroup), primedVar);
+		}
+	}
+
+	private static String cycleDescription(List<String> synchGroup)
+	{
+		return "Possible cyclic dependency between primed variables in updates of commands synchronising on \"" + String.join("\", \"", synchGroup) + "\"";
+	}
+
+	/**
+	 * Find the combinations of commands (of different modules) synchronising on the {@code i}th action
+	 * that have cyclic dependencies through primed variables, and add them to {@link #synchCycles}.
+	 * These are errors in states where all of the commands are enabled (see {@link #addSynchCycleErrors}).
+	 * If there are too many combinations to check, any possible cyclic dependency
+	 * between all of the commands is an error.
+	 */
+	private void findCyclesForSynch(int i) throws PrismException
+	{
+		// Only commands that refer to primed variables assigned by others can be in a cycle
+		List<List<FactoredUpdate>> updates = new ArrayList<>();
+		long numCombinations = 1;
+		for (int m = 0; m < numModules; m++) {
+			List<FactoredUpdate> moduleUpdates = new ArrayList<>();
+			for (FactoredUpdate fu : factoredUpdates[m]) {
+				if (fu.getCommand().getSynch().equals(synchs.get(i)) && fu.readsOthersPrimed()) {
+					moduleUpdates.add(fu);
+				}
+			}
+			if (!moduleUpdates.isEmpty()) {
+				updates.add(moduleUpdates);
+				numCombinations = Math.min(numCombinations * (moduleUpdates.size() + 1), MAX_COMBINATIONS_CHECKED + 1);
+			}
+		}
+		if (updates.size() < 2) {
+			return;
+		}
+		if (numCombinations > MAX_COMBINATIONS_CHECKED) {
+			checkNoCyclesForSynchs(List.of(synchs.get(i)));
+			return;
+		}
+		findCyclesForSynchRec(i, updates, 0, new ArrayList<>());
+	}
+
+	/**
+	 * Recursive part of {@link #findCyclesForSynch}: extend the combination {@code chosen}
+	 * with (at most) one of the commands in each element of {@code updates}, from the {@code k}th one.
+	 */
+	private void findCyclesForSynchRec(int i, List<List<FactoredUpdate>> updates, int k, List<FactoredUpdate> chosen)
+	{
+		if (k == updates.size()) {
+			return;
+		}
+		findCyclesForSynchRec(i, updates, k + 1, chosen);
+		for (FactoredUpdate fu : updates.get(k)) {
+			List<FactoredUpdate> extended = new ArrayList<>(chosen);
+			extended.add(fu);
+			Expression primedVar = FactoredUpdate.findCycle(extended);
+			if (primedVar != null) {
+				synchCycles.add(new SynchCycle(i, extended, primedVar));
+			} else {
+				findCyclesForSynchRec(i, updates, k + 1, extended);
+			}
+		}
+	}
+
+	/**
+	 * Record as errors the states where all of the commands of one of the combinations
+	 * in {@link #synchCycles} are enabled (and can synchronise).
+	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
+	 */
+	private void addSynchCycleErrors(SystemDDs sysDDs) throws PrismException
+	{
+		for (SynchCycle cycle : synchCycles) {
+			JDDNode enabled = sysDDs.synchs[cycle.synchIndex].guards.copy();
+			for (FactoredUpdate fu : cycle.updates) {
+				enabled = JDD.And(enabled, translateExpression(fu.getCommand().getGuard()));
+			}
+			errorStates.add(enabled, cycleDescription(List.of(synchs.get(cycle.synchIndex))), cycle.primedVar);
 		}
 	}
 
@@ -1149,6 +1256,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// build system recursively (descend parse tree)
 		sysDDs = translateSystemDefnRec(sys, synchMin);
 		checkSynchronisedProbRates(sysDDs);
+		addSynchCycleErrors(sysDDs);
 		
 		// collect the states with errors: from each action, and from the checks after synchronisation
 		// (including the outcomes with errors that are only known after synchronisation)
@@ -1803,17 +1911,16 @@ public class Modules2MTBDD extends PrismNativeComponent
 			compDDs.max = 0;
 		}
 		// if there's nondeterminism, but one part is empty, it's also easy
+		// (its guards are still needed, e.g., to find errors in states where commands are enabled)
 		else if (compDDs1.trans.equals(JDD.ZERO)) {
-			JDD.Deref(compDDs1.guards);
-			compDDs.guards = compDDs2.guards;
+			compDDs.guards = JDD.Or(compDDs1.guards, compDDs2.guards);
 			JDD.Deref(compDDs1.trans);
 			compDDs.trans = compDDs2.trans;
 			compDDs.min = compDDs2.min;
 			compDDs.max = compDDs2.max;
 		}
 		else if (compDDs2.trans.equals(JDD.ZERO)) {
-			JDD.Deref(compDDs2.guards);
-			compDDs.guards = compDDs1.guards;
+			compDDs.guards = JDD.Or(compDDs1.guards, compDDs2.guards);
 			JDD.Deref(compDDs2.trans);
 			compDDs.trans = compDDs1.trans;
 			compDDs.min = compDDs1.min;

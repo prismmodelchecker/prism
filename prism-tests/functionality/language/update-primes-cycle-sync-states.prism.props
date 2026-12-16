@@ -1,0 +1,4 @@
+// RESULT (CASE=1): 2
+// RESULT (CASE=2): 2
+// RESULT (CASE=3): Error:dependency between primed variables
+filter(count, true, true);

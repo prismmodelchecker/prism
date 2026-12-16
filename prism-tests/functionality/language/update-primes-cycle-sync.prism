@@ -1,6 +1,5 @@
 // A cyclic dependency between primed variables across synchronising modules
-// is an error (found conservatively by the symbolic engines, when the model is
-// loaded, and when the transition is computed by the explicit engine).
+// is an error in states where both commands are enabled.
 
 dtmc
 

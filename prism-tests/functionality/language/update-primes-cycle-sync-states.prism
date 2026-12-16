@@ -1,0 +1,22 @@
+// Commands of synchronising modules whose values depend on each other cyclically,
+// but which are never enabled together (CASE=1), are only enabled together in
+// an unreachable state (CASE=2) or in a reachable state (CASE=3, an error).
+
+dtmc
+
+const int CASE;
+
+module M
+	s : [0..2] init 0;
+	x : [0..1] init 0;
+
+	[a] s=0 | s=2 -> (s'=1) & (x'=y');
+	[a] s=1 -> (s'=0) & (x'=1-x);
+endmodule
+
+module N
+	y : [0..1] init 0;
+
+	[a] s=0 & CASE!=3 -> (y'=1-y);
+	[a] s=1 | (CASE=2 & s=2) | (CASE=3 & s=0) -> (y'=x');
+endmodule

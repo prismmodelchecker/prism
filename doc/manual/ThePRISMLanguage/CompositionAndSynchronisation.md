@@ -114,9 +114,9 @@ both modules move from state `(0,0)` to either `(1,1)` or `(2,2)`, with probabil
 [compose-send-primes.prism](../files/compose-send-primes.prism "include")
 
 The values assigned by the synchronising commands are evaluated in an order that respects these dependencies,
-and a cycle between them is an error.
-The symbolic engines check this conservatively, for all of the commands with the same action together,
-so they also report a possible cycle between commands that are never enabled at the same time, which the explicit engine allows.
+and a cycle between them is an error if the commands are enabled together in a reachable state.
+(For models with a [`system...endsystem`](#process-algebra-operators) construct, or with very many commands for the same action,
+the symbolic engines can also report a possible cycle between commands that are never enabled together.)
 Primed variables that determine which distribution or update is used (in a probability, rate or condition, or an argument of `unif`)
 must be assigned by the same command, not another module.
 
