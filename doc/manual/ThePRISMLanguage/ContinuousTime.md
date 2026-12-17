@@ -62,13 +62,14 @@ The former approach allows the transitions to be labelled with different actions
 
 Unlike MDPs, there is no nondeterminism in a CTMC, and the `a` and `b` are just convenient labels for the transitions
 (or a mechanism for [synchronisation](CompositionAndSynchronisation.md#synchronisation) between modules, discussed later).
+
 Commands with overlapping guards in a CTMC result in multiple transitions being possible in a state,
 each with its own rate. This is known as a **race condition**:
 the transition whose associated delay finishes first is the one that happens.
 The time until the first of them happens is also exponentially distributed,
 with a rate equal to the sum of their rates,
 and each one happens first with probability proportional to its rate.
-This is why, in the example above, the first failure among `N-f` working components happens at rate `(N-f)*lambda`.
+This is why, in the `repair.prism` example above, the first failure among `N-f` working components happens at rate `(N-f)*lambda`.
 Similarly, if several transitions from a state lead to the same state,
 they are combined into one transition with a rate equal to the sum of the individual rates
 (as, in fact, also happens for probabilities in discrete-time models).

@@ -43,8 +43,15 @@ i.e., the lower bounds must sum to at most 1 and the upper bounds to at least 1.
 PRISM checks this when the model is built and reports an error otherwise.
 
 When two commands in different modules [synchronise](../ThePRISMLanguage/CompositionAndSynchronisation.md#synchronisation)
-and specify the probabilities for updates to variables as intervals, these are considered to be independent,
-i.e., the probability of each combined transition is taken to be the product of the two component intervals.
+and specify the probabilities for updates to variables as intervals,
+the interval for each combined transition is the product of the two component intervals.
+This includes all the ways of choosing the probabilities independently in the two modules,
+but also allows choices that are correlated between them,
+so it over-approximates independent uncertainty
+(see the [semantics reference](../Reference/PRISMModelSemantics.md#uncertain-models)).
+
+In an IDTMC, each state should have at most one enabled command:
+PRISM does not check this, and the intervals it builds for a state with several enabled commands are incorrect.
 
 <a id="properties"></a>
 ## Properties
@@ -100,6 +107,10 @@ except that each iteration also finds the best or worst probabilities within the
 By default, the Gauss-Seidel variant is used;
 standard value iteration can be selected with the [`-valiter`](../Reference/CommandLineSwitches.md#valiter) switch
 (or the "IMDP/DTMC solution method" setting in the GUI).
+
+The robust value iteration method assumes that the graph structure of the model is fixed,
+so every transition must have a positive lower bound:
+PRISM reports an error when model checking an interval model in which a lower bound is 0.
 
 [Strategies](../RunningPRISM/Strategies.md) can be generated and exported for IMDPs as for MDPs.
 For the example above, the strategy chooses `slow` in state 0 for `Pmaxmin=?`

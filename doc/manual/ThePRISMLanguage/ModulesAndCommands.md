@@ -30,28 +30,31 @@ The resulting Markov chain, whose states take the form `(x,y)`, is shown below.
 ## Commands
 
 A module's definition includes its [variables](Variables.md), discussed in more detail later, and its commands.
-Each command comprises a **guard** and a probabilistic **update**.
-The basic form is:
+Each command comprises a guard, a probabilistic update and an optional action:
 
 ```prism
-[action] guard -> prob_1 : update_1 + ... + prob_n : update_n;
+[action] guard -> update;
 ```
 
-The guard is a predicate over all the variables in the model,
-indicating when the command is enabled.
-Each individual update `update_i` describes a possible outcome of the command being executed,
-defined by giving the new values of the module's variables,
-with `x'=...` denoting the new value of variable `x`.
-For a Markov chain, as above, each update `update_i` is assigned a probability `prob_i`,
-and the probabilities in the command must sum to one.
-
-Commands have an optional **action**, between the initial pair of square brackets.
-These have multiple uses, including labelling [nondeterministic](ActionsAndNondeterminism.md) choices in MDPs
+The **action**, which appears between the initial pair of square brackets, is optional and not used in the current example.
+Actions have multiple uses, including labelling [nondeterministic](ActionsAndNondeterminism.md) choices in MDPs
 and [synchronisation](CompositionAndSynchronisation.md#synchronisation) between commands in different modules,
 which are discussed in more detail later.
-The current example omits actions.
 
-A simple command looks like:
+The **guard** is a predicate over all the variables in the model, indicating when the command is enabled.
+
+The **update** describes the result of executing the command, in terms of how the values of the module's variables change.
+An update is written as a list of possible assignments where (for a Markov chain model, as above)
+each one has a probability `prob_i` and the probabilities in the command sum to one.
+
+```prism
+prob_1 : assm_1 + ... + prob_n : assm_n
+```
+
+Each `assm_i` comprises one or more assignments, describing a possible change to the module's variables,
+with `x'=...` denoting the new value of variable `x`.
+
+So, a simple command looks like:
 
 ```prism
 [] x=0 -> 0.8:(x'=1) + 0.2:(x'=2);
@@ -60,7 +63,7 @@ A simple command looks like:
 which, when variable `x` has value `0`, randomly updates it to either `1` or `2`,
 with probability `0.8` or `0.2`, respectively.
 
-The right-hand side of an update can be an [expression](../Reference/PRISMLanguageSyntax.md#expressions)
+The right-hand side of an assignment can be an [expression](../Reference/PRISMLanguageSyntax.md#expressions)
 in terms of the current values of the model's variables,
 as in the first command of the `walk-var.prism` example above:
 
@@ -69,7 +72,7 @@ as in the first command of the `walk-var.prism` example above:
 ```
 where `(x'=x+1)` increments `x` by `1`
 and `(x'=max(x-1,0))` decrements it by `1`, but ensures that it does not go below `0`.
-Updates to multiple variables are concatenated with `&`, as in the last update above, which increments `x` and flips the value of `y` to `1`.
+Assignments to multiple variables are concatenated with `&`, as in the last case above, which increments `x` and flips the value of `y` to `1`.
 If a variable is not mentioned in an update, its value is assumed to remain unchanged,
 i.e., `(x'=x+1)` above is equivalent to `(x'=x+1)&(y'=y)`.
 
@@ -97,9 +100,11 @@ and `true` is used to denote an empty update where no variable's value changes:
 ```prism
 [] y=0 & x=3 -> true;
 ```
-Changes to multiple variables in an update happen simultaneously.
-So, for example, this command updates `y` to `0`, not `1`:
+
+All the assignments in an update happen simultaneously,
+and a variable on the right-hand side of an assignment refers to its value *before* the update.
+So, this command sets `y` to `0`, not `1`:
 
 ```prism
-[] x=0 & y=0 -> (x'=1)&(y'=x);
+[] x=0 & y=0 -> (x'=1) & (y'=x);
 ```

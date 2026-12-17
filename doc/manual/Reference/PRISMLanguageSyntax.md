@@ -72,19 +72,15 @@ formula     ::= 'formula' ident '=' expr ';'
 label       ::= 'label' '"' ident '"' '=' expr ';'
 global      ::= 'global' var-decl
 init        ::= 'init' expr 'endinit'
-observables ::= 'observables' ident-list 'endobservables'
-observable  ::= 'observable' '"' ident '"' '=' expr ';'
 ```
 
 Constraints:
 - Items can be in any order. There is at most one `model-type`, at most one `init`, at least one module and at least one variable.
 - Constants cannot contain references to variables; labels, observables and formulas can.
-- A constant with no `= expr` is undefined, and be [set to a value later](../RunningPRISM/Experiments/),
-- e.g., with the `-const` switch, or treated as a [parameter](../RunningPRISM/ParametricModelChecking/).
+- A constant with no `= expr` is undefined, and must be [given a value later](../RunningPRISM/Experiments/),
+  e.g., with the `-const` switch, or treated as a [parameter](../RunningPRISM/ParametricModelChecking/).
 - Constants and formulas cannot be defined in terms of themselves, directly or indirectly.
 - Labels and the `init ... endinit` expression are Boolean-valued.
-- `observables` lists variables, each of which can then be referred to as an observable by its name in quotes (`"x"`).
-- POMDPs and POPTAs must have observables, and other model types cannot. In POPTAs, all clocks must be observable (listed in `observables`).
 
 <a id="model-types"></a>
 ## Model types
@@ -105,18 +101,20 @@ and can be any of the following:
 
 Based on features that are included in a model,
 PRISM will, to some extent, auto-detect the model type if no keyword is given
-and adapt the model type beyond the keyword if features are added that require a different type.
+and, for some keywords, extend the model type if features are added that require it.
 Indeed, some model types do not have explicit keywords (e.g., interval MDPs),
 and are only identified by the features that they use.
 
 - With no keyword, the model is an MDP if any update has a probability (even `1:`),
 and otherwise an [LTS](../ModelTypes/Non-probabilisticModels.md) (labelled transition system).
-- A model with [clock](../ModelTypes/Real-timeModels.md#modelling) variables
-is treated as a PTA, even if the `pta` keyword is not used.
-- A model with [observables](../ModelTypes/PartiallyObservableModels.md#modelling)
+- A model with no keyword, or `mdp`, that has [clock](../ModelTypes/Real-timeModels.md#modelling) variables
+is treated as a PTA.
+- A model with no keyword, `mdp` or `pta`, that has [observables](../ModelTypes/PartiallyObservableModels.md#modelling)
 is treated as a POMDP, or a POPTA (partially observable PTA) if it also has clocks.
-- If a model uses [intervals](../ModelTypes/UncertainModels.md#modelling) for probabilities,
+- If a DTMC, MDP or POMDP uses [intervals](../ModelTypes/UncertainModels.md#modelling) for probabilities,
 it is treated as an interval variant: an IDTMC (interval DTMC), IMDP (interval MDP) or IPOMDP (interval POMDP).
+- Otherwise, features that the declared model type does not allow are errors:
+for example, a `dtmc` with clocks or observables, or a `ctmc` with intervals.
 - Note that some models (e.g., IPOMDPs) can be defined, built and exported, even if there is no current support for their analysis.
 
 <a id="variables"></a>
@@ -129,14 +127,14 @@ var-type ::= '[' expr '..' expr ']' | 'int' | 'bool' | 'clock'
 
 A variable is declared either inside a module (a **local** variable)
 or at the top-level of the model file with the `global` keyword (a **global** variable).
-`[a..b]` denotes an integer range, where `a` and `b` are constant integer-valued expressions.
+A range `[a..b]` gives the integers from `a` to `b`, where `a` and `b` are constant integer-valued expressions.
 Without an initial value (and with no `init ... endinit` block),
 a variable starts at the lower bound of its range, `false`, or 0 (for `int` and `clock`).
 
 Constraints:
 - The bounds of ranges and initial values are constant expressions,
   the upper bound of a range is greater than its lower bound, and initial values must be in range.
-- Clocks have no initial value, and are only allowed in PTAs and POPTAs.
+- Clocks have no initial value, and are only allowed in PTAs and POPTAs (see [Clocks](#clocks)).
 - Initial values and an `init ... endinit` block cannot both be used in the same model.
 
 <a id="modules"></a>
@@ -150,16 +148,15 @@ renamed-module ::= 'module' ident '=' ident '[' rename ( ',' rename )* ']' 'endm
 rename         ::= rename-name '=' rename-name
 rename-name    ::= ident | 'min' | 'max'
 
-command ::= '[' ident? ']' expr '->' updates ';'
+command ::= '[' ident? ']' expr '->' update ';'
 ```
 
 In a `command`, the `ident` is the action label and the `expr` is the guard.
 
 Constraints:
 - Guards are Boolean.
-- Invariants are intended for PTAs and POPTAs, as Boolean expressions, with further
-  [restrictions](../ModelTypes/Real-timeModels.md) on expressions that refer to clocks.
-  (PRISM does not check their type, or reject them in other model types.)
+- Invariants are Boolean, and are only used in PTAs and POPTAs.
+- In PTAs and POPTAs, guards and invariants can use clocks only in [clock constraints](#clocks).
 - In a `renamed-module`, the second `ident` is a module, and each name is renamed at most once.
   Formulas cannot be renamed, since they are expanded before renaming;
   `min` and `max` rename the built-in functions.
@@ -168,27 +165,42 @@ Constraints:
 ## Updates
 
 ```ebnf
-updates      ::= update | weight ':' update ( '+' weight ':' update )*
-weight       ::= expr | '[' expr ',' expr ']'
-update       ::= 'true' | assignment ( '&' assignment )*
+update       ::= assignments
+               | weight ':' assignments ( '+' weight ':' assignments )*   /* weighted sum */
+assignments  ::= 'true' | assignment ( '&' assignment )*
 assignment   ::= '(' primed-ident '=' expr ')'
+weight       ::= expr | '[' expr ',' expr ']'   /* a probability or rate, or an interval */
 primed-ident ::= ident "'"     /* no white space before the ' */
 ```
 
-The weights are probabilities in most models, and rates in a CTMC. A weight of the form `[a,b]` is an [interval](../ModelTypes/UncertainModels.md#modelling).
-In an `assignment`, the variable being assigned is written as a `primed-ident`, e.g. `x'`, with no white space between the name and the prime.
-All the expressions in an update are evaluated in the state before the update,
-and can read any variable, including those of other modules: in `(x'=y) & (y'=x)`, `x` and `y` swap values.
+An update specifies the new values of variables. It is built from the following:
 
-Constraints:
-- The type of each assigned expression matches that of the variable.
-- A variable is assigned at most once in an `update`.
-- A module assigns only its own variables and global variables,
+- `true` is the **empty update**, which changes no variables.
+- `(x'=e)` is an **assignment**, where `e` is the new value for `x`, as in `(x'=y+1)`.
+- `a1 & a2 & ...` applies all of the assignments `a1`, `a2`, ..., simultaneously.
+- `p1:u1 + p2:u2 + ...` is a **weighted sum**, which applies one of `u1`, `u2`, ...
+  (each `true` or a list of assignments), chosen according to the weights `p1`, `p2`, ...
+  These are probabilities or, in a CTMC, rates. They can also be [intervals](../ModelTypes/UncertainModels.md#modelling) `[a,b]`.
+
+Values and weights can refer to any variable, including those of other modules.
+A variable `x` in one of these expressions is the value before the update: in `(x'=y) & (y'=x)`, `x` and `y` swap values.
+
+See [modules and commands](../ThePRISMLanguage/ModulesAndCommands.md#updates) for an introduction to updates
+and the [semantics reference](PRISMModelSemantics.md#updates) for their precise meaning.
+
+Constraints on types:
+- Weights are numbers.
+  In DTMCs, MDPs and POMDPs, weights can also be intervals (making the models IDTMCs, IMDPs or IPOMDPs).
+- The value assigned to a variable has a type that matches the variable's.
+
+Constraints on the variables that are assigned:
+- A variable is not assigned twice in the same list of assignments.
+- A command only assigns variables of its own module and global variables,
   and only commands without an action label assign global variables.
-- In PTAs and POPTAs, clocks are only reset to constant, non-negative integers.
-- Weights are numeric, finite and non-negative. In models other than CTMCs, the probabilities
-  of a command sum to one. These are checked when the model is built, for the states where the command is enabled.
-- Intervals are only allowed in DTMCs, MDPs and POMDPs (making them IDTMCs, IMDPs and IPOMDPs).
+- Clocks can only be assigned constants (see [Clocks](#clocks)).
+
+There are further conditions on updates that depend on the state, such as probabilities summing to one.
+These are given in the [semantics reference](PRISMModelSemantics.md#conditions-on-updates).
 
 <a id="rewards"></a>
 ## Rewards
@@ -201,16 +213,79 @@ reward-item ::= ( '[' ident? ']' )? expr ':' expr ';'
 A `reward-item` with `[...]` gives transition rewards (for the action `ident`, or for unlabelled commands if `[]`), otherwise state rewards.
 The first `expr` is a Boolean guard, and the second is a numeric reward.
 
-Constraints: the action in a transition reward is one used in the model.
+Constraints: the action in a transition reward is one used in the model, and rewards cannot refer to [clocks](#clocks).
+
+<a id="clocks"></a>
+## Clocks
+
+Variables of type `clock` are used in [real-time models](../ModelTypes/Real-timeModels.md), i.e., PTAs and POPTAs.
+A clock starts at 0 and its value increases as time passes: see [clocks](PRISMExpressionSemantics.md#clocks)
+in the expression semantics.
+In expressions, clocks can only be compared, and guards and invariants that refer to clocks
+must reduce to **clock constraints** (see the constraints below), which are expressions of the following form:
+
+```ebnf
+clock-constraint ::= clock-comparison ( '&' clock-comparison )*
+clock-comparison ::= 'true' | 'false'
+                   | clock clock-op int-expr | int-expr clock-op clock | clock clock-op clock
+clock-op         ::= relop | '='
+int-expr         ::= expr     /* of type int, not referring to clocks */
+```
+
+Here, `clock` is a clock variable, `relop` is as for [expressions](#expressions), and `int-expr` is an `int`-valued expression that does not refer to clocks,
+and brackets can be used as usual.
+These are not separate rules of the parser: they describe which expressions are clock constraints.
+Clocks cannot be used in arithmetic (`x+1`, `x-y`) or functions, or compared with a `double` (`x<=1.5`).
+
+Constraints:
+- Clocks are only allowed in PTAs and POPTAs, and have no initial value.
+- A guard or invariant that refers to clocks is a clock constraint
+  once the other variables have been replaced by their values in a state.
+  So it can combine clock constraints with conditions on other variables,
+  as in `s=0 & x>=1`, or the conjunction of implications
+  `(s=0 => x<=2) & (s=2 => x<=3)` often used as an invariant,
+  but `x<=1 | x>=2` is not allowed. Since this depends on the values of the other variables,
+  it is a condition on the reachable states: see the [semantics reference](PRISMModelSemantics.md#real-time-models).
+- A clock is only assigned a constant, non-negative integer, as in `(x'=0)` or `(x'=K)` for an `int` constant `K`.
+- Rewards cannot refer to clocks.
+- In POPTAs, all clocks are [observable](#observables).
+
+Some engines for PTAs have further restrictions on clocks:
+see [PTA solution methods](../ModelTypes/Real-timeModels.md#solution-methods).
+
+<a id="observables"></a>
+## Observables
+
+```ebnf
+observables ::= 'observables' ident-list 'endobservables'
+observable  ::= 'observable' '"' ident '"' '=' expr ';'
+```
+
+In [partially observable models](../ModelTypes/PartiallyObservableModels.md) (POMDPs and POPTAs),
+**observables** determine what a strategy can see of the current state.
+Each variable `x` listed in an `observables` block is an observable named `"x"`, whose value is that of the variable.
+`observable "o" = e;` defines an observable named `"o"`, whose value is that of the expression `e`.
+A model can use any number of either, in any order.
+Like labels, observables can be referred to by their quoted names in properties.
+The observation of a state is made up of the values of all the observables:
+see the [semantics reference](PRISMModelSemantics.md#partially-observable-models).
+
+Constraints:
+- POMDPs and POPTAs have at least one observable, and other model types have none.
+- An `observables` block lists variables.
+- The expression of an observable can refer to variables, constants and formulas, and can have any type.
+- The names of observables are distinct from each other and from labels (see [uniqueness](#namespaces)),
+  so a variable is listed at most once.
+- In POPTAs, every clock is observable, as a variable listed in `observables` (or defined as `observable "x" = x;`).
 
 <a id="system"></a>
 ## Parallel composition
 
 ```ebnf
 system ::= 'system' ( '"' ident '"' )? sys 'endsystem'
-sys    ::= sys '|||' sys                     /* interleaving */
-         | sys '||' sys                      /* full parallel: synchronise on shared actions */
-         | sys '|[' ident-list ']|' sys      /* synchronise on the listed actions */
+sys    ::= sys '|||' sys                     /* asynchronous (interleaved): no synchronisation */
+         | sys '||' sys                      /* alphabetised: synchronise on shared actions */
+         | sys '|[' ident-list ']|' sys      /* generalised: synchronise on the listed actions */
          | sys '/' '{' ident-list '}'        /* hiding */
          | sys '{' ident '<-' ident ( ',' ident '<-' ident )* '}'   /* renaming */
          | ident                             /* a module */
@@ -243,10 +318,11 @@ and is used for general-purpose expressions, properties and path formulas.
 ```ebnf
 expr<a> ::= a
           | '(' expr<a> ')'
-          | ( '-' | '!' ) expr<a>
+          | unary-op expr<a>
           | expr<a> binary-op expr<a>
           | expr<a> '?' expr<a> ':' expr<a>   /* middle operand: no unbracketed ? : */
           | function '(' expr<a> ( ',' expr<a> )* ')'
+unary-op  ::= '-' | '!'
 binary-op ::= '^' | '*' | '/' | '+' | '-' | relop | '=' | '!='
             | '&' | '|' | '<=>' | '=>'
 relop     ::= '<' | '<=' | '>=' | '>'
@@ -345,14 +421,16 @@ prop      ::= expr<prop-atom>
 prop-atom ::= atom | '"' ident '"'
             | p-op | s-op | r-op | e-op | a-op | filter | strategy-op
 
-p-op ::= ( 'P' modifier? p-bound | ( 'Pmin' | 'Pmax' ) '=?' ) '[' path ']'
+p-op ::= ( 'P' modifier? p-bound | p-keyword '=?' ) '[' path ']'
 s-op ::= 'S' modifier? ( relop expr | '=?' ) '[' prop ']'
-r-op ::= ( 'R' modifier? reward-index? p-bound | ( 'Rmin' | 'Rmax' ) '=?' ) '[' reward-path ']'
+r-op ::= ( 'R' modifier? reward-index? p-bound | r-keyword '=?' ) '[' reward-path ']'
 e-op ::= 'E' '[' path ']'
 a-op ::= 'A' '[' path ']'
 
 p-bound  ::= relop expr | optimise? '=?'
-optimise ::= 'min' | 'max'
+optimise ::= ( 'min' | 'max' ) ( 'min' | 'max' )? | 'minmin' | 'minmax' | 'maxmin' | 'maxmax'
+p-keyword ::= 'Pmin' | 'Pmax' | 'Pminmin' | 'Pminmax' | 'Pmaxmin' | 'Pmaxmax'
+r-keyword ::= 'Rmin' | 'Rmax' | 'Rminmin' | 'Rminmax' | 'Rmaxmin' | 'Rmaxmax'
 modifier ::= '(' ident ')'     /* for extensions: not supported by PRISM itself */
 reward-index ::= '{' reward-name '}' ( '/' '{' reward-name '}' )?
 reward-name  ::= '"' ident '"' | expr
@@ -365,12 +443,19 @@ discount ::= '{' 'discount' '=' expr '}'
 
 filter    ::= 'filter' '(' filter-op ',' prop ( ',' prop )? ')'
 filter-op ::= ident | 'min' | 'max' | '+' | '&' | '|'
+
+strategy-op ::= ( '<<' coalition '>>' | '[[' coalition ']]' ) ( p-op | r-op | '(' prop ')' )
+coalition   ::= '*' | ( ( int | ident ) ( ',' ( int | ident ) )* )?
 ```
 
-A quoted name `"ident"` is a label, or a reference to a named property;
-`"init"` and `"deadlock"` are built in.
-`Pmin=?` means the same as `P min=?` (and similarly for `Pmax`, `Rmin` and `Rmax`),
+A quoted name `"ident"` is a label, an [observable](#observables), or a reference to a named property;
+`"init"` and `"deadlock"` are built-in labels.
+`Pmin=?` means the same as `P min=?` (and similarly for the other `p-keyword`s and `r-keyword`s),
 but the single keywords cannot be followed by a modifier or reward index: `R{"cost"} min=?` is allowed, but `Rmin{"cost"}=?` is not.
+A pair such as `maxmin` (or `max min`) is used for [uncertain models](../ModelTypes/UncertainModels.md#properties):
+the first optimises over strategies and the second over the uncertainty.
+A `strategy-op` is used by PRISM-games:
+it gives a coalition of players (`*` for all) and applies to a `P` or `R` operator, or a bracketed property.
 The contents of `P`, `E` and `A`, and some of those of `R`, are [path formulas](#paths).
 
 Constraints:
