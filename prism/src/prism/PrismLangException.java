@@ -53,7 +53,8 @@ public class PrismLangException extends PrismException
 	@Override
 	public PrismLangException prepend(String prefix)
 	{
-		return new PrismLangException(prefix + getMessage(), e);
+		// (the message without the position of the AST element, which getMessage() would add, since it is kept)
+		return new PrismLangException(prefix + super.getMessage(), e);
 	}
 	
 	public boolean hasASTElement()
