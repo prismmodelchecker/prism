@@ -3,7 +3,8 @@
 The `S` operator is used to reason about the **steady-state** behaviour of a model,
 i.e., its behaviour in the *long-run* or *equilibrium*.
 PRISM only provides support for DTMCs and CTMCs.
-The definition of steady-state (long-run) probabilities for finite DTMCs and CTMCs is well defined (see e.g. [[Ste94](../Reference/References.md#Ste94)]).
+The definition of steady-state (long-run) probabilities for finite DTMCs and CTMCs is well defined (see e.g. [[Ste94](../Reference/References.md#Ste94)]
+and the [property semantics](../Reference/PRISMPropertySemantics.md#the-s-operator) reference).
 Informally, the property:
 
 ```prism

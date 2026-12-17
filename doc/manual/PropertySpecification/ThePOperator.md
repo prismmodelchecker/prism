@@ -33,6 +33,7 @@ P<=(1-2*q) [ pathprop ]
 ```
 
 The types of path property supported by PRISM and their semantics will be discussed shortly.
+For a formal definition, see the [property semantics](../Reference/PRISMPropertySemantics.md#the-p-operator) reference.
 
 <a id="nondeterminism"></a>
 ## Nondeterminism
@@ -224,6 +225,8 @@ P>=0.98 [ F[10,20] y=4 ]
 ```
 
 which refer to the probability of `y` becoming equal to 4 after 10 or more time units, and after between 10 and 20 time-units respectively.
+The `W` operator can also have such bounds (see the [property semantics](../Reference/PRISMPropertySemantics.md#paths) reference),
+but PRISM does not yet support checking them.
 
 For CTMCs, the time bounds can be any (non-negative) numerical values - they are not restricted to integers, as for discrete-time models.
 For example:
@@ -273,6 +276,10 @@ P=? [ F G ("error" & !"repair") ]
 ```
 
 "the probability of an error occurring that is never repaired"
+
+[Time bounds](#bounded) cannot be used in these properties:
+a time-bounded operator cannot be combined with other temporal operators,
+so `F<=10 "error"` and `!(F<=10 "error")` are supported, but `(F<=10 "error") & (F "done")` is not.
 
 Note that logical operators have precedence over temporal ones, so you will often need to include parentheses when using logical operators, e.g.:
 
