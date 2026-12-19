@@ -224,8 +224,7 @@ Constraints on types:
 
 Constraints on the variables that are assigned:
 - A variable is not assigned on both sides of a product, or twice in the same tuple assignment.
-- A command only assigns variables of its own module and global variables,
-  and only commands without an action label assign global variables.
+- A command only assigns variables of its own module and global variables.
 - Clocks can only be assigned constants (see [Clocks](#clocks)), and not in a tuple assignment.
 
 Constraints on primed variables (where the **parameters** of an update are the expressions that determine which update or distribution is used:

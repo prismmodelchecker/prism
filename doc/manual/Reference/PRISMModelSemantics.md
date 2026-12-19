@@ -362,8 +362,8 @@ this is equivalent to a sum with a term $(p_i\cdot q_j) : (u_i \,\&\, v_j)$ for 
 So probabilities are multiplied and, in CTMCs, so are rates
 (which is why it is common to make all but one of the modules [*passive*](../ThePRISMLanguage/CompositionAndSynchronisation.md#composition-ctmcs), with rate 1).
 The two updates are independent, unless one refers to [primed variables](../ThePRISMLanguage/CompositionAndSynchronisation.md#synchronisation-primed) that the other assigns.
-They always assign disjoint sets of variables, as `&` requires,
-because synchronising commands can only assign local variables of their own module.
+They must assign disjoint sets of variables, as `&` requires:
+it is an error if, in a reachable state, two synchronising commands assign the same [global variable](../ThePRISMLanguage/CompositionAndSynchronisation.md#global-variables).
 Since $\otimes$ is associative and commutative, the order in which updates are combined does not matter.
 
 PRISM also allows the parallel composition of modules to be defined in more complex ways, using the `system ... endsystem` construct:

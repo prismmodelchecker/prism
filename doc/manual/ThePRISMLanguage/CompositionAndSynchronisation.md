@@ -222,8 +222,10 @@ global b : bool init true;
 ```
 
 A global variable can be modified by any module and provides another way for modules to interact.
-An important restriction on the use of global variables is the fact that commands which [synchronise](#synchronisation) with other modules
-cannot modify global variables. PRISM will detect this and report an error.
+An important restriction is that, when commands from several modules [synchronise](#synchronisation),
+at most one of them can modify each global variable.
+PRISM reports an error if two of them that modify the same one are enabled together in a reachable state.
+This is the case even if they assign it the same value, or if one only assigns it under some condition or with some (possibly zero) probability.
 
 
 <a id="process-algebra-operators"></a>
