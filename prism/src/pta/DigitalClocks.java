@@ -61,6 +61,10 @@ import parser.ast.PropertiesFile;
 import parser.ast.Property;
 import parser.ast.RewardStruct;
 import parser.ast.RewardStructItem;
+import parser.ast.SystemBrackets;
+import parser.ast.SystemDefn;
+import parser.ast.SystemInterleaved;
+import parser.ast.SystemParallel;
 import parser.ast.Update;
 import parser.ast.Updates;
 import parser.type.TypeClock;
@@ -283,6 +287,30 @@ public class DigitalClocks extends PrismComponent
 				// Finally, remove invariant info
 				e.setInvariant(null);
 				// Return modified module
+				return e;
+			}
+		});
+		// If there are system...endsystem constructs, make sure that all modules synchronise on time
+		// (for alphabetised parallel composition, this is already the case)
+		mf = (ModulesFile) mf.accept(new ASTTraverseModify()
+		{
+			public Object visit(SystemInterleaved e) throws PrismLangException
+			{
+				super.visit(e);
+				SystemDefn sys = e.getOperand(0);
+				for (int i = 1; i < e.getNumOperands(); i++) {
+					// (brackets are needed since the new operator binds more tightly)
+					SystemParallel par = new SystemParallel(new SystemBrackets(sys), new SystemBrackets(e.getOperand(i)));
+					par.addAction(timeAction);
+					sys = par;
+				}
+				return sys;
+			}
+
+			public Object visit(SystemParallel e) throws PrismLangException
+			{
+				super.visit(e);
+				e.addAction(timeAction);
 				return e;
 			}
 		});

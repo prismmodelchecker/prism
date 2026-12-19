@@ -1,0 +1,35 @@
+// Time passes at the same rate in all modules, whichever parallel
+// operators are used in system...endsystem (digital clocks engine)
+
+pta
+
+module M1
+	s : [0..1] init 0;
+	x : clock;
+
+	invariant s=0 => x<=2 endinvariant
+
+	[a] s=0 & x>=1 -> (s'=1);
+endmodule
+
+module M2
+	t : [0..1] init 0;
+	y : clock;
+
+	invariant t=0 => y<=1 endinvariant
+
+	[b] t=0 & y>=1 -> (t'=1);
+endmodule
+
+module M3
+	u : [0..1] init 0;
+	z : clock;
+
+	invariant u=0 => z<=3 endinvariant
+
+	[a] u=0 & z>=1 -> (u'=1);
+endmodule
+
+system (M1 ||| M2) |[a]| M3 endsystem
+
+rewards "time" true : 1; endrewards

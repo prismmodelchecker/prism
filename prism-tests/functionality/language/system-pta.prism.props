@@ -1,0 +1,9 @@
+// RESULT: 2
+Rmax=? [ F s=1 & t=1 & u=1 ];
+
+// RESULT: 1
+Rmin=? [ F s=1 & t=1 & u=1 ];
+
+// M3 can only do a together with M1
+// RESULT: 0
+Pmax=? [ F s!=u ];
