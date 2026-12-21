@@ -134,7 +134,7 @@ public class AccuracyFactory
 		}
 		// Extract lower/upper bounds (taking into account accuracy if present)
 		double lo = loAcc == null ? loVal : loAcc.getResultLowerBound(loVal);
-		double hi = hiAcc == null ? hiVal : hiAcc.getResultLowerBound(hiVal);
+		double hi = hiAcc == null ? hiVal : hiAcc.getResultUpperBound(hiVal);
 		// Compute new mid point value and error bound
 		double mid, err;
 		if (Double.isFinite(lo) && Double.isFinite(hi)) {

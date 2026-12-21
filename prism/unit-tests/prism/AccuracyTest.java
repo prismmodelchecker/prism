@@ -69,4 +69,15 @@ public class AccuracyTest
 		// Infinite results: default
 		assertSame(def, ResultTesting.getTestingAccuracy(est, Double.POSITIVE_INFINITY));
 	}
+
+	@Test
+	public void testValueAndAccuracyFromInterval() throws PrismException
+	{
+		// The interval should include the errors in both the lower and upper bounds
+		Accuracy loAcc = new Accuracy(AccuracyLevel.BOUNDED, 0.01, AccuracyType.ABSOLUTE);
+		Accuracy hiAcc = new Accuracy(AccuracyLevel.BOUNDED, 0.02, AccuracyType.ABSOLUTE);
+		Pair<Double, Accuracy> res = AccuracyFactory.valueAndAccuracyFromInterval(0.2, loAcc, 0.4, hiAcc);
+		assertEquals(0.19, res.second.getResultLowerBound(res.first), 1e-12);
+		assertEquals(0.42, res.second.getResultUpperBound(res.first), 1e-12);
+	}
 }
