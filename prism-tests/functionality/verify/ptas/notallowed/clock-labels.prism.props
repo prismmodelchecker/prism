@@ -1,0 +1,56 @@
+label "late2" = s=1 & x>=K;
+label "strict2" = x<1;
+label "gap2" = x<=0 | x>=1;
+label "diag2" = x<=x;
+label "arith2" = max(x,0)>=1;
+
+// RESULT: 1.0
+Pmax=? [ F "done" ];
+
+// RESULT: 0.5
+Pmax=? [ F<=3 "late" ];
+
+// RESULT: 0.5
+Pmax=? [ F<=3 "late2" ];
+
+// RESULT: Error:strict
+Pmin=? [ F "late" ];
+
+// RESULT: Error:strict
+Pmin=? [ F "late2" ];
+
+// RESULT: 0.5
+Pmin=? [ F s=1 & "strict" ];
+
+// RESULT: 0.5
+Pmin=? [ F s=1 & "strict2" ];
+
+// RESULT: Error:strict
+Pmax=? [ F "strict" ];
+
+// RESULT: Error:strict
+Pmax=? [ F "strict2" ];
+
+// RESULT: Error:integer time points
+Pmax=? [ G "gap" ];
+
+// RESULT: Error:integer time points
+Pmax=? [ G "gap2" ];
+
+// RESULT: 1.0
+Pmax=? [ F "gap" ];
+
+// RESULT: 1.0
+Pmax=? [ F "gap2" ];
+
+// RESULT: Error:diagonal
+Pmax=? [ F "diag" ];
+
+// RESULT: Error:diagonal
+Pmax=? [ F "diag2" ];
+
+// RESULT: Error:directly
+Pmax=? [ F "arith" ];
+
+// RESULT: Error:directly
+Pmax=? [ F "arith2" ];

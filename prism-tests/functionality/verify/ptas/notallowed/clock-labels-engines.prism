@@ -1,0 +1,24 @@
+// Labels can refer to clocks, wherever they are defined.
+// But the stochastic games and backwards reachability engines do not support them.
+
+pta
+
+const int K = 3;
+
+module M
+
+	s : [0..1];
+	x : clock;
+
+	invariant
+	(s=0 => x<=K)
+	endinvariant
+
+	[] s=0 & x>=1 -> 0.5 : (s'=1) + 0.5 : (s'=1)&(x'=0);
+	[] s=1 -> true;
+
+endmodule
+
+label "done" = s=1;
+label "late" = s=1 & x>=K;
+label "strict" = x<1;

@@ -107,8 +107,12 @@ public class PTAModelChecker extends PrismComponent
 		pta = constructPTA.constructPTA(modelGen);
 		mainLog.println("\nPTA: " + pta.infoString());
 
+		// Take a copy of property, since will modify
+		expr = expr.deepCopy();
+		// Remove property refs ands labels from property 
+		expr = (Expression) expr.expandPropRefsAndLabels(propertiesFile, labelList);
 		// Check for references to clocks - not allowed (yet)
-		// (do this before modifications below for better error reporting)
+		// (do this after expanding labels, which can contain clocks, but before other modifications, for better error reporting)
 		expr.accept(new ASTTraverseModify()
 		{
 			public Object visit(ExpressionVar e) throws PrismLangException
@@ -120,11 +124,6 @@ public class PTAModelChecker extends PrismComponent
 				}
 			}
 		});
-		
-		// Take a copy of property, since will modify
-		expr = expr.deepCopy();
-		// Remove property refs ands labels from property 
-		expr = (Expression) expr.expandPropRefsAndLabels(propertiesFile, labelList);
 		// Evaluate constants in property (easier to do now)
 		expr = (Expression) expr.replaceConstants(constantValues);
 		// Also simplify expression to optimise model checking

@@ -543,7 +543,8 @@ public class DigitalClocks extends PrismComponent
 	 */
 	public void checkProperty(Expression propertyToCheck, PropertiesFile propertiesFile) throws PrismLangException
 	{
-		LabelList labelList = (propertiesFile == null) ? null : propertiesFile.getLabelList();
+		// Labels can be from either the model or the properties file
+		LabelList labelList = (propertiesFile == null) ? null : propertiesFile.getCombinedLabelList();
 
 		// LTL not handled (look in any P operators)
 		try {
@@ -738,6 +739,12 @@ public class DigitalClocks extends PrismComponent
 					changer = changerOld;
 				}
 
+				// Skip labels in models: what is allowed depends on the property where they are used
+				public Object visit(LabelList e) throws PrismLangException
+				{
+					return null;
+				}
+
 				// Guards and invariants
 				public void visitPre(Module e) throws PrismLangException
 				{
@@ -863,6 +870,12 @@ public class DigitalClocks extends PrismComponent
 		try {
 			ASTTraverse astt = new ASTTraverse()
 			{
+				// Skip labels in models: what is allowed depends on the property where they are used
+				public Object visit(LabelList e) throws PrismLangException
+				{
+					return null;
+				}
+
 				// Clock constraints
 				public void visitPost(ExpressionBinaryOp e) throws PrismLangException
 				{
@@ -1319,12 +1332,13 @@ public class DigitalClocks extends PrismComponent
 		{
 			// Extract some info needed for traversal 
 			this.propertiesFile = propertiesFile;
-			labelList = (propertiesFile == null) ? null : propertiesFile.getLabelList();
+			labelList = (propertiesFile == null) ? null : propertiesFile.getCombinedLabelList();
 			// Set up storage
 			clockLists = new HashMap<String, List<String>>();
 			clockMaxs = new HashMap<String, Integer>();
 			allClockVals = new HashSet<Integer>();
 			// Traverse ModulesFile first (further storage created)
+			// (including all labels, so that they are also correct in the translated model)
 			modulesFile.accept(this);
 			// Then property (but not whole property file, to maximise possible scaling)
 			propertyToCheck.accept(this);

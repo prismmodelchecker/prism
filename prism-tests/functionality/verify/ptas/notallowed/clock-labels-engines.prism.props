@@ -1,0 +1,19 @@
+label "late2" = s=1 & x>=K;
+label "strict2" = x<1;
+
+// The stochastic games and backwards reachability engines do not support clocks in properties
+
+// RESULT: 1.0
+Pmax=? [ F "done" ];
+
+// RESULT: Error:clocks
+Pmax=? [ F "late" ];
+
+// RESULT: Error:clocks
+Pmax=? [ F "late2" ];
+
+// RESULT: Error:clocks
+Pmax=? [ F "done" & "strict" ];
+
+// RESULT: Error:clocks
+Pmax=? [ F "done" & "strict2" ];

@@ -247,7 +247,9 @@ Constraints:
   but `x<=1 | x>=2` is not allowed. Since this depends on the values of the other variables,
   it is a condition on the reachable states: see the [semantics reference](PRISMModelSemantics.md#real-time-models).
 - A clock is only assigned a constant, non-negative integer, as in `(x'=0)` or `(x'=K)` for an `int` constant `K`.
-- Rewards cannot refer to clocks.
+- Labels can refer to clocks. This does not need to be a clock constraint, but there are restrictions on the properties
+  in which such labels can be used: see [PTA solution methods](../ModelTypes/Real-timeModels.md#solution-methods).
+- Rewards and the `init ... endinit` expression cannot refer to clocks.
 - In POPTAs, all clocks are [observable](#observables).
 
 Some engines for PTAs have further restrictions on clocks:
