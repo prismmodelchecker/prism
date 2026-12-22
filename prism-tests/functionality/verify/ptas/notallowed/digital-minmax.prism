@@ -1,0 +1,25 @@
+// Whether digital clocks can be used for a constraint on a clock depends on
+// whether the property is for a minimum or a maximum (see properties file)
+
+pta
+
+module M
+
+	s : [0..2];
+	x : clock;
+
+	invariant
+	(s=0 => x<=4) & (s=1 => x<=2)
+	endinvariant
+
+	// Any time in [0,4]
+	[] s=0 -> 0.7 : (s'=1)&(x'=0) + 0.3 : (s'=2);
+	// Any time in [1,2]
+	[] s=1 & x>=1 -> (s'=2)&(x'=0);
+	[] s=2 -> true;
+
+endmodule
+
+rewards "time"
+	true : 1;
+endrewards

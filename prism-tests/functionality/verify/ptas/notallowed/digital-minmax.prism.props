@@ -1,0 +1,173 @@
+label "early" = x<=2;
+label "gap" = x<=0 | x>=1;
+
+const double p = 0.5;
+
+// Maximum probabilities: non-strict constraints
+
+// RESULT: 1.0
+Pmax=? [ F s=2 & x>=3 ];
+
+// RESULT: 1.0
+Pmax=? [ G x<=2 ];
+
+// RESULT: 1.0
+Pmax=? [ G "early" ];
+
+// RESULT: 0.3
+Pmax=? [ s=0 U s=2 & x<=0 ];
+
+// RESULT: Error:strict
+Pmax=? [ F s=2 & x<3 ];
+
+// RESULT: Error:strict
+Pmax=? [ G !(x>=3) ];
+
+// RESULT: Error:strict
+Pmax=? [ x<3 U s=2 ];
+
+// Minimum probabilities: constraints whose negation is non-strict
+
+// RESULT: 0.7
+Pmin=? [ F s=1 & x<3 ];
+
+// RESULT: 0.0
+Pmin=? [ F s=1 & x>1 ];
+
+// RESULT: 0.0
+Pmin=? [ F !"early" ];
+
+// RESULT: 0.0
+Pmin=? [ G x<3 ];
+
+// RESULT: Error:strict
+Pmin=? [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+Pmin=? [ G x<=2 ];
+
+// RESULT: Error:strict
+Pmin=? [ G "early" ];
+
+// Bounds, for all strategies, or for one (<<>> has an empty coalition so means all, and [[]] means one)
+
+// RESULT: false
+P<=p [ F s=2 & x>=3 ];
+
+// RESULT: false
+P<p [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+P>=p [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+P>p [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+<<>> P>=p [ F s=2 & x>=3 ];
+
+// RESULT: false
+<<>> P<=p [ F s=2 & x>=3 ];
+
+// RESULT: true
+<<*>> P>=p [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+<<*>> P<=p [ F s=2 & x>=3 ];
+
+// RESULT: true
+[[]] P>=p [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+[[]] P<=p [ F s=2 & x>=3 ];
+
+// RESULT: true
+multi(P>=p [ F s=2 & x>=3 ], P>=p [ F s=1 ]);
+
+// RESULT: Error:strict
+multi(P<=p [ F s=2 & x>=3 ], P>=p [ F s=1 ]);
+
+// Expected time: minimum is like a maximum probability, no constraints work for a maximum
+
+// RESULT: 0.9
+R{"time"}min=? [ F s=1 | x>=3 ];
+
+// RESULT: Error:strict
+R{"time"}min=? [ F s=1 | x>3 ];
+
+// RESULT: 5.4
+R{"time"}max=? [ F s=2 ];
+
+// RESULT: Error:strict
+R{"time"}max=? [ F s=1 | x>=3 ];
+
+// RESULT: Error:strict
+R{"time"}max=? [ F s=1 | x>3 ];
+
+// Time bounds are fine for both
+
+// RESULT: 1.0
+Pmax=? [ F<=1 s=2 ];
+
+// RESULT: 0.3
+Pmin=? [ F<=5 s=2 ];
+
+// Constraints that can be true at two consecutive integer time points, but not between them
+
+// RESULT: Error:integer time points
+Pmax=? [ G (x<=0 | x>=1) ];
+
+// RESULT: Error:integer time points
+Pmax=? [ G "gap" ];
+
+// RESULT: Error:strict
+Pmax=? [ G (x>=1 => x>=3) ];
+
+// RESULT: Error:strict
+Pmax=? [ G x!=1 ];
+
+// RESULT: Error:integer time points
+Pmax=? [ x<=0 U x>=1 ];
+
+// RESULT: Error:integer time points
+Pmax=? [ x<=1 U x>=1 & s=2 ];
+
+// RESULT: Error:integer time points
+Pmax=? [ x<=0 W x>=1 ];
+
+// RESULT: Error:integer time points
+Pmin=? [ F x>0 & x<1 ];
+
+// RESULT: 0.7
+Pmax=? [ s=0 & x<=2 U s=1 ];
+
+// RESULT: 1.0
+Pmax=? [ F s=2 & (x<=0 | x>=3) ];
+
+// RESULT: 0.0
+Pmin=? [ G (x>2 | x<1) ];
+
+// Property references
+
+// RESULT: 1.0
+"ref_ok": Pmax=? [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+"ref_err": Pmin=? [ F s=2 & x>=3 ];
+
+// RESULT: 0.0
+1 - "ref_ok";
+
+// RESULT: Error:strict
+1 - "ref_err";
+
+// The "init" label is a clock constraint (all clocks are 0)
+
+// RESULT: Error:init
+Pmax=? [ G ("init" | x>=1) ];
+
+// RESULT: Error:init
+Pmin=? [ F (!"init" & x<1) ];
+
+// RESULT: 0.7
+filter(max, Pmax=? [ F s=1 ], "init");

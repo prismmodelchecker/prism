@@ -20,7 +20,7 @@ Pmax=? [ F s=1 & "late" ];
 // RESULT: 0.6
 Pmax=? [ F (s=1 ? x>=2 : false) ];
 
-// Negation outside the F does not matter
+// Negation outside the F, but this is a minimum/maximum probability
 
 // RESULT: 0.4
 Pmin=? [ !(F s=1 & x>=2) ];
@@ -28,7 +28,7 @@ Pmin=? [ !(F s=1 & x>=2) ];
 // RESULT: true
 !(P<0.5 [ F s=1 & x>=2 ]);
 
-// RESULT: 1.0
+// RESULT: Error:strict
 Pmax=? [ G !(s=1 & x>=2) ];
 
 // Strict because negated (clock on either side)

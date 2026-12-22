@@ -138,14 +138,14 @@ For the digital clocks engine:
 - Until (`U`) formulas are also allowed in the `P` operator, in addition to reachability (`F`) formulas.
 - Properties can refer to clock variables, so `target` is not restricted as above.
 - Arithmetic expressions in properties, such as `1 - Pmin=? [ F target ]`, are allowed.
-- Clock constraints in both models and properties
-  cannot use **strict** comparison operators
-  (e.g., `x<=5` is allowed, but `x<5` is not),
-  or compare two clocks (e.g., `x<=y`).
-  In guards, invariants and the targets of `F` and `U` formulas,
-  strict constraints include those that are only strict because they are negated,
+- Clock constraints in models cannot use **strict** comparison operators
+  (e.g., `x<=5` is allowed, but `x<5` is not).
+  This includes constraints that are only strict because they are negated,
   such as `!(x>=5)` or `x>=5 => s=1`, and the use of `!=`, as in `x!=5`.
   On the other hand, guards and invariants can use other Boolean combinations of comparisons of clocks (e.g., `x<=1 | x>=2`).
+- Similarly, properties are only allowed if restricting time to integer values cannot change their result:
+  for example, `Pmax=? [ F x>=5 ]` and `Pmin=? [ F<=5 target ]` can be used,
+  but `Pmax=? [ F x<5 ]` and `Pmin=? [ F x>=5 ]` give an error.
 - In both models and properties, **diagonal** clock constraints are not allowed,
   i.e., those containing references to two clocks, such as `x<=y`.
 

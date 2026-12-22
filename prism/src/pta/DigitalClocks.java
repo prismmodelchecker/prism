@@ -46,7 +46,10 @@ import parser.ast.DeclarationType;
 import parser.ast.Expression;
 import parser.ast.ExpressionBinaryOp;
 import parser.ast.ExpressionConstant;
+import parser.ast.ExpressionExists;
 import parser.ast.ExpressionFilter;
+import parser.ast.ExpressionForAll;
+import parser.ast.ExpressionFormula;
 import parser.ast.ExpressionFunc;
 import parser.ast.ExpressionITE;
 import parser.ast.ExpressionIdent;
@@ -55,6 +58,7 @@ import parser.ast.ExpressionProb;
 import parser.ast.ExpressionProp;
 import parser.ast.ExpressionQuant;
 import parser.ast.ExpressionReward;
+import parser.ast.ExpressionStrategy;
 import parser.ast.ExpressionTemporal;
 import parser.ast.ExpressionUnaryOp;
 import parser.ast.ExpressionVar;
@@ -72,6 +76,7 @@ import parser.ast.SystemInterleaved;
 import parser.ast.SystemParallel;
 import parser.ast.Update;
 import parser.ast.Updates;
+import parser.type.TypeBool;
 import parser.type.TypeClock;
 import parser.type.TypeInt;
 import parser.visitor.ASTTraverse;
@@ -515,10 +520,37 @@ public class DigitalClocks extends PrismComponent
 			throw new PrismLangException("Nested P/R operators are not allowed when using the digital clocks method", propertyToCheck);
 		}
 
+		// Check for use of the "init" label in path formulas. This means that all clocks are 0
+		// (as is the extra timer, for time bounds), so it is a clock constraint, but not a useful one
+		propertyToCheck.accept(new PathFormulaTraverse()
+		{
+			public void visitPathFormula(Expression e, Expression formula, boolean negated) throws PrismLangException
+			{
+				formula.accept(new ASTTraverse()
+				{
+					public void visitPost(ExpressionLabel e) throws PrismLangException
+					{
+						if (e.getName().equals("init")) {
+							throw new PrismLangException("The \"init\" label is not allowed in path formulas when using the digital clocks method", e);
+						}
+						int i = (labelList == null) ? -1 : labelList.getLabelIndex(e.getName());
+						if (i != -1) labelList.getLabel(i).accept(this);
+					}
+				});
+			}
+		});
+
 		// Check for presence of strict clock constraints
 		ASTElement ast = findAStrictClockConstraint(propertyToCheck, labelList);
-		if (ast != null) {
+		if (ast instanceof ExpressionQuant || ast instanceof ExpressionForAll) {
+			throw new PrismLangException("Clock constraints whose negation is strict are not allowed for minimum probabilities or maximum rewards when using the digital clocks method", ast);
+		} else if (ast != null) {
 			throw new PrismLangException("Strict clock constraints are not allowed when using the digital clocks method", ast);
+		}
+		// Check for presence of clock constraints that need to be checked between integer time points
+		ast = findAClockConstraintWithGaps(propertyToCheck, labelList);
+		if (ast != null) {
+			throw new PrismLangException("Clock constraints that can change value between integer time points are not allowed here when using the digital clocks method", ast);
 		}
 		// Check for presence of diagonal clock constraints
 		// (for now; should be able to relax this later)
@@ -531,14 +563,16 @@ public class DigitalClocks extends PrismComponent
 	/**
 	 * Look for a strict clock constraint. If found return the offending element. Else, return null.
 	 * Optionally, pass in a LabelList to look up labels (can be null).
-	 * In guards, invariants and the targets of F/U, this includes constraints that are only strict
+	 * In guards, invariants and path formulas, this includes constraints that are only strict
 	 * because of where they appear, e.g., !(x>=2) or x>=2 => s=1, and those that are not closed, e.g., x!=2.
-	 * Elsewhere (e.g., in G, or the left of U), just the operators < and > are looked for.
+	 * For path formulas whose negation matters (see {@link PathFormulaTraverse}), constraints are treated as negated.
+	 * If this is why a constraint is strict, the offending element returned is the enclosing operator (P, R or A).
+	 * Elsewhere (e.g., in filters), just the operators < and > are looked for.
 	 */
 	public ASTElement findAStrictClockConstraint(ASTElement ast, LabelList labelList) throws PrismLangException
 	{
 		try {
-			ASTTraverse astt = new ASTTraverse()
+			ASTTraverse astt = new PathFormulaTraverse()
 			{
 				// Are we tracking whether subexpressions are negated?
 				private boolean tracking = false;
@@ -577,20 +611,13 @@ public class DigitalClocks extends PrismComponent
 					tracking = false;
 				}
 
-				// Targets of F/U (negating the path formula does not affect these)
-				public Object visit(ExpressionTemporal e) throws PrismLangException
+				// Path formulas
+				public void visitPathFormula(Expression e, Expression formula, boolean negated) throws PrismLangException
 				{
-					boolean trackingOld = tracking, posOld = pos, negOld = neg;
-					pos = true;
-					neg = false;
-					tracking = false;
-					if (e.getOperand1() != null) e.getOperand1().accept(this);
-					tracking = e.getOperator() == ExpressionTemporal.P_F || e.getOperator() == ExpressionTemporal.P_U;
-					if (e.getOperand2() != null) e.getOperand2().accept(this);
+					boolean trackingOld = tracking;
+					tracking = true;
+					visitOperand(e, formula, !negated, negated);
 					tracking = trackingOld;
-					pos = posOld;
-					neg = negOld;
-					return null;
 				}
 
 				public Object visit(ExpressionUnaryOp e) throws PrismLangException
@@ -680,6 +707,29 @@ public class DigitalClocks extends PrismComponent
 	}
 
 	/**
+	 * Look for a clock constraint in a path formula that has to hold for a period of time, but could be false
+	 * between two consecutive integer time points and true at both, e.g., x<=0|x>=1 in G (x<=0|x>=1).
+	 * If found return the offending element. Else, return null.
+	 * This assumes that there are no strict clock constraints (see {@link #findAStrictClockConstraint}).
+	 * Optionally, pass in a LabelList to look up labels (can be null).
+	 */
+	public ASTElement findAClockConstraintWithGaps(ASTElement ast, LabelList labelList) throws PrismLangException
+	{
+		try {
+			ast.accept(new PathFormulaTraverse()
+			{
+				public void visitPathFormula(Expression e, Expression formula, boolean negated) throws PrismLangException
+				{
+					new ClockGaps(labelList).check(formula, negated);
+				}
+			});
+		} catch (PrismLangException e) {
+			return e.getASTElement();
+		}
+		return null;
+	}
+
+	/**
 	 * Look for a diagonal clock constraint. If found return the offending element. Else, return null.
 	 * Optionally, pass in a LabelList to look up labels (can be null).
 	 */
@@ -714,6 +764,255 @@ public class DigitalClocks extends PrismComponent
 			return e.getASTElement();
 		}
 		return null;
+	}
+
+	/**
+	 * Traversal that finds the path formulas in P, R, E and A operators, and whether it is them or their negation that matters.
+	 * Digital clocks is correct if rounding the times in a path to integers preserves what an optimal strategy aims for.
+	 * For maximum probabilities, this is to satisfy the formula. For minimum probabilities, it is to satisfy its negation.
+	 * For the reward to reach a target, minimum values need the target to be satisfied. Maximum values need it to be avoided,
+	 * but also need it to be reached at an integer time (otherwise too much reward is counted), so both cases are visited.
+	 */
+	abstract class PathFormulaTraverse extends ASTTraverse
+	{
+		// Do bounds, e.g., P>=0.5, need to hold for some strategy, not all of them? (as in multi(...) or <<*>>)
+		private boolean exists = false;
+
+		/**
+		 * Visit the path formula in operator e.
+		 */
+		public abstract void visitPathFormula(Expression e, Expression formula, boolean negated) throws PrismLangException;
+
+		private boolean isMin(ExpressionQuant e)
+		{
+			if (e.getBound() == null) {
+				return e.getRelOp().isMin();
+			}
+			return exists ? e.getRelOp().isUpperBound() : e.getRelOp().isLowerBound();
+		}
+
+		private void visitQuant(ExpressionQuant e, boolean negated) throws PrismLangException
+		{
+			if (e.getExpression() != null) visitPathFormula(e, e.getExpression(), negated);
+			if (e.getFilter() != null) e.getFilter().accept(this);
+		}
+
+		public Object visit(ExpressionProb e) throws PrismLangException
+		{
+			visitQuant(e, isMin(e));
+			return null;
+		}
+
+		public Object visit(ExpressionReward e) throws PrismLangException
+		{
+			visitQuant(e, false);
+			if (!isMin(e)) visitQuant(e, true);
+			return null;
+		}
+
+		public Object visit(ExpressionExists e) throws PrismLangException
+		{
+			visitPathFormula(e, e.getExpression(), false);
+			return null;
+		}
+
+		public Object visit(ExpressionForAll e) throws PrismLangException
+		{
+			visitPathFormula(e, e.getExpression(), true);
+			return null;
+		}
+
+		public Object visit(ExpressionFunc e) throws PrismLangException
+		{
+			boolean existsOld = exists;
+			exists |= e.getNameCode() == ExpressionFunc.MULTI;
+			super.visit(e);
+			exists = existsOld;
+			return null;
+		}
+
+		public Object visit(ExpressionStrategy e) throws PrismLangException
+		{
+			boolean existsOld = exists;
+			// An empty coalition negates the quantification
+			exists = e.isThereExists() != (e.getCoalition() != null && e.getCoalition().isEmpty());
+			super.visit(e);
+			exists = existsOld;
+			return null;
+		}
+	}
+
+	/**
+	 * Class to check whether clock constraints in a path formula can be false between two consecutive integer time points,
+	 * but true at both. While time passes from k to k+1, a (non-strict) upper bound on a clock keeps the value that it has at k+1,
+	 * and a lower bound the value that it has at k. So a problem needs a disjunction of an upper and a lower bound.
+	 */
+	class ClockGaps
+	{
+		// Properties of a constraint (as bits): whether it has upper/lower bounds on clocks, and whether it can have gaps
+		private static final int UPPER = 1;
+		private static final int LOWER = 2;
+		private static final int GAPS = 4;
+
+		private LabelList labelList;
+
+		public ClockGaps(LabelList labelList)
+		{
+			this.labelList = labelList;
+		}
+
+		/**
+		 * Check a path formula, or its negation, throwing an exception (with the offending element) if there is a problem.
+		 */
+		public void check(Expression e, boolean negated) throws PrismLangException
+		{
+			info(e, negated);
+		}
+
+		/** Info for a conjunction */
+		private int and(int a, int b)
+		{
+			return a | b;
+		}
+
+		/** Info for a disjunction */
+		private int or(int a, int b)
+		{
+			return a | b | ((overlap(a, b) || overlap(b, a)) ? GAPS : 0);
+		}
+
+		/** Does a have an upper bound and b a lower bound? */
+		private boolean overlap(int a, int b)
+		{
+			return (a & UPPER) != 0 && (b & LOWER) != 0;
+		}
+
+		/** Check a constraint that has to hold for a period of time, until another one (or 0 if there is none) */
+		private void checkHolds(Expression e, int holds, int until) throws PrismLangException
+		{
+			if ((holds & GAPS) != 0 || overlap(holds, until)) {
+				throw new PrismLangException("Found one", e);
+			}
+		}
+
+		/** Get info for an expression, or for its negation */
+		private int info(Expression e, boolean neg) throws PrismLangException
+		{
+			if (e instanceof ExpressionFormula && ((ExpressionFormula) e).getDefinition() != null) {
+				return info(((ExpressionFormula) e).getDefinition(), neg);
+			}
+			if (e instanceof ExpressionLabel && labelList != null) {
+				int i = labelList.getLabelIndex(((ExpressionLabel) e).getName());
+				return i == -1 ? 0 : info(labelList.getLabel(i), neg);
+			}
+			if (Expression.isParenth(e) || Expression.isNot(e)) {
+				return info(((ExpressionUnaryOp) e).getOperand(), Expression.isNot(e) ? !neg : neg);
+			}
+			if (e instanceof ExpressionITE) {
+				ExpressionITE ite = (ExpressionITE) e;
+				// (!c | a) & (c | b), where a/b are negated if needed
+				return and(or(info(ite.getOperand1(), true), info(ite.getOperand2(), neg)), or(info(ite.getOperand1(), false), info(ite.getOperand3(), neg)));
+			}
+			if (e instanceof ExpressionTemporal) {
+				return infoTemporal((ExpressionTemporal) e, neg);
+			}
+			if (e instanceof ExpressionBinaryOp) {
+				return infoBinaryOp((ExpressionBinaryOp) e, neg);
+			}
+			return infoOther(e);
+		}
+
+		private int infoBinaryOp(ExpressionBinaryOp e, boolean neg) throws PrismLangException
+		{
+			Expression e1 = e.getOperand1();
+			Expression e2 = e.getOperand2();
+			int op = e.getOperator();
+			switch (op) {
+			case ExpressionBinaryOp.AND:
+				return neg ? or(info(e1, true), info(e2, true)) : and(info(e1, false), info(e2, false));
+			case ExpressionBinaryOp.OR:
+				return neg ? and(info(e1, true), info(e2, true)) : or(info(e1, false), info(e2, false));
+			case ExpressionBinaryOp.IMPLIES:
+				return neg ? and(info(e1, false), info(e2, true)) : or(info(e1, true), info(e2, false));
+			}
+			boolean ne = (op == ExpressionBinaryOp.NE) != neg;
+			if (op == ExpressionBinaryOp.IFF || (ExpressionBinaryOp.isRelOp(op) && e1.getType() instanceof TypeBool)) {
+				// (!a | b) & (a | !b), or (a | b) & (!a | !b)
+				return and(or(info(e1, !ne), info(e2, false)), or(info(e1, ne), info(e2, true)));
+			}
+			// Clock constraint x~c or c~x
+			boolean clock1 = e1 instanceof ExpressionVar && e1.getType() instanceof TypeClock && infoOther(e2) == 0;
+			boolean clock2 = e2 instanceof ExpressionVar && e2.getType() instanceof TypeClock && infoOther(e1) == 0;
+			if (clock1 || clock2) {
+				switch (op) {
+				case ExpressionBinaryOp.LE:
+				case ExpressionBinaryOp.LT:
+					return (clock1 != neg) ? UPPER : LOWER;
+				case ExpressionBinaryOp.GE:
+				case ExpressionBinaryOp.GT:
+					return (clock1 != neg) ? LOWER : UPPER;
+				case ExpressionBinaryOp.EQ:
+				case ExpressionBinaryOp.NE:
+					return ne ? or(UPPER, LOWER) : and(UPPER, LOWER);
+				}
+			}
+			return infoOther(e);
+		}
+
+		private int infoTemporal(ExpressionTemporal e, boolean neg) throws PrismLangException
+		{
+			Expression e1 = e.getOperand1();
+			Expression e2 = e.getOperand2();
+			int i1 = e1 == null ? 0 : info(e1, neg);
+			int i2 = e2 == null ? 0 : info(e2, neg);
+			switch (e.getOperator()) {
+			case ExpressionTemporal.P_F:
+				// !(F b) = G !b
+				if (neg) checkHolds(e2, i2, 0);
+				break;
+			case ExpressionTemporal.P_G:
+				// !(G b) = F !b
+				if (!neg) checkHolds(e2, i2, 0);
+				break;
+			case ExpressionTemporal.P_U:
+				// !(a U b) = !a R !b
+				if (neg) checkHolds(e2, i2, 0);
+				else checkHolds(e1, i1, i2);
+				break;
+			case ExpressionTemporal.P_W:
+				// !(a W b) = !b U (!a & !b)
+				if (neg) checkHolds(e2, i2, and(i1, i2));
+				else checkHolds(e1, i1, i2);
+				break;
+			case ExpressionTemporal.P_R:
+				// !(a R b) = !a U !b
+				if (neg) checkHolds(e1, i1, i2);
+				else checkHolds(e2, i2, 0);
+				break;
+			}
+			// If nested in another path formula, assume the worst
+			return infoOther(e);
+		}
+
+		/** Info for anything else: assume the worst if there are any clocks */
+		private int infoOther(Expression e) throws PrismLangException
+		{
+			boolean[] found = new boolean[1];
+			e.accept(new ASTTraverse()
+			{
+				public void visitPost(ExpressionVar e) throws PrismLangException
+				{
+					found[0] |= e.getType() instanceof TypeClock;
+				}
+
+				public void visitPost(ExpressionLabel e) throws PrismLangException
+				{
+					int i = labelList == null ? -1 : labelList.getLabelIndex(e.getName());
+					if (i != -1) labelList.getLabel(i).accept(this);
+				}
+			});
+			return found[0] ? (UPPER | LOWER | GAPS) : 0;
+		}
 	}
 
 	/**
