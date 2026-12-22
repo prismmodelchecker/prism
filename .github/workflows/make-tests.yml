@@ -26,14 +26,9 @@ jobs:
     strategy:
       matrix:
         java: [11, 21]
-        os: [ubuntu-latest, macos-latest]
-        # Only one JVM on macOS: hosted macOS runners are scarce (jobs can
-        # fail to be acquired), and JVM-specific issues show up on Linux too
-        exclude:
-          - os: macos-latest
-            java: 11
+        os: [ubuntu-latest]
         #java: [11, 17, 21]
-        #os: [ubuntu-20.04, ubuntu-22.04, ubuntu-24.04, macos-14, macos-15, macos-26, ubuntu-22.04-arm, ubuntu-24.04-arm, macos-15-intel]
+        #os: [ubuntu-20.04, ubuntu-22.04, ubuntu-24.04, ubuntu-22.04-arm, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -57,6 +52,33 @@ jobs:
       shell: bash
       run: |
         python3 doc/update-generated.py --check
+
+  # Hosted macOS runners are scarce (jobs can fail to be acquired), so only test
+  # one JVM (JVM-specific issues show up on Linux too) and skip pushes to master
+  build-mac:
+    if: github.event_name != 'push'
+    strategy:
+      matrix:
+        java: [21]
+        os: [macos-latest]
+        #java: [11, 17, 21]
+        #os: [macos-14, macos-15, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - uses: actions/checkout@v5
+    - name: Set up JDK
+      uses: actions/setup-java@v5
+      with:
+        java-version: ${{ matrix.java }}
+        distribution: temurin
+    - name: make tests
+      shell: bash
+      working-directory: ./prism
+      run: |
+        make
+        make unittests
+        make tests
 
   build-win:
     strategy:
