@@ -1,0 +1,14 @@
+// RESULT: true
+filter(forall, x=0, "init");
+
+// RESULT: 2
+filter(count, true, "init");
+
+// RESULT: 0.0
+filter(min, Pmax=? [ F<=0 s=2 ], "init");
+
+// RESULT: 1.0
+filter(max, Pmax=? [ F<=0 s=2 ], "init");
+
+// RESULT: 1.0
+filter(min, Pmax=? [ F<=1 s=2 ], "init");

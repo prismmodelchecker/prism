@@ -1,0 +1,20 @@
+// Clocks are always 0 initially, including for init...endinit
+
+pta
+
+module M
+
+	s : [0..2];
+	x : clock;
+
+	invariant
+	(s=0 => x<=2)
+	endinvariant
+
+	[] s=0 & x>=1 -> (s'=2);
+	[] s=1 & x<=0 -> (s'=2);
+	[] s>0 -> true;
+
+endmodule
+
+init s=0 | s=1 endinit

@@ -368,6 +368,16 @@ public class DigitalClocks extends PrismComponent
 				return e;
 			}
 		});
+		// If there is an init...endinit construct, add that all clocks are initially 0, since they are now just integers
+		if (mf.getInitialStates() != null) {
+			Expression init = Expression.Parenth(mf.getInitialStates());
+			for (int i = 0; i < modulesFile.getNumModules(); i++) {
+				for (String x : cci.getClocksForModule(modulesFile.getModule(i).getName())) {
+					init = Expression.And(init, new ExpressionBinaryOp(ExpressionBinaryOp.EQ, new ExpressionVar(x, TypeInt.getInstance()), Expression.Int(0)));
+				}
+			}
+			mf.setInitialStates(init);
+		}
 		// Add "invariants" label
 		mf.getLabelList().addLabel(new ExpressionIdent("invariants"), allInVariants == null ? Expression.True() : allInVariants);
 
@@ -482,6 +492,11 @@ public class DigitalClocks extends PrismComponent
 			timerModule.addCommand(timeCommand);
 			// Finally add module to model
 			mf.addModule(timerModule);
+			// The timer is initially 0 (only needed for an init...endinit construct)
+			if (mf.getInitialStates() != null) {
+				Expression timerInit = new ExpressionBinaryOp(ExpressionBinaryOp.EQ, new ExpressionVar(timerVarName, TypeInt.getInstance()), Expression.Int(0));
+				mf.setInitialStates(Expression.And(mf.getInitialStates(), timerInit));
+			}
 			// For POPTAs, the variable needs to be observable
 			if (modulesFile.getModelType().partiallyObservable()) {
 				mf.addObservableDefinition(new Observable(timerVarName, new ExpressionVar(timerVarName, TypeInt.getInstance())));
