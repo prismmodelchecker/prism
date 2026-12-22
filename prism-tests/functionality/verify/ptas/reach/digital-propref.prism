@@ -1,0 +1,21 @@
+// Property references need to be translated for digital clocks too
+
+pta
+
+module M
+
+	s : [0..1];
+	x : clock;
+
+	invariant
+	(s=0 => x<=3)
+	endinvariant
+
+	[] s=0 & x>=2 -> 0.5 : (s'=1) + 0.5 : (s'=0)&(x'=0);
+	[] s=1 -> true;
+
+endmodule
+
+rewards "time"
+	true : 1;
+endrewards

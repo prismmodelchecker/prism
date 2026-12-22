@@ -160,6 +160,10 @@ public class DigitalClocks extends PrismComponent
 		}
 		varList = modulesFile.createVarList();
 
+		// Expand any property references, so that their contents are also checked and translated
+		propertyToCheck = (Expression) propertyToCheck.deepCopy().expandPropRefsAndLabels(propertiesFile, null);
+		propertyToCheck.checkValid(modulesFile.getModelType());
+
 		// Check that model does not contain any closed clock constraints
 		ASTElement ast = findAStrictClockConstraint(modulesFile, null);
 		if (ast != null) {

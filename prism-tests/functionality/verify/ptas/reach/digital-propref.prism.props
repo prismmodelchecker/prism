@@ -1,0 +1,25 @@
+// RESULT: 0.5
+"bounded": Pmax=? [ F<=2 s=1 ];
+
+// RESULT: 0.5
+1 - "bounded";
+
+// RESULT: Error:LTL
+"ltl": Pmax=? [ G F s=1 ];
+
+// RESULT: Error:LTL
+1 - "ltl";
+
+// Time bounds only apply to the property that they are in
+
+// RESULT: 1.0
+"unbounded": Pmax=? [ F s=1 ];
+
+// RESULT: 1.5
+"bounded" + "unbounded";
+
+// RESULT: Error:Only reachability
+"cumul": R{"time"}max=? [ C ];
+
+// RESULT: Error:Only reachability
+"bounded" + "cumul";
