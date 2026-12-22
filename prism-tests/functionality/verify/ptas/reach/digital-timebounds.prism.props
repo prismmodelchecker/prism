@@ -1,0 +1,38 @@
+// Each time bound only applies to its own operator
+
+// RESULT: 1.0
+Pmax=? [ F<=1 s=1 ] + Pmax=? [ F<=2 s=1 ];
+
+// RESULT: 1.0
+Pmax=? [ F<=2 s=1 ] + Pmax=? [ F<=1 s=1 ];
+
+// RESULT: 1.0
+Pmax=? [ F<=1 s=1 ] + Pmax=? [ F s=1 ];
+
+// RESULT: 11.0
+Pmax=? [ F<=1 s=1 ] + R{"cost"}min=? [ F s=1 ];
+
+// RESULT: true
+multi(P<=0 [ F<=1 s=1 ], P>=1 [ F<=2 s=1 ]);
+
+// The target may contain a disjunction
+
+// RESULT: 0.0
+Pmax=? [ F<=1 s=2 | s=1 ];
+
+// Time bounds are measured from the initial state
+
+// RESULT: 1.0
+filter(max, Pmax=? [ F<=2 s=1 ], "init");
+
+// RESULT: Error:initial state
+filter(max, Pmax=? [ F<=1 s=1 ], s=0);
+
+// RESULT: Error:nested
+R{"cost"}min=? [ F (s=1 & (F<=1 s=1)) ];
+
+// RESULT: Error:rewards
+R{"cost"}max=? [ (F<=1 s=1) | (F s=1) ];
+
+// RESULT: Error:Negative
+Pmax=? [ F<=-1 s=1 ];

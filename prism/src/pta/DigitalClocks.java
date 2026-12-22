@@ -46,12 +46,15 @@ import parser.ast.DeclarationType;
 import parser.ast.Expression;
 import parser.ast.ExpressionBinaryOp;
 import parser.ast.ExpressionConstant;
+import parser.ast.ExpressionFilter;
 import parser.ast.ExpressionFunc;
 import parser.ast.ExpressionITE;
 import parser.ast.ExpressionIdent;
 import parser.ast.ExpressionLabel;
 import parser.ast.ExpressionProb;
 import parser.ast.ExpressionProp;
+import parser.ast.ExpressionQuant;
+import parser.ast.ExpressionReward;
 import parser.ast.ExpressionTemporal;
 import parser.ast.ExpressionUnaryOp;
 import parser.ast.ExpressionVar;
@@ -88,8 +91,8 @@ public class DigitalClocks extends PrismComponent
 	private Values constantValues;
 	// Variable list for model
 	private VarList varList;
-	// Time bound from property if present
-	private int timeBound = -1;
+	// Maximum time bound from property (-1 if there are none)
+	private int maxTimeBound = -1;
 
 	// Flags + settings
 	private boolean doScaling = true;
@@ -385,9 +388,9 @@ public class DigitalClocks extends PrismComponent
 		}
 
 		// If we are checking a time bounded property... 
-		if (timeBound != -1) {
+		if (maxTimeBound != -1) {
 			
-			int scaledTimeBound = timeBound / cci.getScaleFactor();
+			int scaledTimeBound = maxTimeBound / cci.getScaleFactor();
 			
 			// First add a timer to the model
 			
@@ -400,7 +403,7 @@ public class DigitalClocks extends PrismComponent
 			while (mf.isIdentUsed(timerVarName) || (pf != null && pf.isIdentUsed(timerVarName))) {
 				timerVarName = "_" + timerVarName;
 			}
-			// Store time bound as a constant
+			// Store (maximum) time bound as a constant
 			String timeboundName = "T";
 			while (mf.isIdentUsed(timeboundName) || (pf != null && pf.isIdentUsed(timeboundName))) {
 				timeboundName = "_" + timeboundName;
@@ -437,22 +440,25 @@ public class DigitalClocks extends PrismComponent
 			
 			// Then modify the property
 			
-			// Build time bound (timer <= T)
-			Expression timerRef = new ExpressionVar(timerVarName, TypeInt.getInstance()); 
-			Expression boundNew = new ExpressionBinaryOp(ExpressionBinaryOp.LE, timerRef, new ExpressionConstant(timeboundName, TypeInt.getInstance()));
+			// Push each time bound (timer <= bound) into the target of its operator
+			String timerVarNameFinal = timerVarName;
 			prop.accept(new ASTTraverseModify()
 			{
 				public Object visit(ExpressionTemporal e) throws PrismLangException
 				{
-					// Push (new) time bound into target
-					e.setUpperBound(null);
-					Expression targetNew = Expression.And(e.getOperand2().deepCopy(), boundNew);
-					e.setOperand2(targetNew);
+					super.visit(e);
+					if (e.getUpperBound() != null) {
+						int bound = e.getUpperBound().evaluateInt(constantValues) / cci.getScaleFactor();
+						Expression timerRef = new ExpressionVar(timerVarNameFinal, TypeInt.getInstance());
+						Expression boundNew = new ExpressionBinaryOp(ExpressionBinaryOp.LE, timerRef, Expression.Int(bound));
+						e.setUpperBound(null);
+						e.setOperand2(Expression.And(Expression.Parenth(e.getOperand2()), boundNew));
+					}
 					return e;
 				}
 			});
 		}
-							
+
 		// Re-do type checking, indexing, etc. on the model/properties
 		mf.tidyUp();
 		if (pf != null) {
@@ -491,24 +497,10 @@ public class DigitalClocks extends PrismComponent
 			throw e;
 		}
 
-		// Bounded properties: check allowable, and store time bound if so
-		timeBound = -1;
+		// Bounded properties: check allowable, and store the maximum time bound
+		maxTimeBound = -1;
 		try {
-			propertyToCheck.accept(new ASTTraverse()
-			{
-				public void visitPost(ExpressionTemporal e) throws PrismLangException
-				{
-					if (e.getLowerBound() != null) {
-						throw new PrismLangException("The digital clocks method does not yet support lower time bounds");
-					}
-					if (e.getUpperBound() != null) {
-						if (!ExpressionTemporal.isFinally(e)) {
-							throw new PrismLangException("The digital clocks method only ssupport time bounds on F");
-						}
-						timeBound = e.getUpperBound().evaluateInt(constantValues);
-					}
-				}
-			});
+			propertyToCheck.accept(new TimeBoundCheck());
 		} catch (PrismLangException e) {
 			e.setASTElement(propertyToCheck);
 			throw e;
@@ -718,6 +710,97 @@ public class DigitalClocks extends PrismComponent
 			return e.getASTElement();
 		}
 		return null;
+	}
+
+	/**
+	 * Traversal that checks that any time bounds in a property are supported, and stores the maximum one.
+	 * Time is measured from the initial state, so bounds cannot be used in other states or later in a path.
+	 */
+	class TimeBoundCheck extends ASTTraverse
+	{
+		// Are we within a filter over states other than the initial ones?
+		private boolean otherStates = false;
+		// Are we within a temporal operator?
+		private boolean nested = false;
+		// Are we within a reward operator that is not just for reachability?
+		// (when a time bound is missed then affects the reward accumulated afterwards, which may not be preserved)
+		private boolean inReward = false;
+
+		private void visitWithin(Expression e, Expression filterStates) throws PrismLangException
+		{
+			boolean otherStatesOld = otherStates;
+			otherStates |= !isInit(filterStates);
+			e.accept(this);
+			otherStates = otherStatesOld;
+		}
+
+		public Object visit(ExpressionFilter e) throws PrismLangException
+		{
+			visitWithin(e.getOperand(), e.getFilter());
+			return null;
+		}
+
+		public Object visit(ExpressionProb e) throws PrismLangException
+		{
+			visitQuant(e);
+			return null;
+		}
+
+		public Object visit(ExpressionReward e) throws PrismLangException
+		{
+			boolean inRewardOld = inReward;
+			inReward = !Expression.isReach(e.getExpression());
+			visitQuant(e);
+			inReward = inRewardOld;
+			return null;
+		}
+
+		private void visitQuant(ExpressionQuant e) throws PrismLangException
+		{
+			if (e.getExpression() == null) return;
+			if (e.getFilter() == null) e.getExpression().accept(this);
+			else visitWithin(e.getExpression(), e.getFilter().getExpression());
+		}
+
+		public Object visit(ExpressionTemporal e) throws PrismLangException
+		{
+			if (e.getLowerBound() != null) {
+				throw new PrismLangException("The digital clocks method does not yet support lower time bounds");
+			}
+			if (e.getUpperBound() != null) {
+				if (!ExpressionTemporal.isFinally(e)) {
+					throw new PrismLangException("The digital clocks method only supports time bounds on F");
+				}
+				if (nested) {
+					throw new PrismLangException("The digital clocks method does not support nested time bounds");
+				}
+				if (inReward) {
+					throw new PrismLangException("The digital clocks method only supports time bounds for rewards of the form F<=T");
+				}
+				if (otherStates) {
+					throw new PrismLangException("The digital clocks method only supports time bounds from the initial state");
+				}
+				int bound = e.getUpperBound().evaluateInt(constantValues);
+				if (bound < (e.upperBoundIsStrict() ? 1 : 0)) {
+					throw new PrismLangException("Negative bound in " + e);
+				}
+				maxTimeBound = Math.max(maxTimeBound, bound);
+			}
+			boolean nestedOld = nested;
+			nested = true;
+			super.visit(e);
+			nested = nestedOld;
+			return null;
+		}
+	}
+
+	/** Is this the set of states in a filter over just the initial states? */
+	private static boolean isInit(Expression filterStates)
+	{
+		while (filterStates != null && Expression.isParenth(filterStates)) {
+			filterStates = ((ExpressionUnaryOp) filterStates).getOperand();
+		}
+		return filterStates instanceof ExpressionLabel && ((ExpressionLabel) filterStates).getName().equals("init");
 	}
 
 	/**
