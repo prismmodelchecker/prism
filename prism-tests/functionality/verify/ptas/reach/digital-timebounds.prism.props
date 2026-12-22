@@ -36,3 +36,22 @@ R{"cost"}max=? [ (F<=1 s=1) | (F s=1) ];
 
 // RESULT: Error:Negative
 Pmax=? [ F<=-1 s=1 ];
+
+// Strict time bounds are not supported
+
+// RESULT: Error:strict time bounds
+Pmax=? [ F<2 s=1 ];
+
+// RESULT: Error:strict time bounds
+Pmin=? [ F<3 s=1 ];
+
+// RESULT: Error:strict time bounds
+multi(P>=1 [ F<3 s=1 ], P<=0 [ F<=1 s=1 ]);
+
+// RESULT: Error:strict time bounds
+R{"cost"}max=? [ F<3 s=1 ];
+
+// Clocks in the target of a time bound
+
+// RESULT: 0.0
+Pmin=? [ F<=1 x>1 ];

@@ -1074,6 +1074,11 @@ public class DigitalClocks extends PrismComponent
 				if (!ExpressionTemporal.isFinally(e)) {
 					throw new PrismLangException("The digital clocks method only supports time bounds on F");
 				}
+				// Like for clock constraints, F<T may not be preserved when times are rounded to integers
+				// (it is in some cases, e.g., for a single probability, but not for rewards or multi-objective properties)
+				if (e.upperBoundIsStrict()) {
+					throw new PrismLangException("The digital clocks method does not support strict time bounds, only F<=T");
+				}
 				if (nested) {
 					throw new PrismLangException("The digital clocks method does not support nested time bounds");
 				}
@@ -1084,7 +1089,7 @@ public class DigitalClocks extends PrismComponent
 					throw new PrismLangException("The digital clocks method only supports time bounds from the initial state");
 				}
 				int bound = e.getUpperBound().evaluateInt(constantValues);
-				if (bound < (e.upperBoundIsStrict() ? 1 : 0)) {
+				if (bound < 0) {
 					throw new PrismLangException("Negative bound in " + e);
 				}
 				maxTimeBound = Math.max(maxTimeBound, bound);
