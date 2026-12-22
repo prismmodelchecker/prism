@@ -28,6 +28,9 @@ filter(max, Pmax=? [ F<=2 s=1 ], "init");
 // RESULT: Error:initial state
 filter(max, Pmax=? [ F<=1 s=1 ], s=0);
 
+// RESULT: Error:initial state
+filter(exists, "init", P>=1 [ F<=2 s=1 ]);
+
 // RESULT: Error:nested
 R{"cost"}min=? [ F (s=1 & (F<=1 s=1)) ];
 

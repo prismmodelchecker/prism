@@ -146,6 +146,11 @@ For the digital clocks engine:
 - Similarly, properties are only allowed if restricting time to integer values cannot change their result:
   for example, `Pmax=? [ F x>=5 ]` and `Pmin=? [ F<=5 target ]` can be used,
   but `Pmax=? [ F x<5 ]`, `Pmin=? [ F x>=5 ]` and `Pmax=? [ F<5 target ]` give an error.
+- In both models and properties, clocks can only be compared directly to integer expressions,
+  not used within other expressions, such as `max(x,2)<=5`.
 - In both models and properties, **diagonal** clock constraints are not allowed,
   i.e., those containing references to two clocks, such as `x<=y`.
+- For POPTAs, observables can be clocks, but cannot be defined by expressions that refer to them.
+- For POPTAs, clocks can only be reset to 0. Results are also only guaranteed to be correct
+  if clocks are never reset when they are already 0; this is not checked.
 

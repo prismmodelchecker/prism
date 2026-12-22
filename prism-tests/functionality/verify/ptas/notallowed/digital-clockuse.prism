@@ -1,0 +1,26 @@
+// Restrictions on where clocks can be used for digital clocks
+
+pta
+
+formula clk = x;
+
+module M
+
+	s : [0..1];
+	x : clock;
+
+	invariant
+	(s=0 => (x)<=2)
+	endinvariant
+
+	// Only at time 2
+	[go] s=0 & x>=2 -> (s'=1);
+	[] s=1 -> true;
+
+endmodule
+
+rewards "cost"
+	s=0 : 3;
+	s=1 : 7;
+	[go] true : 5;
+endrewards

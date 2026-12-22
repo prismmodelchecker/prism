@@ -1,0 +1,2 @@
+// RESULT: Error:reset to 0
+Pmax=? [ F<=1 o=2 ];

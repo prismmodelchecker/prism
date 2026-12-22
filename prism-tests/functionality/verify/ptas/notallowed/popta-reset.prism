@@ -1,0 +1,23 @@
+// Resetting clocks to non-zero values is not allowed for POPTAs:
+// here, splitting at time 0.5 gives probability 1, but at 0 or 1, it is only 2/3
+
+popta
+
+observables x, o endobservables
+
+module M
+
+	s : [0..3];
+	o : [0..3];
+	x : clock;
+
+	invariant
+	(o=0 => x<=1)
+	endinvariant
+
+	[split] o=0 -> 1/3 : (s'=1)&(o'=1) + 1/3 : (s'=2)&(o'=1)&(x'=0) + 1/3 : (s'=3)&(o'=1)&(x'=1);
+	[a] o=1 -> (o'=(s=1 ? 2 : 3));
+	[b] o=1 -> (o'=(s=2 ? 2 : 3));
+	[c] o=1 -> (o'=(s=3 ? 2 : 3));
+
+endmodule

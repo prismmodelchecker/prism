@@ -78,11 +78,11 @@ Pmax=? [ F s=1 & !(x=2) ];
 
 // Clock within an expression
 
-// RESULT: Error:strict
+// RESULT: Error:compared directly
 Pmax=? [ F s=1 & min(x,3)<2 ];
 
-// RESULT: Error:strict
+// RESULT: Error:compared directly
 Pmax=? [ F s=1 & floor(x)<=2 ];
 
-// RESULT: Error:strict
+// RESULT: Error:compared directly
 Pmax=? [ F s=1 & ceil(x)>=1 ];

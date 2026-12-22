@@ -48,16 +48,19 @@ import parser.ast.ExpressionBinaryOp;
 import parser.ast.ExpressionConstant;
 import parser.ast.ExpressionExists;
 import parser.ast.ExpressionFilter;
+import parser.ast.ExpressionFilter.FilterOperator;
 import parser.ast.ExpressionForAll;
 import parser.ast.ExpressionFormula;
 import parser.ast.ExpressionFunc;
 import parser.ast.ExpressionITE;
 import parser.ast.ExpressionIdent;
 import parser.ast.ExpressionLabel;
+import parser.ast.ExpressionObs;
 import parser.ast.ExpressionProb;
 import parser.ast.ExpressionProp;
 import parser.ast.ExpressionQuant;
 import parser.ast.ExpressionReward;
+import parser.ast.ExpressionSS;
 import parser.ast.ExpressionStrategy;
 import parser.ast.ExpressionTemporal;
 import parser.ast.ExpressionUnaryOp;
@@ -169,8 +172,24 @@ public class DigitalClocks extends PrismComponent
 		propertyToCheck = (Expression) propertyToCheck.deepCopy().expandPropRefsAndLabels(propertiesFile, null);
 		propertyToCheck.checkValid(modulesFile.getModelType());
 
-		// Check that model does not contain any closed clock constraints
-		ASTElement ast = findAStrictClockConstraint(modulesFile, null);
+		// Check that clocks are only used in the model in simple comparisons
+		ASTElement ast = null;
+		for (int i = 0; i < modulesFile.getNumModules() && ast == null; i++) {
+			ast = findAnUnsupportedClockUse(modulesFile.getModule(i), null);
+		}
+		if (ast != null) {
+			throw new PrismLangException("Clocks can only be compared directly to integers when using the digital clocks method", ast);
+		}
+		// For POPTAs, observables can be clocks but not otherwise refer to them,
+		// since we would not see the clock constraints when the observables are used
+		for (int i = 0; i < modulesFile.getNumObservables(); i++) {
+			Expression def = modulesFile.getObservable(i).getDefinition();
+			if (getClock(def) == null && findAClock(def, null) != null) {
+				throw new PrismLangException("Definitions of observables cannot refer to clocks when using the digital clocks method", def);
+			}
+		}
+		// Check that model does not contain any strict clock constraints
+		ast = findAStrictClockConstraint(modulesFile, null);
 		if (ast != null) {
 			throw new PrismLangException("Strict clock constraints are not allowed when using the digital clocks method", ast);
 		}
@@ -190,6 +209,20 @@ public class DigitalClocks extends PrismComponent
 						throw new PrismLangException("Reward structures cannot contain references to clocks", e);
 					} else {
 						return e;
+					}
+				}
+			});
+		}
+		// For POPTAs, clocks can only be reset to 0 (otherwise, observing their values at non-integer times can give more information)
+		if (modulesFile.getModelType().partiallyObservable()) {
+			modulesFile.accept(new ASTTraverse()
+			{
+				public void visitPost(Update e) throws PrismLangException
+				{
+					for (int i = 0; i < e.getNumElements(); i++) {
+						if (e.getType(i) instanceof TypeClock && ParserUtils.findMaxForIntExpression(e.getExpression(i), varList, constantValues) != 0) {
+							throw new PrismLangException("Clocks can only be reset to 0 when using the digital clocks method for POPTAs", e.getExpression(i));
+						}
 					}
 				}
 			});
@@ -506,10 +539,24 @@ public class DigitalClocks extends PrismComponent
 			throw e;
 		}
 
+		// Check for unsupported path operators (next-step has no clear meaning when time passes)
+		propertyToCheck.accept(new ASTTraverse()
+		{
+			public void visitPost(ExpressionTemporal e) throws PrismLangException
+			{
+				if (e.getOperator() == ExpressionTemporal.P_X) {
+					throw new PrismLangException("The digital clocks method does not support the X operator", e);
+				}
+				if (e.hasDiscount()) {
+					throw new PrismLangException("The digital clocks method does not support discounting", e);
+				}
+			}
+		});
+
 		// Bounded properties: check allowable, and store the maximum time bound
 		maxTimeBound = -1;
 		try {
-			propertyToCheck.accept(new TimeBoundCheck());
+			propertyToCheck.accept(new TimeBoundAndFilterCheck(labelList));
 		} catch (PrismLangException e) {
 			e.setASTElement(propertyToCheck);
 			throw e;
@@ -520,12 +567,21 @@ public class DigitalClocks extends PrismComponent
 			throw new PrismLangException("Nested P/R operators are not allowed when using the digital clocks method", propertyToCheck);
 		}
 
-		// Check for use of the "init" label in path formulas. This means that all clocks are 0
+		// Check that clocks are only used in simple comparisons
+		ASTElement ast = findAnUnsupportedClockUse(propertyToCheck, labelList);
+		if (ast != null) {
+			throw new PrismLangException("Clocks can only be compared directly to integers when using the digital clocks method", ast);
+		}
+
+		// Check for nested A/E operators (P/R are checked above) and use of the "init" label in path formulas. This means that all clocks are 0
 		// (as is the extra timer, for time bounds), so it is a clock constraint, but not a useful one
 		propertyToCheck.accept(new PathFormulaTraverse()
 		{
 			public void visitPathFormula(Expression e, Expression formula, boolean negated) throws PrismLangException
 			{
+				if (containsOperator(formula)) {
+					throw new PrismLangException("Nested operators are not allowed when using the digital clocks method", e);
+				}
 				formula.accept(new ASTTraverse()
 				{
 					public void visitPost(ExpressionLabel e) throws PrismLangException
@@ -541,7 +597,7 @@ public class DigitalClocks extends PrismComponent
 		});
 
 		// Check for presence of strict clock constraints
-		ASTElement ast = findAStrictClockConstraint(propertyToCheck, labelList);
+		ast = findAStrictClockConstraint(propertyToCheck, labelList);
 		if (ast instanceof ExpressionQuant || ast instanceof ExpressionForAll) {
 			throw new PrismLangException("Clock constraints whose negation is strict are not allowed for minimum probabilities or maximum rewards when using the digital clocks method", ast);
 		} else if (ast != null) {
@@ -558,6 +614,66 @@ public class DigitalClocks extends PrismComponent
 		if (ast != null) {
 			throw new PrismLangException("Diagonal clock constraints are not allowed when using the digital clocks method", ast);
 		}
+	}
+
+	/**
+	 * Get the clock variable that an expression comprises, ignoring any parentheses. Return null if it is not a clock.
+	 */
+	private static ExpressionVar getClock(Expression e)
+	{
+		if (Expression.isParenth(e)) {
+			return getClock(((ExpressionUnaryOp) e).getOperand());
+		}
+		if (e instanceof ExpressionFormula && ((ExpressionFormula) e).getDefinition() != null) {
+			return getClock(((ExpressionFormula) e).getDefinition());
+		}
+		return e instanceof ExpressionVar && e.getType() instanceof TypeClock ? (ExpressionVar) e : null;
+	}
+
+	/**
+	 * Look for a use of a clock other than as an operand of a comparison, e.g., max(x,1)<=2 or (b?x:0)>=1.
+	 * If found return the offending element. Else, return null.
+	 * The meaning of all other clock constraints (when they are strict, etc.) and their constants are known.
+	 * Optionally, pass in a LabelList to look up labels (can be null).
+	 */
+	public ASTElement findAnUnsupportedClockUse(ASTElement ast, LabelList labelList) throws PrismLangException
+	{
+		try {
+			ast.accept(new ASTTraverse()
+			{
+				public Object visit(ExpressionBinaryOp e) throws PrismLangException
+				{
+					boolean relOp = ExpressionBinaryOp.isRelOp(e.getOperator());
+					if (!relOp || getClock(e.getOperand1()) == null) e.getOperand1().accept(this);
+					if (!relOp || getClock(e.getOperand2()) == null) e.getOperand2().accept(this);
+					return null;
+				}
+
+				public void visitPost(ExpressionVar e) throws PrismLangException
+				{
+					if (e.getType() instanceof TypeClock) {
+						throw new PrismLangException("Found one", e);
+					}
+				}
+
+				public void visitPost(ExpressionObs e) throws PrismLangException
+				{
+					if (e.getType() instanceof TypeClock) {
+						throw new PrismLangException("Found one", e);
+					}
+				}
+
+				// Recurse on labels
+				public void visitPost(ExpressionLabel e) throws PrismLangException
+				{
+					int i = (labelList == null) ? -1 : labelList.getLabelIndex(e.getName());
+					if (i != -1) labelList.getLabel(i).accept(this);
+				}
+			});
+		} catch (PrismLangException e) {
+			return e.getASTElement();
+		}
+		return null;
 	}
 
 	/**
@@ -634,19 +750,6 @@ public class DigitalClocks extends PrismComponent
 					visitOperand(e, e.getOperand1(), true, true);
 					e.getOperand2().accept(this);
 					e.getOperand3().accept(this);
-					return null;
-				}
-
-				// Functions that are not continuous, e.g., floor(x)<=2 means x<3
-				public Object visit(ExpressionFunc e) throws PrismLangException
-				{
-					int f = e.getNameCode();
-					Expression strictOld = strict;
-					if (tracking && (f == ExpressionFunc.FLOOR || f == ExpressionFunc.CEIL || f == ExpressionFunc.ROUND || f == ExpressionFunc.MOD)) {
-						strict = e;
-					}
-					super.visit(e);
-					strict = strictOld;
 					return null;
 				}
 
@@ -941,8 +1044,8 @@ public class DigitalClocks extends PrismComponent
 				return and(or(info(e1, !ne), info(e2, false)), or(info(e1, ne), info(e2, true)));
 			}
 			// Clock constraint x~c or c~x
-			boolean clock1 = e1 instanceof ExpressionVar && e1.getType() instanceof TypeClock && infoOther(e2) == 0;
-			boolean clock2 = e2 instanceof ExpressionVar && e2.getType() instanceof TypeClock && infoOther(e1) == 0;
+			boolean clock1 = getClock(e1) != null && infoOther(e2) == 0;
+			boolean clock2 = getClock(e2) != null && infoOther(e1) == 0;
 			if (clock1 || clock2) {
 				switch (op) {
 				case ExpressionBinaryOp.LE:
@@ -1017,30 +1120,46 @@ public class DigitalClocks extends PrismComponent
 
 	/**
 	 * Traversal that checks that any time bounds in a property are supported, and stores the maximum one.
-	 * Time is measured from the initial state, so bounds cannot be used in other states or later in a path.
+	 * Time is measured from the initial state, so bounds cannot be used later in a path.
+	 * Also checks that filters are supported. The states reached at integer times may not be representative,
+	 * so only the initial states are allowed if clocks or operators such as P are used, e.g., not filter(forall, x<=0|x>=1).
 	 */
-	class TimeBoundCheck extends ASTTraverse
+	class TimeBoundAndFilterCheck extends ASTTraverse
 	{
-		// Are we within a filter over states other than the initial ones?
-		private boolean otherStates = false;
 		// Are we within a temporal operator?
 		private boolean nested = false;
 		// Are we within a reward operator that is not just for reachability?
 		// (when a time bound is missed then affects the reward accumulated afterwards, which may not be preserved)
 		private boolean inReward = false;
+		private LabelList labelList;
 
-		private void visitWithin(Expression e, Expression filterStates) throws PrismLangException
+		public TimeBoundAndFilterCheck(LabelList labelList)
 		{
-			boolean otherStatesOld = otherStates;
-			otherStates |= !isInit(filterStates);
-			e.accept(this);
-			otherStates = otherStatesOld;
+			this.labelList = labelList;
+		}
+
+		private void checkFilter(Expression e, Expression filterStates) throws PrismLangException
+		{
+			if (isInit(filterStates)) return;
+			if (usesClocksOrOperators(e) || (filterStates != null && usesClocksOrOperators(filterStates))) {
+				throw new PrismLangException("The digital clocks method only supports filters over the initial state if they use clocks or operators such as P");
+			}
+		}
+
+		private boolean usesClocksOrOperators(Expression e) throws PrismLangException
+		{
+			return containsOperator(e) || findAClock(e, labelList) != null;
 		}
 
 		public Object visit(ExpressionFilter e) throws PrismLangException
 		{
-			visitWithin(e.getOperand(), e.getFilter());
-			return null;
+			checkFilter(e.getOperand(), e.getFilter());
+			// The number of states reached also depends on the size of time steps
+			FilterOperator op = e.getOperatorType();
+			if (!isInit(e.getFilter()) && (op == FilterOperator.COUNT || op == FilterOperator.SUM || op == FilterOperator.AVG)) {
+				throw new PrismLangException("The digital clocks method only supports " + e.getOperatorName() + " filters over the initial state");
+			}
+			return super.visit(e);
 		}
 
 		public Object visit(ExpressionProb e) throws PrismLangException
@@ -1061,8 +1180,8 @@ public class DigitalClocks extends PrismComponent
 		private void visitQuant(ExpressionQuant e) throws PrismLangException
 		{
 			if (e.getExpression() == null) return;
-			if (e.getFilter() == null) e.getExpression().accept(this);
-			else visitWithin(e.getExpression(), e.getFilter().getExpression());
+			if (e.getFilter() != null) checkFilter(e, e.getFilter().getExpression());
+			e.getExpression().accept(this);
 		}
 
 		public Object visit(ExpressionTemporal e) throws PrismLangException
@@ -1085,9 +1204,6 @@ public class DigitalClocks extends PrismComponent
 				if (inReward) {
 					throw new PrismLangException("The digital clocks method only supports time bounds for rewards of the form F<=T");
 				}
-				if (otherStates) {
-					throw new PrismLangException("The digital clocks method only supports time bounds from the initial state");
-				}
 				int bound = e.getUpperBound().evaluateInt(constantValues);
 				if (bound < 0) {
 					throw new PrismLangException("Negative bound in " + e);
@@ -1100,6 +1216,46 @@ public class DigitalClocks extends PrismComponent
 			nested = nestedOld;
 			return null;
 		}
+	}
+
+	/** Does an expression contain a P, R, S, A or E operator? */
+	private static boolean containsOperator(Expression expr) throws PrismLangException
+	{
+		boolean[] found = new boolean[1];
+		expr.accept(new ASTTraverse()
+		{
+			public void visitPre(ExpressionProb e) { found[0] = true; }
+			public void visitPre(ExpressionReward e) { found[0] = true; }
+			public void visitPre(ExpressionSS e) { found[0] = true; }
+			public void visitPre(ExpressionExists e) { found[0] = true; }
+			public void visitPre(ExpressionForAll e) { found[0] = true; }
+		});
+		return found[0];
+	}
+
+	/** Find a reference to a clock (null if there are none). Labels are looked up, optionally, in a LabelList. */
+	private static ASTElement findAClock(ASTElement ast, LabelList labelList) throws PrismLangException
+	{
+		ASTElement[] found = new ASTElement[1];
+		ast.accept(new ASTTraverse()
+		{
+			public void visitPost(ExpressionVar e)
+			{
+				if (e.getType() instanceof TypeClock) found[0] = e;
+			}
+
+			public void visitPost(ExpressionObs e)
+			{
+				if (e.getType() instanceof TypeClock) found[0] = e;
+			}
+
+			public void visitPost(ExpressionLabel e) throws PrismLangException
+			{
+				int i = (labelList == null) ? -1 : labelList.getLabelIndex(e.getName());
+				if (i != -1) labelList.getLabel(i).accept(this);
+			}
+		});
+		return found[0];
 	}
 
 	/** Is this the set of states in a filter over just the initial states? */
@@ -1249,26 +1405,28 @@ public class DigitalClocks extends PrismComponent
 		{
 			// If this is a clock constraint, get and store max value
 			// (only look at x ~ c or c ~ x)
-			String clock;
-			int maxVal;
-			Collection<Integer> allVals;
-			if (e.getOperand1().getType() instanceof TypeClock) {
-				if (!(e.getOperand2().getType() instanceof TypeClock)) {
-					clock = ((ExpressionVar) e.getOperand1()).getName();
-					maxVal = ParserUtils.findMaxForIntExpression(e.getOperand2(), varList, constantValues);
-					updateMax(clock, maxVal);
-					allVals = ParserUtils.findAllValsForIntExpression(e.getOperand2(), varList, constantValues);
-					allClockVals.addAll(allVals);
-				}
-			} else if (e.getOperand2().getType() instanceof TypeClock) {
-				clock = ((ExpressionVar) e.getOperand2()).getName();
-				maxVal = ParserUtils.findMaxForIntExpression(e.getOperand1(), varList, constantValues);
-				updateMax(clock, maxVal);
-				allVals = ParserUtils.findAllValsForIntExpression(e.getOperand1(), varList, constantValues);
-				allClockVals.addAll(allVals);
+			if (!ExpressionBinaryOp.isRelOp(e.getOperator())) return;
+			ExpressionVar clock1 = getClock(e.getOperand1());
+			ExpressionVar clock2 = getClock(e.getOperand2());
+			if (clock1 != null && clock2 == null) {
+				addConstraint(clock1.getName(), e.getOperand2());
+			} else if (clock2 != null && clock1 == null) {
+				addConstraint(clock2.getName(), e.getOperand1());
 			}
 		}
-		
+
+		private void addConstraint(String clock, Expression expr) throws PrismLangException
+		{
+			// Negative values can be ignored: a clock is always larger
+			updateMax(clock, 0);
+			for (int val : ParserUtils.findAllValsForIntExpression(expr, varList, constantValues)) {
+				if (val > 0) {
+					updateMax(clock, val);
+					allClockVals.add(val);
+				}
+			}
+		}
+
 		// Time bounds in properties
 		public void visitPost(ExpressionTemporal e) throws PrismLangException
 		{

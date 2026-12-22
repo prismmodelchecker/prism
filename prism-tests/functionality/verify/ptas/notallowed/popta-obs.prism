@@ -1,0 +1,19 @@
+// Observables cannot refer to clocks for digital clocks (other than being one)
+
+popta
+
+observables x, s endobservables
+observable "mid" = !(x<=0) & !(x>=1);
+
+module M
+
+	s : [0..1];
+	x : clock;
+
+	invariant
+	(s=0 => x<=1)
+	endinvariant
+
+	[go] s=0 & x>=1 -> (s'=1);
+
+endmodule

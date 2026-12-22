@@ -1,0 +1,78 @@
+label "gap" = x<=0 | x>=1;
+
+// Comparisons can include parentheses, formulas and constants of any sign
+
+// RESULT: 1.0
+Pmax=? [ F (x)>=6 ];
+
+// RESULT: 1.0
+Pmax=? [ F clk>=6 ];
+
+// RESULT: 1.0
+Pmax=? [ F x>=-1 ];
+
+// RESULT: 0.0
+Pmax=? [ F -1>=x ];
+
+// RESULT: 1.0
+Pmax=? [ F 6<=(x) & s=1 ];
+
+// Clocks within functions, etc.
+
+// RESULT: Error:compared directly
+Pmax=? [ F max(x,0)>=6 ];
+
+// RESULT: Error:compared directly
+Pmax=? [ F max(x,0)=1 ];
+
+// RESULT: Error:compared directly
+R{"cost"}min=? [ F pow(x,2.0)=0.25 ];
+
+// RESULT: Error:compared directly
+Pmax=? [ F (s=0 ? x : 0)=1 ];
+
+// The X operator
+
+// RESULT: Error:X operator
+Pmax=? [ X x>=1 ];
+
+// RESULT: Error:X operator
+R{"cost"}max=? [ X true ];
+
+// RESULT: Error:X operator
+R{"cost"}min=? [ F (s=0 & (X s=1)) ];
+
+// Clocks in filters
+
+// RESULT: Error:initial state
+filter(forall, x<=0 | x>=1);
+
+// RESULT: Error:initial state
+filter(forall, "gap");
+
+// RESULT: true
+filter(forall, x<=0, "init");
+
+// RESULT: 1.0
+filter(max, Pmax=? [ F x>=6 ], "init");
+
+// RESULT: true
+filter(forall, s=0 | s=1);
+
+// The number of states depends on the size of time steps
+
+// RESULT: Error:initial state
+filter(count, s=1);
+
+// States reached at non-integer times may have different values
+
+// RESULT: Error:initial state
+filter(max, Pmax=? [ F s=1 ], s=0);
+
+// RESULT: Error:Nested
+A [ G (s!=1 | E [ F s=0 ]) ];
+
+// Discounting depends on the number of time steps
+
+// RESULT: Error:discount
+R{"cost"}min=? [ F{discount=0.5} s=1 ];
