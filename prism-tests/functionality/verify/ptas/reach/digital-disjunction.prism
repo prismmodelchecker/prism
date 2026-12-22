@@ -1,0 +1,24 @@
+// Disjunctions of clock constraints that are fine for digital clocks:
+// any in guards and, in invariants, ones that cannot be false only between integer times
+
+pta
+
+module M
+
+	s : [0..2];
+	x : clock;
+	y : clock;
+
+	invariant
+	(s=0 => (x<=1 | y<=3)) & (s=1 => (x<=2 & y>=0))
+	endinvariant
+
+	[] s=0 & (x<=1 | x>=2 | y>=3) -> 0.5 : (s'=1)&(x'=0) + 0.5 : (s'=0)&(x'=0);
+	[] s=1 & x>=2 -> (s'=2);
+	[] s=2 -> true;
+
+endmodule
+
+rewards "time"
+	true : 1;
+endrewards

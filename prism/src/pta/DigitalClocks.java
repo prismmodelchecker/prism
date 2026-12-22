@@ -199,6 +199,13 @@ public class DigitalClocks extends PrismComponent
 		if (ast != null) {
 			throw new PrismLangException("Diagonal clock constraints are not allowed when using the digital clocks method", ast);
 		}
+		// Check that invariants, which have to hold as time passes, cannot be false only between integer time points
+		for (int i = 0; i < modulesFile.getNumModules(); i++) {
+			Expression invar = modulesFile.getModule(i).getInvariant();
+			if (invar != null && new ClockGaps(null).hasGaps(invar)) {
+				throw new PrismLangException("Invariants that can change value between integer time points are not allowed when using the digital clocks method", invar);
+			}
+		}
 		// Check for any references to clocks in rewards structures - not allowed.
 		for (RewardStruct rs : modulesFile.getRewardStructs()) {
 			rs.accept(new ASTTraverseModify()
@@ -946,7 +953,7 @@ public class DigitalClocks extends PrismComponent
 	}
 
 	/**
-	 * Class to check whether clock constraints in a path formula can be false between two consecutive integer time points,
+	 * Class to check whether clock constraints in a path formula or invariant can be false between two consecutive integer time points,
 	 * but true at both. While time passes from k to k+1, a (non-strict) upper bound on a clock keeps the value that it has at k+1,
 	 * and a lower bound the value that it has at k. So a problem needs a disjunction of an upper and a lower bound.
 	 */
@@ -970,6 +977,14 @@ public class DigitalClocks extends PrismComponent
 		public void check(Expression e, boolean negated) throws PrismLangException
 		{
 			info(e, negated);
+		}
+
+		/**
+		 * Can a constraint (e.g., an invariant) be false between two consecutive integer time points, but true at both?
+		 */
+		public boolean hasGaps(Expression e) throws PrismLangException
+		{
+			return (info(e, false) & GAPS) != 0;
 		}
 
 		/** Info for a conjunction */

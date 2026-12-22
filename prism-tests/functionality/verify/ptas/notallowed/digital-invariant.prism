@@ -1,0 +1,19 @@
+// Time cannot pass from 1 to 2, because of the invariant,
+// but digital clocks would give 1 for Pmax=? [ F s=1 ], rather than 0
+
+pta
+
+module M
+
+	s : [0..1];
+	x : clock;
+
+	invariant
+	(s=0 => x<=1 | x>=2)
+	endinvariant
+
+	[] s=0 & x>=2 -> (s'=1);
+	[] s=0 & x=1 -> (x'=0);
+	[] s=1 -> true;
+
+endmodule

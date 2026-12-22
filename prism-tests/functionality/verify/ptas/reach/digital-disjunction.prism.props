@@ -1,0 +1,8 @@
+// RESULT: 1.0
+Pmin=? [ F s=2 ];
+
+// RESULT: 2.0
+R{"time"}min=? [ F s=2 ];
+
+// RESULT: 1.0
+Pmax=? [ F s=1 & y>=3 & y<=3 ];

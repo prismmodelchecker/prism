@@ -142,7 +142,8 @@ For the digital clocks engine:
   (e.g., `x<=5` is allowed, but `x<5` is not).
   This includes constraints that are only strict because they are negated,
   such as `!(x>=5)` or `x>=5 => s=1`, and the use of `!=`, as in `x!=5`.
-  On the other hand, guards and invariants can use other Boolean combinations of comparisons of clocks (e.g., `x<=1 | x>=2`).
+  Other Boolean combinations are allowed, e.g., `x<=1 | x>=2` in a guard,
+  but an invariant cannot be one that might be false only between two integer time points, as that one might.
 - Similarly, properties are only allowed if restricting time to integer values cannot change their result:
   for example, `Pmax=? [ F x>=5 ]` and `Pmin=? [ F<=5 target ]` can be used,
   but `Pmax=? [ F x<5 ]`, `Pmin=? [ F x>=5 ]` and `Pmax=? [ F<5 target ]` give an error.
