@@ -1,0 +1,8 @@
+# Import of models with negative rewards
+
+# Negative transition rewards from UMB files, which should not be ignored
+# (rewards_neg_*.umb were exported from rewards_neg_*.prism.orig)
+-importmodel rewards_neg_dtmc.umb rewards_neg.props -ex
+-importmodel rewards_neg_dtmc.umb rewards_neg.props -mtbdd
+-importmodel rewards_neg_mdp.umb rewards_neg.props -ex
+-importmodel rewards_neg_mdp.umb rewards_neg.props -mtbdd

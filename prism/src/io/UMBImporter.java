@@ -776,7 +776,7 @@ public class UMBImporter extends ExplicitModelImporter
 					iHi = iLo + modelAccess.getNumTransitions(s, 0);
 					for (int i = iLo; i < iHi; i++) {
 						Value v = transRewards.get(i);
-						if (eval.gt(v, eval.zero())) {
+						if (!eval.isZero(v)) {
 							switch (transitionRewardIndexing) {
 								case STATE:
 									storeReward.accept(s, modelAccess.getTransitionSuccessor(s, 0, i - iLo), v);
@@ -809,7 +809,7 @@ public class UMBImporter extends ExplicitModelImporter
 					iHi = stateTransitionOffsets.getInt(s + 1);
 					for (int i = iLo; i < iHi; i++) {
 						Value v = transRewards.get(i);
-						if (eval.gt(v, eval.zero())) {
+						if (!eval.isZero(v)) {
 							switch (transitionRewardIndexing) {
 								case STATE:
 									storeReward.accept(s, transitionSuccessors.getInt(i), v);
@@ -867,7 +867,7 @@ public class UMBImporter extends ExplicitModelImporter
 				}
 				for (int i = iLo; i < iHi; i++) {
 					Value v = transRewards.get(i);
-					if (eval.gt(v, eval.zero())) {
+					if (!eval.isZero(v)) {
 						storeReward.accept(s, i - iLo, v);
 					}
 				}

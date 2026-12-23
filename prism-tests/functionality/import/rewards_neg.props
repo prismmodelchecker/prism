@@ -1,0 +1,6 @@
+// RESULT: Error:negative
+Rmax=? [ C<=3 ];
+
+// Rewards for x=0 (transition) and x=1 (state)
+// RESULT: 1.5
+Rmax=? [ I=1 ];
