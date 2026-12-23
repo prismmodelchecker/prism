@@ -7,7 +7,9 @@
 // CASE=4: likewise, in a reward (error)
 // CASE=5: modulo by zero in a bound of unif (error)
 // CASE=6: likewise, for both bounds, in a term with rate 0 (error)
-// CASE=7: all of these, only where they are not evaluated in reachable states
+// CASE=7: all of the above, only where they are not evaluated in reachable states
+// CASE=8: modulo by zero in an operand of ^, in an assigned value (error)
+// CASE=9: likewise, in a rate (error)
 
 ctmc
 
@@ -27,6 +29,8 @@ module M
 	[] CASE=6 -> 0:(s'=unif([mod(1,z)..mod(1,z)])) + 1:(b'=true);
 	[] CASE=7 & z=1 -> pow(mod(1,z-1),0):(s'=mod(s*1103515245+12345,13)) + 1:(s'=unif([mod(1,z-1)..2]));
 	[] CASE=7 & s=1 & mod((s+1)*1103515245+12345,13)=0 -> 1:(b'=false);
+	[] CASE=8 -> 1:(s'=mod(1,z)^0) + 1:(b'=true);
+	[] CASE=9 -> 1^mod(1,z)/2:(s'=1) + 1:(b'=true);
 endmodule
 
 rewards

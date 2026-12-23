@@ -3372,7 +3372,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	/**
 	 * Might evaluating an expression give an error that is not visible (as NaN) in its value
 	 * (see {@link #translateErrors})? This is the case for errors in Boolean (sub)expressions
-	 * and in the operands of mod and pow (e.g., pow(NaN,0) is 1).
+	 * and in the operands of mod, pow and ^ (e.g., pow(NaN,0) is 1).
 	 */
 	private static boolean mayHideErrors(Expression e)
 	{
@@ -3383,6 +3383,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 		if (e instanceof ExpressionFunc) {
 			int code = ((ExpressionFunc) e).getNameCode();
 			hides = code == ExpressionFunc.MOD || code == ExpressionFunc.POW;
+		} else if (e instanceof ExpressionBinaryOp) {
+			hides = ((ExpressionBinaryOp) e).getOperator() == ExpressionBinaryOp.POW;
 		}
 		for (Expression child : operands(e)) {
 			if (mayHideErrors(child) || (hides && mayHaveErrors(child))) {

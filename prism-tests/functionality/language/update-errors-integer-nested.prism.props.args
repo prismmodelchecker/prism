@@ -26,3 +26,11 @@
 -m -const CASE=7
 -s -const CASE=7
 -h -const CASE=7
+-ex -const CASE=8
+-m -const CASE=8
+-s -const CASE=8
+-h -const CASE=8
+-ex -const CASE=9
+-m -const CASE=9
+-s -const CASE=9
+-h -const CASE=9
