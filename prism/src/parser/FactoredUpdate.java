@@ -105,6 +105,12 @@ public class FactoredUpdate
 		{
 			return primedReads;
 		}
+
+		/** Get the indices of the variables referred to primed in selectors (weights, conditions, ranges) in this node (not to be modified) */
+		public BitSet getSelectorPrimedReads()
+		{
+			return selectorPrimedReads;
+		}
 	}
 
 	/** A deterministic assignment x'=e */

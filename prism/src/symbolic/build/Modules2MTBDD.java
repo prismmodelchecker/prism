@@ -141,6 +141,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 	private ErrorStates errorStates;
 	/** The (factored) update currently being translated (see {@link #translateUpdates}) */
 	private FactoredUpdate.Node updateRoot;
+	/** Variables whose new value may be out of range (or depend on one that may be) in the update being checked by
+	 * {@link #checkPrimedValues}, and so not represented by column variables (just those that matter, i.e., if any selectors refer to primed variables) */
+	private BitSet maybeOutOfRange = new BitSet();
 	/** BDD of all states in which some error occurs (checked against the reachable states) */
 	private JDDNode errorStatesDD;
 	/**
@@ -1013,8 +1016,10 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * (see {@link ErrorStates}) is reachable. To get the same (precise) error message as the
 	 * explicit engine, the transitions and rewards of such a state are computed explicitly,
 	 * which throws the error. The states with errors can be an over-approximation
-	 * (for updates that refer to primed variables), so up to {@link #MAX_ERROR_STATES_CHECKED}
-	 * such states are tried; if none gives an error, the error recorded during translation is reported
+	 * (for updates that refer to primed variables). If this is known to be the case
+	 * (see {@link ErrorStates.Source#approximate}) and a state gives no error, then it does not have one.
+	 * For others, up to {@link #MAX_ERROR_STATES_CHECKED} states are tried;
+	 * if none gives an error, the error recorded during translation is reported
 	 * (as it is if explicit exploration is not possible, i.e., for system...endsystem).
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
 	 * @param reach BDD of the reachable states
@@ -1033,16 +1038,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 			if (modulesFile.getSystemDefn() == null) {
 				modelGen = ModulesFileModelGenerator.createForDoubles((ModulesFile) modulesFile.deepCopy(), this);
 			}
-			int maxChecked = (modelGen == null) ? 1 : MAX_ERROR_STATES_CHECKED;
-			for (int k = 0; k < maxChecked && !candidates.equals(JDD.ZERO); k++) {
+			if (modelGen == null) {
+				first = JDD.RestrictToFirst(candidates.copy(), allDDRowVars);
+			}
+			int numChecked = 0;
+			while (modelGen != null && numChecked < MAX_ERROR_STATES_CHECKED && !candidates.equals(JDD.ZERO)) {
 				JDDNode stateDD = JDD.RestrictToFirst(candidates.copy(), allDDRowVars);
-				if (first == null) {
-					first = stateDD.copy();
-				}
-				if (modelGen == null) {
-					JDD.Deref(stateDD);
-					break;
-				}
 				// explore the state explicitly (which throws an exception for an error)
 				try {
 					State state = Model.convertBddToState(stateDD, allDDRowVars, varList);
@@ -1061,9 +1062,20 @@ public class Modules2MTBDD extends PrismNativeComponent
 							modelGen.getStateActionReward(r, state, modelGen.getChoiceAction(i), true);
 						}
 					}
+					// no error found explicitly: ignore this state if it may not have one
+					ErrorStates.Source source = errorStates.findSource(stateDD);
+					if (source == null || !source.approximate) {
+						numChecked++;
+						if (first == null) {
+							first = stateDD.copy();
+						}
+					}
 				} finally {
 					candidates = JDD.And(candidates, JDD.Not(stateDD));
 				}
+			}
+			if (first == null) {
+				return;
 			}
 			// no error found explicitly: report the one found during translation
 			ErrorStates.Source source = errorStates.findSource(first);
@@ -1922,7 +1934,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			JDD.Deref(guardDD);
 			throw e;
 		}
-		errorStates.addSource(guardErrors.copy(), EXPRESSION_ERROR, command.getGuard());
+		errorStates.addSource(guardErrors.copy(), EXPRESSION_ERROR, command.getGuard(), false);
 		guardErrorStates = JDD.Or(guardErrorStates, guardErrors);
 		// check for false guard
 		if (guardDD.equals(JDD.ZERO)) {
@@ -2339,6 +2351,15 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 		}
 		try {
+			maybeOutOfRange = new BitSet();
+			if (!root.getSelectorPrimedReads().isEmpty()) {
+				// (repeat until no more are added, for those that depend on others)
+				int n;
+				do {
+					n = maybeOutOfRange.cardinality();
+					findMaybeOutOfRange(root, guard);
+				} while (maybeOutOfRange.cardinality() > n);
+			}
 			checkPrimedValues(m, root, root, false, false, synch, guard);
 		} catch (Exception|StackOverflowError e) {
 			JDD.Deref(dd);
@@ -2443,6 +2464,55 @@ public class Modules2MTBDD extends PrismNativeComponent
 			return mayBeZero(((FactoredUpdate.Cond) node).thenNode) || mayBeZero(((FactoredUpdate.Cond) node).elseNode);
 		}
 		return false;
+	}
+
+	/**
+	 * Add to {@link #maybeOutOfRange} the variables assigned in {@code node} whose new value
+	 * may be out of range where the guard is true, or refers to a variable already there.
+	 */
+	private void findMaybeOutOfRange(FactoredUpdate.Node node, JDDNode guard) throws PrismException
+	{
+		if (node instanceof FactoredUpdate.Leaf || node instanceof FactoredUpdate.Unif) {
+			int v = node.getAssigned().nextSetBit(0);
+			if (maybeOutOfRange.get(v)) {
+				return;
+			}
+			if (node.getPrimedReads().intersects(maybeOutOfRange)) {
+				maybeOutOfRange.set(v);
+				return;
+			}
+			JDDNode outOfRange;
+			if (node instanceof FactoredUpdate.Leaf) {
+				JDDNode value = translateExpression(((FactoredUpdate.Leaf) node).assignment.getValue());
+				outOfRange = JDD.Not(JDD.Interval(value, varList.getLow(v), varList.getHigh(v)));
+			} else {
+				FactoredUpdate.Unif unif = (FactoredUpdate.Unif) node;
+				JDDNode low = translateExpression(unif.range.getLow());
+				JDDNode high;
+				try {
+					high = translateExpression(unif.range.getHigh());
+				} catch (Exception|StackOverflowError e) {
+					JDD.Deref(low);
+					throw e;
+				}
+				outOfRange = unifOutOfRange(v, low, high);
+			}
+			if (JDD.AreIntersecting(outOfRange, guard)) {
+				maybeOutOfRange.set(v);
+			}
+			JDD.Deref(outOfRange);
+		} else if (node instanceof FactoredUpdate.Product) {
+			for (FactoredUpdate.Node factor : ((FactoredUpdate.Product) node).factors) {
+				findMaybeOutOfRange(factor, guard);
+			}
+		} else if (node instanceof FactoredUpdate.Sum) {
+			for (FactoredUpdate.Node term : ((FactoredUpdate.Sum) node).terms) {
+				findMaybeOutOfRange(term, guard);
+			}
+		} else if (node instanceof FactoredUpdate.Cond) {
+			findMaybeOutOfRange(((FactoredUpdate.Cond) node).thenNode, guard);
+			findMaybeOutOfRange(((FactoredUpdate.Cond) node).elseNode, guard);
+		}
 	}
 
 	/**
@@ -2666,14 +2736,17 @@ public class Modules2MTBDD extends PrismNativeComponent
 		// (variables of this module not assigned by the update are unchanged)
 		dd = JDD.Not(JDD.Equals(dd, 0.0));
 		dd = timesIdentities(m, dd, root.getAssigned());
+		// (if weights or conditions refer to values that may be out of range, see translatePathTo,
+		// the path may be one that is not used)
+		boolean approximate = nonzeroWeights && !root.getSelectorPrimedReads().isEmpty();
 		if (deferredErrorOutcomes != null) {
 			dd = JDD.And(dd, errorStates.getContext());
-			errorStates.addSource(JDD.ThereExists(dd.copy(), allDDColVars), description, where);
+			errorStates.addSource(JDD.ThereExists(dd.copy(), allDDColVars), description, where, approximate);
 			deferredErrorOutcomes = JDD.Or(deferredErrorOutcomes, dd);
 			return;
 		}
 		dd = JDD.ThereExists(dd, allDDColVars);
-		errorStates.add(dd, description, where);
+		errorStates.add(dd, description, where, approximate);
 	}
 
 	/**
@@ -2688,6 +2761,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * selectors for all of them. As in {@link #translateNode}, variables assigned by a sum or ?:
 	 * but not by the term or branch taken are unchanged; the variable assigned by {@code target}
 	 * is not constrained.
+	 * If {@code nonzeroWeights}, conditions and weights that refer to variables whose value may be out of range
+	 * ({@link #maybeOutOfRange}) are assumed to allow any outcome, since such values are not represented.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 */
 	private JDDNode translatePathTo(int m, FactoredUpdate.Node node, FactoredUpdate.Node target, JDDNode atTarget, boolean nonzeroWeights, boolean synch, JDDNode guard) throws PrismException
@@ -2701,6 +2776,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 					JDDNode fdd;
 					if (containsNode(factor, target)) {
 						fdd = translatePathTo(m, factor, target, atTarget, nonzeroWeights, synch, guard);
+					} else if (nonzeroWeights && factor.getSelectorPrimedReads().intersects(maybeOutOfRange)) {
+						fdd = JDD.Constant(1);
 					} else if (nonzeroWeights) {
 						fdd = translateNode(m, factor, synch, guard);
 					} else {
@@ -2719,7 +2796,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 				if (containsNode(sum.terms.get(i), target)) {
 					JDDNode dd = translatePathTo(m, sum.terms.get(i), target, atTarget, nonzeroWeights, synch, guard);
 					dd = timesIdentities(m, dd, sum.terms.get(i).getAssigned(), sum.getAssigned());
-					if (!nonzeroWeights) {
+					if (!nonzeroWeights || FactoredUpdate.getPrimedVars(sum.weights.get(i)).intersects(maybeOutOfRange)) {
 						return dd;
 					}
 					JDDNode pdd;
@@ -2738,6 +2815,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 			FactoredUpdate.Node branch = inThen ? cond.thenNode : cond.elseNode;
 			JDDNode dd = translatePathTo(m, branch, target, atTarget, nonzeroWeights, synch, guard);
 			dd = timesIdentities(m, dd, branch.getAssigned(), node.getAssigned());
+			if (nonzeroWeights && cond.condReads.intersects(maybeOutOfRange)) {
+				return dd;
+			}
 			JDDNode condDD;
 			try {
 				condDD = translateExpression(cond.condition);

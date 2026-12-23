@@ -63,13 +63,16 @@ public class ErrorStates
 		public final String description;
 		/** AST element at which the error occurs (may be null) */
 		public final ASTElement where;
+		/** Is the set of states an over-approximation, i.e., does the error not occur in some of them? */
+		public final boolean approximate;
 		/** BDD of the states with this error */
 		private JDDNode states;
 
-		private Source(String description, ASTElement where, JDDNode states)
+		private Source(String description, ASTElement where, boolean approximate, JDDNode states)
 		{
 			this.description = description;
 			this.where = where;
+			this.approximate = approximate;
 			this.states = states;
 		}
 	}
@@ -145,13 +148,27 @@ public class ErrorStates
 	 */
 	public void add(JDDNode dd, String description, ASTElement where)
 	{
+		add(dd, description, where, false);
+	}
+
+	/**
+	 * Record an error, which occurs in the states of {@code dd} that are in the current context,
+	 * or, if {@code approximate}, in some of them.
+	 * <br>[ REFS: <i>none</i>, DEREFS: <i>dd</i> ]
+	 * @param dd BDD (over row variables) of states in which the error occurs
+	 * @param description Description of the error
+	 * @param where AST element at which the error occurs (may be null)
+	 * @param approximate Whether the set of states is an over-approximation
+	 */
+	public void add(JDDNode dd, String description, ASTElement where, boolean approximate)
+	{
 		dd = JDD.And(dd, contexts.peek().copy());
 		if (dd.equals(JDD.ZERO)) {
 			JDD.Deref(dd);
 			return;
 		}
 		states = JDD.Or(states, dd.copy());
-		sources.add(new Source(description, where, dd));
+		sources.add(new Source(description, where, approximate, dd));
 	}
 
 	/**
@@ -170,7 +187,7 @@ public class ErrorStates
 			return;
 		}
 		states = JDD.Or(states, dd.copy());
-		sources.add(new Source(description, where, dd));
+		sources.add(new Source(description, where, false, dd));
 	}
 
 	/**
@@ -178,15 +195,16 @@ public class ErrorStates
 	 * but not the states themselves (see {@link #takeStates()}): for errors whose states
 	 * are only known later, e.g., after synchronisation, and are collected separately.
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>dd</i> ]
+	 * @param approximate Whether the set of states is an over-approximation
 	 */
-	public void addSource(JDDNode dd, String description, ASTElement where)
+	public void addSource(JDDNode dd, String description, ASTElement where, boolean approximate)
 	{
 		dd = JDD.And(dd, contexts.peek().copy());
 		if (dd.equals(JDD.ZERO)) {
 			JDD.Deref(dd);
 			return;
 		}
-		sources.add(new Source(description, where, dd));
+		sources.add(new Source(description, where, approximate, dd));
 	}
 
 	/**
@@ -204,16 +222,21 @@ public class ErrorStates
 
 	/**
 	 * Get the first recorded error that occurs in some state of {@code dd}, or null if none.
+	 * Errors whose states are an over-approximation are only used if there are no others.
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
 	 */
 	public Source findSource(JDDNode dd)
 	{
+		Source approximate = null;
 		for (Source source : sources) {
-			if (JDD.AreIntersecting(source.states, dd)) {
-				return source;
+			if ((approximate == null || !source.approximate) && JDD.AreIntersecting(source.states, dd)) {
+				if (!source.approximate) {
+					return source;
+				}
+				approximate = source;
 			}
 		}
-		return null;
+		return approximate;
 	}
 
 	/**

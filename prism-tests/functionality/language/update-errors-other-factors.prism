@@ -6,6 +6,11 @@
 // CASE=4: two values out of range, in a branch of a condition on a primed variable (error)
 // CASE=5: infinite rate in a term with rate 0 (error)
 // CASE=6: likewise, in a branch of a condition on a primed variable (error)
+// CASE=7: value out of range, combined with a rate that is 0 for that value (in more than 10 states)
+// CASE=8: likewise for some values of unif, where the others occur
+// CASE=9: likewise, but one of the values out of range does occur (error)
+// CASE=10: as for CASE=7, but the rate is not 0 in one state (error)
+// CASE=11: value of unif out of range, combined with a rate that is only nonzero for that value (error)
 
 ctmc
 
@@ -23,4 +28,9 @@ module M
 	[] CASE=4 -> 1:((b'=true) & (b' ? ((x'=9) & (y'=9)) : true)) + 1:(b'=false);
 	[] CASE=5 -> 0:(1/z:(x'=1) + 1:(x'=2)) + 1:(b'=true);
 	[] CASE=6 -> 1:((b'=true) & (b' ? (0:(1/z:(x'=1) + 1:(x'=2)) + 1:true) : true)) + 1:(b'=false);
+	[] CASE=7 -> 1:((x'=9) & ((x'>3?0:1):(y'=1))) + 1:(b'=true) + 1:(y'=unif([0..3])) + 1:(x'=unif([0..3]));
+	[] CASE=8 & !b -> 1:((x'=unif([0..4])) & ((x'>3?0:1):(b'=true))) + 0.2:(b'=true);
+	[] CASE=9 -> 1:((x'=unif([0..5])) & ((x'=4?0:1):(b'=true))) + 1:(b'=true);
+	[] CASE=10 -> 1:((x'=9) & (((x'>3&!(x=3&y=3))?0:1):(b'=true))) + 1:(y'=unif([0..3])) + 1:(x'=unif([0..3]));
+	[] CASE=11 -> 1:((x'=unif([2..4])) & ((x'>3?1:0):(b'=true))) + 1:(b'=true);
 endmodule

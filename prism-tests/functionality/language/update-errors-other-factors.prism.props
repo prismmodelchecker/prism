@@ -4,4 +4,9 @@
 // RESULT (CASE=4): Error:Value 9 of variable
 // RESULT (CASE=5): Error:not finite
 // RESULT (CASE=6): Error:not finite
+// RESULT (CASE=7): 1
+// RESULT (CASE=8): 2/5
+// RESULT (CASE=9): Error:Value 5 of variable x
+// RESULT (CASE=10): Error:in state (x=3,y=3
+// RESULT (CASE=11): Error:Value 4 of variable x
 P=? [ F b & x=0 & y=0 ];
