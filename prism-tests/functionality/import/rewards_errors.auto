@@ -1,4 +1,4 @@
-# Import of models with negative rewards
+# Import of models with negative or non-finite rewards
 
 # Negative transition rewards from UMB files, which should not be ignored
 # (rewards_neg_*.umb were exported from rewards_neg_*.prism.orig)
@@ -6,3 +6,9 @@
 -importmodel rewards_neg_dtmc.umb rewards_neg.props -mtbdd
 -importmodel rewards_neg_mdp.umb rewards_neg.props -ex
 -importmodel rewards_neg_mdp.umb rewards_neg.props -mtbdd
+
+# Infinite (state) and NaN (transition) rewards are an error for all engines, but only if used
+-importmodel rewards_nonfinite.all -dtmc rewards_nonfinite.props -ex
+-importmodel rewards_nonfinite.all -dtmc rewards_nonfinite.props -mtbdd
+-importmodel rewards_nonfinite.all -dtmc rewards_nonfinite.props -sparse
+-importmodel rewards_nonfinite.all -dtmc rewards_nonfinite.props -hybrid

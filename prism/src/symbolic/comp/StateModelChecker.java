@@ -1819,7 +1819,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 	
 	/**
 	 * Get the state rewards (from a model) corresponding to the index of this R operator.
-	 * Throws an exception (with explanatory message) if it cannot be found.
+	 * Throws an exception (with explanatory message) if it cannot be found, or if rewards are not finite.
 	 */
 	public JDDNode getStateRewardsByIndexObject(Object rs, Model model, Values constantValues) throws PrismException
 	{
@@ -1837,6 +1837,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		}
 		if (stateRewards == null)
 			throw new PrismException("Invalid reward structure index \"" + rs + "\"");
+		checkFiniteRewards(stateRewards, "State");
 		return stateRewards; 
 	}
 	
@@ -1910,7 +1911,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 
 	/**
 	 * Get the transition rewards (from a model) corresponding to the index of this R operator.
-	 * Throws an exception (with explanatory message) if it cannot be found.
+	 * Throws an exception (with explanatory message) if it cannot be found, or if rewards are not finite.
 	 */
 	public JDDNode getTransitionRewardsByIndexObject(Object rs, Model model, Values constantValues) throws PrismException
 	{
@@ -1928,7 +1929,26 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		}
 		if (transRewards == null)
 			throw new PrismException("Invalid reward structure index \"" + rs + "\"");
+		checkFiniteRewards(transRewards, "Transition");
 		return transRewards; 
+	}
+
+	/**
+	 * Check that rewards contained in an MTBDD are finite (e.g., for an imported model).
+	 * Throws an exception (with explanatory message) if infinite or NaN rewards are found.
+	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
+	 * @param rewards The rewards MTBDD to check
+	 * @param rewardType A string describing the type of rewards: "State" or "Transition"
+	 */
+	private void checkFiniteRewards(JDDNode rewards, String rewardType) throws PrismException
+	{
+		// (Interval treats NaN as outside the interval)
+		JDDNode finite = JDD.Interval(rewards.copy(), -Double.MAX_VALUE, Double.MAX_VALUE);
+		boolean allFinite = finite.equals(JDD.ONE);
+		JDD.Deref(finite);
+		if (!allFinite) {
+			throw new PrismException(rewardType + " rewards are not finite for some states");
+		}
 	}
 
 	/**

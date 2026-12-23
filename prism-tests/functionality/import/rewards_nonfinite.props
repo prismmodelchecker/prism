@@ -1,0 +1,8 @@
+// RESULT: Error:not finite
+R{"inf"}=? [ C<=3 ];
+
+// RESULT: Error:not finite
+R{"nan"}=? [ C<=3 ];
+
+// RESULT: 3
+R{"ok"}=? [ C<=3 ];

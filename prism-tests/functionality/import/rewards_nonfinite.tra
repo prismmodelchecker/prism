@@ -1,0 +1,6 @@
+# Transitions (DTMC)
+3 4
+0 1 0.5 a
+0 2 0.5 a
+1 1 1 b
+2 2 1 b

@@ -1,0 +1,5 @@
+# Reward structure "nan"
+# Transition rewards
+3 2
+0 1 NaN
+0 2 NaN
