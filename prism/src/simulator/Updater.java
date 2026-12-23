@@ -87,6 +87,8 @@ public class Updater<Value> extends PrismComponent
 	
 	// Temporary storage:
 
+	// Number of outcomes (with nonzero probability/rate) added to choices so far
+	protected long numOutcomesAdded = 0;
 	// Element i,j of updateLists is a list of the updates from module i labelled with action j
 	// (where j=0 denotes independent, otherwise 1-indexed action label)
 	protected List<List<List<FactoredUpdate>>> updateLists;
@@ -508,17 +510,31 @@ public class Updater<Value> extends PrismComponent
 			}
 			// Values outside the range of the variable are an error, reported (as for other assignments)
 			// when the target of the outcome is computed. There may be very many values,
-			// so do not enumerate them: just use one that is outside the range
+			// so do not enumerate them: just use one that is outside the range and occurs
+			// (later weights may refer to the value and be zero, in which case it is not an error)
+			int first = low, last = high;
 			int v = unif.assignment.getVarIndex();
 			if (varList != null && varList.getDeclarationType(v) instanceof DeclarationInt) {
 				int vlow = varList.getLow(v), vhigh = varList.getHigh(v);
 				if (low < vlow || high > vhigh) {
-					int bad = low < vlow ? low : Math.max(low, vhigh + 1);
-					List<ExpressionAssignment> list = new ArrayList<>(prefix.size() + 1);
-					list.addAll(prefix);
-					list.add(unif.assignmentFor(bad));
-					out.accept(prob, list);
-					return;
+					boolean zero = prob != null && eval.isZero(prob);
+					long numBefore = numOutcomesAdded;
+					for (long k = low; k <= high; k++) {
+						if (k >= vlow && k <= vhigh) {
+							k = vhigh;
+							continue;
+						}
+						List<ExpressionAssignment> list = new ArrayList<>(prefix.size() + 1);
+						list.addAll(prefix);
+						list.add(unif.assignmentFor((int) k));
+						out.accept(prob, list);
+						if (zero || numOutcomesAdded > numBefore) {
+							return;
+						}
+					}
+					// None occur, so just the values in the range are needed
+					first = Math.max(low, vlow);
+					last = Math.min(high, vhigh);
 				}
 			}
 			// (the number of values may not fit in an int)
@@ -528,8 +544,8 @@ public class Updater<Value> extends PrismComponent
 			}
 			// Weight 1/(high-low+1), evaluated like other weights (e.g., exactly or as a rational function)
 			Value p = multiply(prob, eval.evaluate(Expression.Divide(Expression.Int(1), Expression.Int((int) count)), state));
-			// (a long loop counter, since high may be Integer.MAX_VALUE)
-			for (long k = low; k <= high; k++) {
+			// (a long loop counter, since last may be Integer.MAX_VALUE)
+			for (long k = first; k <= last; k++) {
 				List<ExpressionAssignment> list = new ArrayList<>(prefix.size() + 1);
 				list.addAll(prefix);
 				list.add(unif.assignmentFor((int) k));
@@ -648,6 +664,7 @@ public class Updater<Value> extends PrismComponent
 				return;
 			totals.sum = eval.add(totals.sum, p);
 			ch.add(p, assignments);
+			numOutcomesAdded++;
 		});
 		sum = totals.sum;
 		// For now, PRISM treats empty (all zero probs/rates) distributions as an error.
