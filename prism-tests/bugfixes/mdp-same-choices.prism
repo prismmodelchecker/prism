@@ -1,0 +1,14 @@
+// Choices that differ only in their action, and so in their reward.
+// The symbolic engines lost one of them.
+
+mdp
+
+module M
+	x : [0..2] init 0;
+	[] true -> (x'=min(2,x+1));
+	[a] true -> (x'=min(2,x+1));
+endmodule
+
+rewards
+	[a] true : 1;
+endrewards

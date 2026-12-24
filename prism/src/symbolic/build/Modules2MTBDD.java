@@ -358,8 +358,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 			translateModules();
 			
 			// get rid of any nondet dd variables not needed
+			// (choices can also differ just in their action or rewards)
 			if (modelType == ModelType.MDP) {
-				tmp = JDD.GetSupport(trans);
+				tmp = JDD.And(JDD.GetSupport(trans), JDD.GetSupport(transActions));
+				for (JDDNode rew : transRewards) {
+					tmp = JDD.And(tmp, JDD.GetSupport(rew));
+				}
 				tmp = JDD.ThereExists(tmp, allDDRowVars);
 				tmp = JDD.ThereExists(tmp, allDDColVars);
 				tmp2 = tmp;

@@ -1,0 +1,8 @@
+// RESULT: 2
+Rmax=? [ C<=2 ];
+
+// RESULT: 0
+Rmin=? [ C<=2 ];
+
+// RESULT: 2
+Rmax=? [ F x=2 ];
