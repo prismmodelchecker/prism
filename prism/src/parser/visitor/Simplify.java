@@ -169,8 +169,9 @@ public class Simplify extends ASTTraverseModify
 		// Apply recursively
 		e.setOperand((Expression) (e.getOperand().accept(this)));
 		// If operand is a literal, replace with literal
+		// (whose type is that of a single value, even if e was, before simplification, a distribution)
 		if (e.getOperand() instanceof ExpressionLiteral) {
-			return replace(e, new ExpressionLiteral(e.getType(), e.evaluate()));
+			return replace(e, new ExpressionLiteral(TypeDistribution.valueType(e.getType()), e.evaluate()));
 		}
 		// Even if not a literal, remove any parentheses
 		if (e.getOperator() == ExpressionUnaryOp.PARENTH) {

@@ -1,0 +1,17 @@
+// Conditional values where the condition is a constant and
+// one branch is a distribution, but the other is a single value.
+
+dtmc
+
+const bool K;
+
+module M
+	s : [0..1] init 0;
+	x : [0..2] init 0;
+	y : [0..2] init 0;
+	z : bool init false;
+
+	[] s=0 -> (s'=1) & (x'=(0<2 ? 1 : unif([0..2])))
+	        & (y'=(K ? 2 : (0.5:0+0.5:1))) & (z'=((K ? (0.5:false+0.5:true) : true)));
+	[] s=1 -> true;
+endmodule

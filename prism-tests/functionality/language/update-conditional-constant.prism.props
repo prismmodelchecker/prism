@@ -1,0 +1,10 @@
+// RESULT: 1
+P=? [ F s=1 & x=1 ];
+
+// RESULT (K=true): 1
+// RESULT (K=false): 0
+P=? [ F s=1 & y=2 ];
+
+// RESULT (K=true): 0.5
+// RESULT (K=false): 1
+P=? [ F s=1 & z ];

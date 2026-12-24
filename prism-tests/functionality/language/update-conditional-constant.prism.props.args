@@ -1,0 +1,5 @@
+-const K=true -ex
+-const K=true -m
+-const K=false -ex
+-const K=false -m
+-const K=true -ex -exact
