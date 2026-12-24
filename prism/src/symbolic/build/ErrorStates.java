@@ -26,9 +26,7 @@
 
 package symbolic.build;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 
 import jdd.JDD;
@@ -40,14 +38,6 @@ import parser.ast.ASTElement;
  * (e.g., a value out of the range of a variable, or invalid probabilities),
  * so that errors are only reported if such a state is reachable,
  * rather than as soon as they are found, for any state.
- * <br><br>
- * Errors are recorded relative to a <i>context</i>: a BDD (over row variables) of the states
- * in which the expression or update being translated is actually evaluated, e.g.,
- * the guard of a command, narrowed by the conditions of {@code ? :} and by nonzero weights.
- * This mirrors the (lazy) evaluation in the explicit engine. Errors in the selectors of updates
- * (weights, and ranges of uniform choices), which the explicit engine evaluates whatever the weight,
- * are recorded relative to a <i>selector context</i>, which is not narrowed by weights
- * (see {@link #pushWeightContext} and {@link #addSelector}).
  * <br><br>
  * Each error is also recorded with a description, used to report it if
  * explicit evaluation in a particular state does not give a more precise one.
@@ -79,68 +69,19 @@ public class ErrorStates
 
 	/** The errors recorded so far */
 	private List<Source> sources = new ArrayList<>();
-	/** Stack of contexts (the top one is the current one) */
-	private Deque<JDDNode> contexts = new ArrayDeque<>();
-	/** Stack of selector contexts, i.e., not narrowed by weights (the top one is the current one) */
-	private Deque<JDDNode> selectorContexts = new ArrayDeque<>();
 	/** States of the errors recorded since the last call to {@link #takeStates()} */
 	private JDDNode states;
 
 	/**
-	 * Create an empty collection of errors, with the context of all states.
+	 * Create an empty collection of errors.
 	 */
 	public ErrorStates()
 	{
-		contexts.push(JDD.Constant(1));
-		selectorContexts.push(JDD.Constant(1));
 		states = JDD.Constant(0);
 	}
 
 	/**
-	 * Narrow the current context to the states in {@code dd},
-	 * until the matching call to {@link #popContext()}.
-	 * <br>[ REFS: <i>none</i>, DEREFS: <i>dd</i> ]
-	 */
-	public void pushContext(JDDNode dd)
-	{
-		contexts.push(JDD.And(contexts.peek().copy(), dd.copy()));
-		selectorContexts.push(JDD.And(selectorContexts.peek().copy(), dd));
-	}
-
-	/**
-	 * Narrow the current context (but not the selector context) to the states in {@code dd},
-	 * where some weight is nonzero, until the matching call to {@link #popContext()}.
-	 * <br>[ REFS: <i>none</i>, DEREFS: <i>dd</i> ]
-	 */
-	public void pushWeightContext(JDDNode dd)
-	{
-		contexts.push(JDD.And(contexts.peek().copy(), dd));
-		selectorContexts.push(selectorContexts.peek().copy());
-	}
-
-	/**
-	 * Restore the contexts in place before the last call to {@link #pushContext} or {@link #pushWeightContext}.
-	 */
-	public void popContext()
-	{
-		if (contexts.size() <= 1) {
-			throw new IllegalStateException("No context to pop");
-		}
-		JDD.Deref(contexts.pop());
-		JDD.Deref(selectorContexts.pop());
-	}
-
-	/**
-	 * Get (a copy of) the current context.
-	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
-	 */
-	public JDDNode getContext()
-	{
-		return contexts.peek().copy();
-	}
-
-	/**
-	 * Record an error, which occurs in the states of {@code dd} that are in the current context.
+	 * Record an error, which occurs in the states of {@code dd}.
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>dd</i> ]
 	 * @param dd BDD (over row variables) of states in which the error occurs
 	 * @param description Description of the error
@@ -152,7 +93,7 @@ public class ErrorStates
 	}
 
 	/**
-	 * Record an error, which occurs in the states of {@code dd} that are in the current context,
+	 * Record an error, which occurs in the states of {@code dd},
 	 * or, if {@code approximate}, in some of them.
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>dd</i> ]
 	 * @param dd BDD (over row variables) of states in which the error occurs
@@ -162,7 +103,6 @@ public class ErrorStates
 	 */
 	public void add(JDDNode dd, String description, ASTElement where, boolean approximate)
 	{
-		dd = JDD.And(dd, contexts.peek().copy());
 		if (dd.equals(JDD.ZERO)) {
 			JDD.Deref(dd);
 			return;
@@ -172,26 +112,7 @@ public class ErrorStates
 	}
 
 	/**
-	 * Record an error in a selector of an update (a weight, or the range of a uniform choice),
-	 * which occurs in the states of {@code dd} that are in the current selector context.
-	 * <br>[ REFS: <i>none</i>, DEREFS: <i>dd</i> ]
-	 * @param dd BDD (over row variables) of states in which the error occurs
-	 * @param description Description of the error
-	 * @param where AST element at which the error occurs (may be null)
-	 */
-	public void addSelector(JDDNode dd, String description, ASTElement where)
-	{
-		dd = JDD.And(dd, selectorContexts.peek().copy());
-		if (dd.equals(JDD.ZERO)) {
-			JDD.Deref(dd);
-			return;
-		}
-		states = JDD.Or(states, dd.copy());
-		sources.add(new Source(description, where, false, dd));
-	}
-
-	/**
-	 * Record the description of an error, for states {@code dd} (in the current context),
+	 * Record the description of an error, for states {@code dd},
 	 * but not the states themselves (see {@link #takeStates()}): for errors whose states
 	 * are only known later, e.g., after synchronisation, and are collected separately.
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>dd</i> ]
@@ -199,7 +120,6 @@ public class ErrorStates
 	 */
 	public void addSource(JDDNode dd, String description, ASTElement where, boolean approximate)
 	{
-		dd = JDD.And(dd, contexts.peek().copy());
 		if (dd.equals(JDD.ZERO)) {
 			JDD.Deref(dd);
 			return;
@@ -249,12 +169,6 @@ public class ErrorStates
 			source.states = null;
 		}
 		sources.clear();
-		while (!contexts.isEmpty()) {
-			JDD.Deref(contexts.pop());
-		}
-		while (!selectorContexts.isEmpty()) {
-			JDD.Deref(selectorContexts.pop());
-		}
 		JDD.DerefNonNull(states);
 		states = null;
 	}
