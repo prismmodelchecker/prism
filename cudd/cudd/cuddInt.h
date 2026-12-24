@@ -157,6 +157,7 @@
 #define DD_BDD_MAX_EXP_TAG			0x8a
 #define DD_VARS_SYMM_BEFORE_TAG			0x8e
 #define DD_VARS_SYMM_BETWEEN_TAG		0xa2
+#define DD_ADD_MATRIX_MULTIPLY_TAG		0xa6
 
 /* Generator constants. */
 #define CUDD_GEN_CUBES 0
