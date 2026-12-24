@@ -1,0 +1,2 @@
+// RESULT: Error:zero
+P=? [ F y=1 ];

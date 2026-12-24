@@ -1,0 +1,2 @@
+// RESULT: Error:sum to 0.5
+P=? [ F y=1 ];

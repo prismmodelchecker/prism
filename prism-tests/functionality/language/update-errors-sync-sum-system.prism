@@ -1,0 +1,17 @@
+// A synchronising command that refers to another module's next values: its probabilities do not
+// sum to 1, though the total for this action, with the other command, is 1 (with system...endsystem)
+
+dtmc
+
+module M1
+	x : [0..1] init 0;
+	[a] true -> (x'=1-x);
+endmodule
+
+module M2
+	y : [0..1] init 0;
+	[a] true -> 0.5:(y'=x');
+	[a] true -> 0.5:(y'=1-x');
+endmodule
+
+system M1 || M2 endsystem

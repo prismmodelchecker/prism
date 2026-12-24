@@ -116,9 +116,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 	
 	// factored form of the update of each command (for each module)
 	private FactoredUpdate[][] factoredUpdates;
-	// for each synchronising action, do some of its commands refer to (next values of)
-	// other modules' variables? (if so, probability/rate sums are checked after synchronisation)
-	private boolean[] synchReadsOtherModulesPrimes;
 	// global variables assigned by some synchronising command and, for each module and synchronising action,
 	// those assigned by commands of other modules that may synchronise with it
 	private BitSet synchGlobals = new BitSet();
@@ -145,8 +142,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 
 	/** Errors found during translation (e.g. values out of range), and the states they occur in */
 	private ErrorStates errorStates;
-	/** The (factored) update currently being translated (see {@link #translateUpdates}) */
-	private FactoredUpdate.Node updateRoot;
 	/** Variables whose new value may be out of range (or depend on one that may be) in the update being translated,
 	 * and so not represented by column variables. Used where selectors refer to primed variables. */
 	private BitSet maybeOutOfRange = new BitSet();
@@ -1052,18 +1047,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 				}
 			}
 		}
-		synchReadsOtherModulesPrimes = new boolean[numSynchs];
-		for (int m = 0; m < numModules; m++) {
-			for (int l = 0; l < factoredUpdates[m].length; l++) {
-				String synch = factoredUpdates[m][l].getCommand().getSynch();
-				if (!"".equals(synch) && !otherModulesPrimedReads(m, factoredUpdates[m][l]).isEmpty()) {
-					// (for all actions it may be renamed to)
-					for (String other : groups.get(findGroup(group, synch))) {
-						synchReadsOtherModulesPrimes[synchs.indexOf(other)] = true;
-					}
-				}
-			}
-		}
 	}
 
 	/**
@@ -1107,50 +1090,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 			}
 		}
 		return reads;
-	}
-
-	/**
-	 * For synchronising actions whose commands refer to (next values of) other modules' variables,
-	 * the probability/rate sums of commands can only be checked after synchronisation
-	 * (see {@link #checkCommandProbRates}): check that the synchronised transitions lose no outcomes,
-	 * i.e., that an enabled action has some transitions
-	 * and, for DTMCs/MDPs, that the probabilities of each choice sum to a whole number
-	 * (1, or more for overlapping commands in DTMCs).
-	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
-	 */
-	private void checkSynchronisedProbRates(SystemDDs sysDDs) throws PrismException
-	{
-		if (!prism.getDoProbChecks()) {
-			return;
-		}
-		for (int i = 0; i < numSynchs; i++) {
-			if (!synchReadsOtherModulesPrimes[i] || sysDDs.synchs[i] == null) {
-				continue;
-			}
-			ComponentDDs comp = sysDDs.synchs[i];
-			String s = (modelType == ModelType.CTMC) ? "Rates" : "Probabilities";
-			s += " of commands synchronising on \"" + synchs.get(i) + "\"";
-			// states where the action is enabled but no transitions remain
-			JDDNode some = JDD.GreaterThan(comp.trans.copy(), 0);
-			some = JDD.ThereExists(some, allDDColVars);
-			if (allDDNondetVars != null) {
-				some = JDD.ThereExists(some, allDDNondetVars);
-			}
-			JDDNode lost = JDD.And(JDD.And(comp.guards.copy(), range.copy()), JDD.Not(some));
-			errorStates.add(lost, s + " sum to zero", null);
-			if (modelType != ModelType.CTMC) {
-				// sums of probabilities (for each state and choice) where nonzero
-				JDDNode sum = JDD.SumAbstract(comp.trans.copy(), allDDColVars);
-				JDDNode frac = JDD.Apply(JDD.MINUS, sum.copy(), JDD.MonadicApply(JDD.FLOOR, JDD.Apply(JDD.PLUS, sum.copy(), JDD.Constant(0.5))));
-				JDD.Deref(sum);
-				// states (for some choice) where the fraction is not 0
-				JDDNode notWhole = JDD.Not(JDD.Interval(frac, -PrismUtils.epsilonDouble, PrismUtils.epsilonDouble));
-				if (allDDNondetVars != null) {
-					notWhole = JDD.ThereExists(notWhole, allDDNondetVars);
-				}
-				errorStates.add(notWhole, s + " sum to less than one", null);
-			}
-		}
 	}
 
 	/**
@@ -1390,7 +1329,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 		for (ComponentDDs compDDs : sysDDs.synchs) {
 			addGlobalConflictErrors(compDDs);
 		}
-		checkSynchronisedProbRates(sysDDs);
 		addSynchCycleErrors(sysDDs);
 		
 		// collect the states with errors (after those in guards): from each action, and from the checks after synchronisation
@@ -2289,8 +2227,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			UpdateDDs up = null;
 			boolean synch = !"".equals(command.getSynch());
 			// next values of other modules' variables: unchanged for an independent command,
-			// so use their current values; for a synchronising command, the sums of
-			// probabilities/rates are only known after synchronisation (checked there)
+			// so use their current values; for a synchronising command, only known after synchronisation
 			boolean otherModulesPrimes = !otherModulesPrimedReads(m, factoredUpdates[m][l]).isEmpty();
 			if (otherModulesPrimes && !synch) {
 				JDDVars[] colVars = varDDColVars.clone();
@@ -2316,7 +2253,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 						errorStates.add(states, error.description, error.where, error.approximate);
 					}
 				}
-				checkCommandProbRates(m, module, l, command, guardDD, upDD, otherModulesPrimes && synch);
+				if (modelType == ModelType.CTMC && prism.getDoProbChecks()) {
+					checkCommandRates(module.getName(), l, command, guardDD, upDD);
+				}
 			} catch (Throwable e) {
 				JDD.DerefNonNull(guardDD, upDD, errorOutcomesDD);
 				throw e;
@@ -2334,61 +2273,17 @@ public class Modules2MTBDD extends PrismNativeComponent
 	}
 
 	/**
-	 * Check the probabilities/rates of a command for errors, recording the states
-	 * in which they occur (and the guard is true) in {@link #errorStates}.
+	 * Check the total rate of a command of a CTMC (individual weights, and the sums of probabilities,
+	 * are checked in {@link #translateSum}), recording the states with errors in {@link #errorStates}.
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
-	 * @param m the module index
-	 * @param module the Module AST element
-	 * @param l the command index (inside the module)
-	 * @param command the Command AST element
-	 * @param guardDD the guard dd
-	 * @param upDD the update dd
-	 * @param sumsAfterSynch whether sums are checked after synchronisation instead (see {@link #checkSynchronisedProbRates}), so are not checked for being too low here
 	 */
-	private void checkCommandProbRates(int m, parser.ast.Module module, int l, Command command, JDDNode guardDD, JDDNode upDD, boolean sumsAfterSynch) throws PrismLangException
+	private void checkCommandRates(String moduleName, int l, Command command, JDDNode guardDD, JDDNode upDD)
 	{
-		String s = ((modelType == ModelType.CTMC) ? "Rates" : "Probabilities") + " in command " + (l+1) + " of module \"" + module.getName() + "\"";
-		// are all probs/rates non-negative?
-		JDDNode negative = JDD.ThereExists(JDD.LessThan(upDD.copy(), 0), allDDColVars);
-		errorStates.add(JDD.And(negative, guardDD.copy()), s + " are negative", command);
-		// only do remaining checks if 'doprobchecks' flag is set
-		if (prism.getDoProbChecks()) {
-			// sum probs/rates in updates
-			JDDNode sum = JDD.SumAbstract(upDD.copy(), moduleDDColVars[m]);
-			for (int v = 0; v < numVars; v++) {
-				// (global variables that other modules may assign are not constrained yet)
-				if (varList.getModule(v) == -1 && !openGlobals.get(v)) {
-					sum = JDD.SumAbstract(sum, varDDColVars[v]);
-				}
-			}
-			sum = JDD.Times(sum, guardDD.copy());
-			// check sums for NaNs
-			JDDNode nan = JDD.Not(JDD.Interval(sum.copy(), Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY));
-			errorStates.add(JDD.And(nan, guardDD.copy()), s + " have errors (NaN). Check for zeros in divide or modulo operations", command);
-			if (modelType != ModelType.CTMC) {
-				// check sums are 1 (ish) for dtmcs/mdps
-				// (sums less than one are not checked if values refer to the next values of other
-				// modules' variables, when some combinations of those may not occur: then checked
-				// after synchronisation)
-				double eps = PrismUtils.epsilonDouble;
-				if (!sumsAfterSynch) {
-					JDDNode low = JDD.LessThan(sum.copy(), 1.0 - eps);
-					errorStates.add(JDD.And(low, guardDD.copy()), s + " sum to less than one", command);
-				}
-				JDDNode high = JDD.GreaterThan(sum.copy(), 1.0 + eps);
-				errorStates.add(JDD.And(high, guardDD.copy()), s + " sum to more than one", command);
-			} else {
-				// check sums are positive and finite for ctmcs
-				// (note can't sum to less than zero - already checked for negative rates above)
-				if (!sumsAfterSynch) {
-					JDDNode zero = JDD.Equals(sum.copy(), 0.0);
-					errorStates.add(JDD.And(zero, guardDD.copy()), s + " sum to zero", command);
-				}
-				JDDNode inf = JDD.Equals(sum.copy(), Double.POSITIVE_INFINITY);
-				errorStates.add(JDD.And(inf, guardDD.copy()), s + " sum to infinity", command);
-			}
-			JDD.Deref(sum);
-		}
+		String s = "Rates in command " + (l+1) + " of module \"" + moduleName + "\"";
+		JDDNode some = JDD.ThereExists(JDD.GreaterThan(upDD.copy(), 0), allDDColVars);
+		errorStates.add(JDD.And(guardDD.copy(), JDD.Not(some)), s + " sum to zero", command);
+		JDDNode inf = JDD.ThereExists(notFinite(upDD.copy()), allDDColVars);
+		errorStates.add(JDD.And(guardDD.copy(), inf), s + " are not finite", command);
 	}
 
 	/**
@@ -2679,7 +2574,6 @@ public class Modules2MTBDD extends PrismNativeComponent
 	private UpdateDDs translateUpdates(int m, int l, Command command, JDDNode guard) throws PrismException
 	{
 		FactoredUpdate.Node root = factoredUpdates[m][l].getRoot();
-		updateRoot = root;
 		// For a weighted sum of updates (the usual case), warn about terms that do nothing
 		boolean isSum = root instanceof FactoredUpdate.Sum && command.getUpdate() instanceof UpdateWeightedSum;
 		maybeOutOfRange = new BitSet();
@@ -2851,10 +2745,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 	{
 		UpdateDDs up = new UpdateDDs(JDD.Constant(0));
 		String s = (modelType == ModelType.CTMC) ? "Rates" : "Probabilities";
-		// Each distribution must sum to one (other than the whole update, if checked as such, and,
-		// for CTMCs, just those in the values of assignments: see FactoredUpdate.Sum.needsSumCheck),
-		// so that one cannot make up for another when multiplied out
-		boolean checkSum = sum.needsSumCheck(updateRoot, modelType) && prism.getDoProbChecks() && !ignoreWeights;
+		// Each sum must be one (for CTMCs, just for distributions in the values of assignments),
+		// so that one cannot make up for another when multiplied out, or for other commands
+		boolean checkSum = (modelType != ModelType.CTMC || sum.isDistribution) && prism.getDoProbChecks() && !ignoreWeights;
 		JDDNode total = JDD.Constant(0);
 		JDDNode weight = null;
 		UpdateDDs term = null;
@@ -2899,7 +2792,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 				weight = null;
 			}
 			if (checkSum) {
-				up.addSelectorError(JDD.And(notOne(total.copy()), guard.copy()), "Probabilities in distribution do not sum to one", sum.source, sum.weightReads.intersects(maybeOutOfRange));
+				up.addSelectorError(JDD.And(notOne(total.copy()), guard.copy()), "Probabilities in " + (sum.isDistribution ? "distribution" : "update") + " do not sum to one", sum.source, sum.weightReads.intersects(maybeOutOfRange));
 			}
 			return up;
 		} catch (Exception|StackOverflowError e) {
