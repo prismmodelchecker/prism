@@ -1,0 +1,1 @@
+-importmodel sim_shared_actions_mdp.tra,trew -mdp sim_shared_actions_mdp.props -ex -sim

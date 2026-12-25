@@ -231,7 +231,7 @@ public class ModelModelGenerator<Value> implements ModelGenerator<Value>
 	public Object getTransitionAction(int i, int offset) throws PrismException
 	{
 		List<Object> transActions = trans.get(i).transActions;
-		return transActions == null ? null : transActions.get(offset);
+		return transActions == null ? trans.get(i).choiceAction : transActions.get(offset);
 	}
 
 	@Override
