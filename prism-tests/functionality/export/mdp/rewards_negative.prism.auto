@@ -1,0 +1,2 @@
+-exportmodel rewards_negative.prism.drn -m
+-exportmodel rewards_negative.prism.drn -h

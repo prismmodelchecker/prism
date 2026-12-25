@@ -100,6 +100,9 @@ public class MTBDD2ExplicitModel extends PrismComponent
 				break;
 			case MDP:
 				modelExpl = mdpExpl = new MDPSimple<>(numStates);
+				// Keep identical choices: they may have different rewards,
+				// and choice indices need to match those used when converting rewards
+				mdpExpl.setAllowDupes(true);
 				modelExpl.setActions(modelSymb.getActions());
 				convertMDPTransitions((NondetModel) modelSymb, mdpExpl);
 				break;
@@ -288,11 +291,14 @@ public class MTBDD2ExplicitModel extends PrismComponent
 		// For each one
 		for (Pair<JDDNode,JDDNode> ddPair : mdpDDs) {
 			// Update counts of choices for each state
-			JDDNode ddChoices = JDD.ThereExists(ddPair.getKey(), mdpSymb.getAllDDColVars());
+			JDDNode ddChoices = JDD.ThereExists(ddPair.getKey().copy(), mdpSymb.getAllDDColVars());
 			traverseStatesBDD(ddChoices, mdpSymb.getAllDDRowVars(), mdpSymb.getODD(), s -> choiceIndices[s]++);
 			// Store transition rewards
-			// (note: assumes regards are non-negative)
-			JDDNode ddRewards = JDD.MaxAbstract(ddPair.getValue(), mdpSymb.getAllDDColVars());
+			// (these are the same for all successors of a choice, so take the maximum over these;
+			// other states are excluded, since they have reward 0, but rewards can be negative)
+			JDDNode ddRewards = JDD.ITE(ddPair.getKey(), ddPair.getValue(), JDD.MinusInfinity());
+			ddRewards = JDD.MaxAbstract(ddRewards, mdpSymb.getAllDDColVars());
+			ddRewards = JDD.ITE(ddChoices.copy(), ddRewards, JDD.Constant(0));
 			traverseVectorDD(ddRewards, mdpSymb.getAllDDRowVars(), mdpSymb.getODD(), (s, v) -> {
 				rewardsExpl.setTransitionReward(s, choiceIndices[s] - 1, v);
 			});

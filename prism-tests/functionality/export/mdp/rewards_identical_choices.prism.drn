@@ -1,0 +1,27 @@
+// Exported by prism
+// Original model type: MDP
+@type: MDP
+@parameters
+
+@reward_models
+r
+@nr_states
+3
+@nr_choices
+6
+@model
+state 0 [0] init
+	action __NOLABEL__ [0]
+		1 : 1
+	action __NOLABEL__ [0]
+		1 : 1
+	action c [5]
+		2 : 1
+	action b [10]
+		1 : 1
+state 1 [0]
+	action __NOLABEL__ [0]
+		1 : 1
+state 2 [0]
+	action __NOLABEL__ [0]
+		2 : 1
