@@ -486,11 +486,12 @@ public abstract class ExplicitModelImporter
 
 	/**
 	 * Get the default type declaration for the (single) variable when none is specified.
-	 * By default, this is {@code [0..(numStates-1)]}.
+	 * By default, this is {@code [0..(numStates-1)]}
+	 * (or {@code [0..1]} if there is one state, since a range needs at least two values).
 	 */
 	public DeclarationType defaultVariableDeclarationType() throws PrismException
 	{
-		return new DeclarationInt(Expression.Int(0), Expression.Int(getNumStates() - 1));
+		return new DeclarationInt(Expression.Int(0), Expression.Int(Math.max(getNumStates() - 1, 1)));
 	}
 
 	// Defaults for a single observable when none is specified
