@@ -81,6 +81,42 @@ public class IdenticalChoicesTest
 	}
 
 	@Test
+	public void testExport() throws PrismException
+	{
+		// The rewards for c should not be affected by there being two identical choices for a, before or after it
+		String model = "mdp\nmodule m s:[0..2] init 0; [c] s=0 -> (s'=1); [a] s=0 -> (s'=2); [a] s=0 -> (s'=2); [d] s=0 -> (s'=1); [] s>0 -> true; endmodule\n"
+				+ "rewards \"r\" [c] true:0.5; [a] true:2; [d] true:4; endrewards\n";
+		File file = tempDir.resolve("model.umb").toFile();
+		prism.setEngine(Prism.MTBDD);
+		prism.loadPRISMModel(prism.parseModelString(model));
+		prism.exportBuiltModel(file, ModelExportFormat.UMB);
+		prism.loadModelFromUMBFile(file);
+		PropertiesFile propertiesFile = prism.parsePropertiesString("Rmin=? [ F s>0 ]; Rmax=? [ F s>0 ]; Rmin=? [ C<=1 ]");
+		for (int engine : new int[] { Prism.EXPLICIT, Prism.MTBDD }) {
+			prism.setEngine(engine);
+			for (int i = 0; i < 3; i++) {
+				assertEquals(i == 1 ? 4.0 : 0.5, (Double) prism.modelCheck(propertiesFile, propertiesFile.getPropertyObject(i)).getResult(), 1e-6);
+			}
+			assertEquals(6, prism.getBuiltModel().getNumTransitions());
+		}
+	}
+
+	@Test
+	public void testImportExport() throws PrismException
+	{
+		// Also when exported from a symbolic engine
+		File file = tempDir.resolve("model1.umb").toFile(), file2 = tempDir.resolve("model2.umb").toFile();
+		prism.setEngine(Prism.EXPLICIT);
+		prism.loadPRISMModel(prism.parseModelString(MODEL));
+		prism.exportBuiltModel(file, ModelExportFormat.UMB);
+		prism.setEngine(Prism.MTBDD);
+		prism.loadModelFromUMBFile(file);
+		prism.exportBuiltModel(file2, ModelExportFormat.UMB);
+		prism.loadModelFromUMBFile(file2);
+		check();
+	}
+
+	@Test
 	public void testModelGenerator() throws PrismException
 	{
 		OneStateMDP modelGen = new OneStateMDP();
