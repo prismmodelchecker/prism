@@ -39,13 +39,7 @@ public class NativeIntArray
 	
 	static
 	{
-		try {
-			System.loadLibrary("prism");
-		}
-		catch (UnsatisfiedLinkError e) {
-			System.out.println(e);
-			System.exit(1);
-		}
+		NativeLibrary.load();
 	}
 	
 	private long ptr;

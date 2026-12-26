@@ -37,13 +37,7 @@ public class PrismNative
 	// Load "prism" shared library
 	static
 	{
-		try {
-			System.loadLibrary("prism");
-		}
-		catch (UnsatisfiedLinkError e) {
-			System.out.println(e);
-			System.exit(1);
-		}
+		NativeLibrary.load();
 	}
 
 	// Initialise/close down methods

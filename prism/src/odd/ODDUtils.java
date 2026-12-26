@@ -38,13 +38,7 @@ public class ODDUtils
 
 	static
 	{
-		try {
-			System.loadLibrary("prism");
-		}
-		catch (UnsatisfiedLinkError e) {
-			System.out.println(e);
-			System.exit(1);
-		}
+		prism.NativeLibrary.load();
 	}
 
 	//------------------------------------------------------------------------------

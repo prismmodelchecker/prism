@@ -1371,9 +1371,11 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	/**
 	 * Ensure that the native libraries are loaded and initialised,
 	 * and that any relevant settings are passed to them.
+	 * Throws an exception if the native libraries cannot be loaded.
 	 */
 	public void useNative() throws PrismException
 	{
+		NativeLibrary.check();
 		// Add/initialise libraries for native code, if not already done
 		if (libraries.stream().noneMatch(JDDLibrary.class::isInstance)) {
 			addLibrary(new JDDLibrary());

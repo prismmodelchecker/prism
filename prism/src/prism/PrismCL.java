@@ -2497,6 +2497,10 @@ public class PrismCL implements PrismModelListener
 	 */
 	private void error(String s, boolean dontExit)
 	{
+		// Without the native library, there is no point in carrying on
+		if (NativeLibrary.loadFailed()) {
+			errorAndExit(s);
+		}
 		// If (and only if) we are in "test" (and not "testall") mode, treat any error as fatal
 		if (test && testExitsOnFail && !dontExit) {
 			errorAndExit(s);

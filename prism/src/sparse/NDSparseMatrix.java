@@ -49,12 +49,7 @@ public class NDSparseMatrix
 	private static native void PS_DeleteNDSparseMatrix(long ptr_matrix);
 
 	static {
-		try {
-			System.loadLibrary("prism");
-		} catch (UnsatisfiedLinkError e) {
-			System.out.println(e);
-			System.exit(1);
-		}
+		prism.NativeLibrary.load();
 	}
 
 	/** Pointer to C++ data structure. **/
