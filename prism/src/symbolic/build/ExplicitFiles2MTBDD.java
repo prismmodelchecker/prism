@@ -161,10 +161,6 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 	/** build model */
 	private Model buildModel() throws PrismException
 	{
-		JDDNode tmp, tmp2;
-		JDDVars ddv;
-		int i;
-
 		// for an mdp, compute the max number of choices in a state
 		if (modelType == ModelType.MDP) {
 			maxNumChoices = importer.computeMaxNumChoices();
@@ -176,21 +172,9 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 		// construct transition matrix from file
 		buildTrans();
 
-		// get rid of any nondet dd variables not needed
-		if (modelType == ModelType.MDP) {
-			tmp = JDD.GetSupport(trans);
-			tmp = JDD.ThereExists(tmp, allDDRowVars);
-			tmp = JDD.ThereExists(tmp, allDDColVars);
-			tmp2 = tmp;
-			ddv = new JDDVars();
-			while (!tmp2.equals(JDD.ONE)) {
-				ddv.addVar(JDD.Var(tmp2.getIndex()));
-				tmp2 = tmp2.getThen();
-			}
-			JDD.Deref(tmp);
-			allDDNondetVars.derefAll();
-			allDDNondetVars = ddv;
-		}
+		// NB: unlike in Modules2MTBDD, there is no need to remove unused nondet dd variables. Choice indices are
+		// encoded over all of them, so the transition matrix only does not depend on one if all choices come in
+		// pairs with the same transitions. These must be kept, since their actions or rewards can differ.
 
 		// 		// print dd variables actually used (support of trans)
 		// 		mainLog.print("\nMTBDD variables used (" + allDDRowVars.n() + "r, " + allDDRowVars.n() + "c");
