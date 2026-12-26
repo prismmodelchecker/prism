@@ -116,7 +116,15 @@ public class PrismExplicitExporter<Value> extends ModelExporter<Value>
 		if (modelType.nondeterministic()) {
 			out.print(" " + ((NondetModel<ValueM>) model).getNumChoices());
 		}
-		out.print(" " + model.getNumTransitions());
+		// Count the transitions to be written, since some may be merged
+		int numTransitions = 0;
+		for (int s = 0; s < numStates; s++) {
+			int numChoices = modelType.nondeterministic() ? ((NondetModel<ValueM>) model).getNumChoices(s) : 1;
+			for (int j = 0; j < numChoices; j++) {
+				numTransitions += getNumSortedTransitions(model, s, j, showActions);
+			}
+		}
+		out.print(" " + numTransitions);
 		if (modelType.partiallyObservable()) {
 			out.print(" " + ((PartiallyObservableModel<ValueM>) model).getNumObservations());
 		}
@@ -253,7 +261,7 @@ public class PrismExplicitExporter<Value> extends ModelExporter<Value>
 				for (int j = 0; j < numChoices; j++) {
 					Value d = rewards.getTransitionReward(s, j);
 					if (!evalRewards.isZero(d)) {
-						nonZeroRews += ((NondetModel<Value>) model).getNumTransitions(s, j);
+						nonZeroRews += getNumSortedTransitions(model, s, j, modelExportOptions.getShowActions());
 					}
 				}
 			} else {

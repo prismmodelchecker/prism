@@ -34,6 +34,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
+import explicit.DTMC;
+import explicit.DTMCSimple;
 import explicit.Distribution;
 import explicit.MDPSimple;
 import explicit.rewards.MDPRewardsSimple;
@@ -119,5 +121,36 @@ public class PrismExplicitExporterTest
 		Distribution<Double> distr = Distribution.ofDouble();
 		distr.add(target, 1.0);
 		return distr;
+	}
+
+	/**
+	 * Transitions with the same successor, but different actions, are merged if actions are not exported.
+	 * Repeated transitions with the same action are always merged.
+	 */
+	@Test
+	void exportTransitionsMergesParallelTransitions() throws PrismException
+	{
+		DTMCSimple<Double> dtmc = new DTMCSimple<>(3);
+		dtmc.addTransition(0, 2, 0.5, "c");
+		dtmc.addTransition(0, 1, 0.125, "a");
+		dtmc.addTransition(0, 1, 0.25, "b");
+		dtmc.addTransition(0, 1, 0.125, "a");
+		dtmc.addTransition(1, 1, 1.0, null);
+		dtmc.addTransition(2, 2, 1.0, null);
+		dtmc.addInitialState(0);
+		assertEquals("3 5\n0 1 0.25 a\n0 1 0.25 b\n0 2 0.5 c\n1 1 1\n2 2 1\n", exportTransitions(dtmc, true));
+		assertEquals("3 4\n0 1 0.5\n0 2 0.5\n1 1 1\n2 2 1\n", exportTransitions(dtmc, false));
+	}
+
+	private static String exportTransitions(DTMC<Double> dtmc, boolean showActions) throws PrismException
+	{
+		ModelExportOptions options = new ModelExportOptions();
+		options.setPrintHeaders(false);
+		options.setShowActions(showActions);
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		PrismPrintStreamLog log = new PrismPrintStreamLog(new PrintStream(bytes));
+		new PrismExplicitExporter<Double>(options).exportTransitions(dtmc, log);
+		log.flush();
+		return bytes.toString();
 	}
 }

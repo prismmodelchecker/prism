@@ -27,6 +27,7 @@
 package io;
 
 import common.Interval;
+import common.IteratorTools;
 import explicit.*;
 import explicit.rewards.Rewards;
 import prism.Evaluator;
@@ -327,7 +328,7 @@ public abstract class ModelExporter<Value>
 	/**
 	 * Get access to a sorted list of transitions for a choice of a state of a model.
 	 * Transitions are sorted by successor state and then (if present) action string.
-	 * Note that this means duplicate transitions are removed too.
+	 * Transitions for which these are the same are merged, adding up their probabilities/rates.
 	 * @param model The model
 	 * @param s The state
 	 * @param j The choice
@@ -352,20 +353,20 @@ public abstract class ModelExporter<Value>
 					if (includeActions) {
 						action = e.getValue().second;
 					}
-					sorted.add((Transition<Object>) new Transition<>(e.getKey(), e.getValue().first, action, model.getEvaluator()));
+					addSorted(sorted, (Transition<Object>) new Transition<>(e.getKey(), e.getValue().first, action, model.getEvaluator()));
 				}
 			}
 			// LTS-like (non-probabilistic, nondeterministic) models
 			else if (model instanceof LTS) {
 				int succ = ((LTS<ValueM>) model).getSuccessor(s, j);
-				sorted.add((Transition<Object>) new Transition<>(succ, model.getEvaluator().one(), action, model.getEvaluator()));
+				addSorted(sorted, (Transition<Object>) new Transition<>(succ, model.getEvaluator().one(), action, model.getEvaluator()));
 			}
 			// MDP-like (probabilistic, nondeterministic) models
 			else {
 				Iterator<Map.Entry<Integer, ValueM>> iter = ((MDP<ValueM>) model).getTransitionsIterator(s, j);
 				while (iter.hasNext()) {
 					Map.Entry<Integer, ValueM> e = iter.next();
-					sorted.add((Transition<Object>) new Transition<>(e.getKey(), e.getValue(), action, model.getEvaluator()));
+					addSorted(sorted, (Transition<Object>) new Transition<>(e.getKey(), e.getValue(), action, model.getEvaluator()));
 				}
 			}
 		}
@@ -379,7 +380,7 @@ public abstract class ModelExporter<Value>
 					if (includeActions) {
 						action = e.getValue().second;
 					}
-					sorted.add((Transition<Object>) (Transition<? extends Object>) new Transition<>(e.getKey(), e.getValue().first, action, ((IDTMC<ValueM>) model).getIntervalEvaluator()));
+					addSorted(sorted, (Transition<Object>) (Transition<? extends Object>) new Transition<>(e.getKey(), e.getValue().first, action, ((IDTMC<ValueM>) model).getIntervalEvaluator()));
 				}
 			}
 			// IMDP-like models
@@ -388,11 +389,49 @@ public abstract class ModelExporter<Value>
 				Evaluator<Interval<ValueM>> evalIntv = ((IntervalModel<ValueM>) model).getIntervalEvaluator();
 				while (iter.hasNext()) {
 					Map.Entry<Integer, Interval<ValueM>> e = iter.next();
-					sorted.add((Transition<Object>) (Transition<? extends Object>) new Transition<>(e.getKey(), e.getValue(), action, evalIntv));
+					addSorted(sorted, (Transition<Object>) (Transition<? extends Object>) new Transition<>(e.getKey(), e.getValue(), action, evalIntv));
 				}
 			}
 		}
 		return sorted;
+	}
+
+	/**
+	 * Add a transition to a sorted set of them, merging it (by adding up values)
+	 * with any existing one that has the same successor and action.
+	 */
+	private static void addSorted(TreeSet<Transition<Object>> sorted, Transition<Object> transition)
+	{
+		if (!sorted.add(transition)) {
+			Transition<Object> existing = sorted.floor(transition);
+			existing.value = existing.evaluator.add(existing.value, transition.value);
+		}
+	}
+
+	/**
+	 * Get the number of transitions for a choice of a state of a model, as provided by
+	 * {@link #getSortedTransitionsIterator(Model, int, int, boolean)}, i.e., after merging.
+	 * @param model The model
+	 * @param s The state
+	 * @param j The choice
+	 * @param includeActions Whether to include actions
+	 */
+	public <ValueM> int getNumSortedTransitions(Model<ValueM> model, int s, int j, boolean includeActions) throws PrismException
+	{
+		// Usually, successors are all different; check for the common case that they are already sorted
+		boolean nondet = model.getModelType().nondeterministic();
+		SuccessorsIterator successors = nondet ? ((NondetModel<ValueM>) model).getSuccessors(s, j) : model.getSuccessors(s);
+		int last = -1;
+		int count = 0;
+		while (successors.hasNext()) {
+			int succ = successors.nextInt();
+			if (succ <= last) {
+				return Math.toIntExact(IteratorTools.count(getSortedTransitionsIterator(model, s, j, includeActions)));
+			}
+			last = succ;
+			count++;
+		}
+		return count;
 	}
 
 	/**
