@@ -101,6 +101,8 @@ public class ExplicitFiles2Rewards<Value> extends PrismComponent
 		if (rewards[r] == null) {
 			rewards[r] = new RewardsSimple<>(importer.getNumStates());
 			rewards[r].setEvaluator(eval);
+			// Rewards are stored by offset (the importer may have been used differently since, by a symbolic engine)
+			importer.setTransitionRewardIndexing(ExplicitModelImporter.TransitionRewardIndexing.OFFSET);
 			importer.extractStateRewards(r, (i, v) -> storeStateReward(r, i, v), eval);
 			if (!model.getModelType().nondeterministic()) {
 				importer.extractMCTransitionRewards(r, (s, s2, v) -> storeMCTransitionReward(r, s, s2, v), eval);

@@ -3,11 +3,13 @@ package io;
 import java.io.File;
 import java.util.List;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import io.ImportTestUtils.UMBModel;
+import prism.Prism;
 import prism.PrismException;
 
 /**
@@ -59,5 +61,21 @@ public class RepeatedTransitionsTest
 		}
 		ExplicitModelImporter idtmc = ImportTestUtils.importerForText(dir, "# Transitions (IDTMC)\n3 5\n0 1 [0.2,0.3]\n0 1 [0.2,0.3]\n0 2 [0.4,0.6]\n1 1 [1,1]\n2 2 [1,1]\n", null);
 		ImportTestUtils.check(engine, idtmc, "Pmin=? [ F x=1 ]", 0.4, "Pmax=? [ F x=1 ]", 0.6);
+	}
+
+	@Test
+	public void testSwitchEngine() throws PrismException
+	{
+		// Transition rewards are indexed differently for symbolic engines, and the importer is reused
+		Prism prism = ImportTestUtils.createPrism("mtbdd");
+		try {
+			prism.loadModelFromExplicitFiles(ImportTestUtils.importerForText(dir, "# Transitions (DTMC)\n3 4\n0 1 0.5\n0 2 0.5\n1 2 1\n2 2 1\n", "3 2\n0 1 4\n0 2 6\n"));
+			for (int engine : new int[] { Prism.MTBDD, Prism.EXPLICIT, Prism.MTBDD }) {
+				prism.setEngine(engine);
+				ImportTestUtils.check(prism, "R=? [ F x=2 ]", 5);
+			}
+		} finally {
+			prism.closeDown(false);
+		}
 	}
 }
