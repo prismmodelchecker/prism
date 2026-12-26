@@ -27,6 +27,7 @@
 
 package symbolic.build;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Vector;
 import java.util.Map.Entry;
@@ -156,6 +157,30 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 			statesArray[s] = new int[numVars];
 		}
 		importer.extractStates((s, i, o) -> statesArray[s][i] = varList.encodeToInt(i, o));
+		checkStatesDistinct();
+	}
+
+	/**
+	 * Check that no two states have the same variable values,
+	 * since they would then be the same state in the symbolic model.
+	 */
+	private void checkStatesDistinct() throws PrismException
+	{
+		int[][] sorted = statesArray.clone();
+		Arrays.sort(sorted, Arrays::compare);
+		for (int s = 1; s < numStates; s++) {
+			if (Arrays.equals(sorted[s - 1], sorted[s])) {
+				// Find the indices of the two states, for the error message
+				int s1 = -1, s2 = -1;
+				for (int i = 0; i < numStates; i++) {
+					if (statesArray[i] == sorted[s - 1] || statesArray[i] == sorted[s]) {
+						s2 = s1 == -1 ? s2 : i;
+						s1 = s1 == -1 ? i : s1;
+					}
+				}
+				throw new PrismNotSupportedException("States " + s1 + " and " + s2 + " have the same variable values, which is not supported by the symbolic engines (try the explicit engine instead)");
+			}
+		}
 	}
 
 	/** build model */

@@ -262,6 +262,8 @@ but are included in the labels file, this should also be used to designate a par
 Otherwise, state 0 is assumed to be the initial state or,
 if state information is imported, the state in which all variables take their minimum value is used.
 
+For the [symbolic engines](../ConfiguringPRISM/ComputationEngines.md), imported states must all have different variable values.
+
 Use the extension `.all` to import from multiple files containing separate parts of the model, named with appropriate file extensions:
 
 ```shell
