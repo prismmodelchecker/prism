@@ -27,10 +27,12 @@
 package symbolic.states;
 
 import java.io.*;
+import java.util.List;
 
 import dv.*;
 import jdd.*;
 import odd.*;
+import parser.State;
 import parser.VarList;
 import parser.ast.RelOp;
 import prism.Accuracy;
@@ -293,6 +295,18 @@ public class StateValuesDV implements StateValues
 	{
 		// TODO: cast to Integer or Double as required?
 		return values.getElement(i);
+	}
+
+	@Override
+	public double[] getDoubleArray()
+	{
+		return values.toArray();
+	}
+
+	@Override
+	public List<State> getStatesList() throws PrismException
+	{
+		return StateListMTBDD.getStatesOfModel(model);
 	}
 
 	/** Get the underlying double vector of this StateValuesDV */

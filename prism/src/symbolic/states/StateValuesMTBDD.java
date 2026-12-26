@@ -30,9 +30,12 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
+import java.util.List;
 
+import dv.DoubleVector;
 import jdd.*;
 import odd.*;
+import parser.State;
 import parser.VarList;
 import parser.ast.RelOp;
 import prism.Accuracy;
@@ -325,6 +328,30 @@ public class StateValuesMTBDD implements StateValues
 		}
 		// TODO: cast to Integer or Double as required?
 		return dd.getValue();
+	}
+
+	@Override
+	public double[] getDoubleArray() throws PrismNotSupportedException
+	{
+		ODDUtils.checkInt(odd, "Cannot get values as an array for model");
+		// Convert to a (temporary) vector, since this is faster than looking up each value
+		DoubleVector dv;
+		try {
+			dv = new DoubleVector(values, vars, odd);
+		} catch (PrismException e) {
+			throw new PrismNotSupportedException(e.getMessage());
+		}
+		try {
+			return dv.toArray();
+		} finally {
+			dv.clear();
+		}
+	}
+
+	@Override
+	public List<State> getStatesList() throws PrismException
+	{
+		return StateListMTBDD.getStatesOfModel(model);
 	}
 
 	/**

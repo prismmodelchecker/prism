@@ -97,6 +97,20 @@ jint i
 
 //------------------------------------------------------------------------------
 
+JNIEXPORT void JNICALL Java_dv_DoubleVector_DV_1CopyToArray
+(
+JNIEnv *env,
+jobject obj,
+jlong __jlongpointer v,
+jint n,
+jdoubleArray array
+)
+{
+	env->SetDoubleArrayRegion(array, 0, n, jlong_to_double(v));
+}
+
+//------------------------------------------------------------------------------
+
 JNIEXPORT void JNICALL Java_dv_DoubleVector_DV_1SetElement
 (
 JNIEnv *env,

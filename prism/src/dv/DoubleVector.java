@@ -124,6 +124,18 @@ public class DoubleVector
 	}
 
 	private native double DV_GetElement(long v, int n, int i);
+
+	/**
+	 * Get a copy of the vector, as a Java array.
+	 */
+	public double[] toArray()
+	{
+		double[] array = new double[n];
+		DV_CopyToArray(v, n, array);
+		return array;
+	}
+
+	private native void DV_CopyToArray(long v, int n, double[] array);
 	
 	// Mutators
 	

@@ -34,6 +34,7 @@ import jdd.JDDVars;
 import prism.Accuracy;
 import prism.PrismException;
 import prism.PrismLog;
+import prism.PrismNotSupportedException;
 import prism.StateAndValueConsumer;
 import symbolic.model.Model;
 
@@ -79,6 +80,12 @@ public class StateValuesVoid implements StateValues
 	public void setValue(Object value)
 	{
 		this.value = value;
+	}
+
+	@Override
+	public double[] getDoubleArray() throws PrismNotSupportedException
+	{
+		throw new PrismNotSupportedException("There is no vector of values");
 	}
 
 	@Override

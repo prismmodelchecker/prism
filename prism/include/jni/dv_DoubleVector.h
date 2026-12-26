@@ -33,6 +33,14 @@ JNIEXPORT jdouble JNICALL Java_dv_DoubleVector_DV_1GetElement
 
 /*
  * Class:     dv_DoubleVector
+ * Method:    DV_CopyToArray
+ * Signature: (JI[D)V
+ */
+JNIEXPORT void JNICALL Java_dv_DoubleVector_DV_1CopyToArray
+  (JNIEnv *, jobject, jlong, jint, jdoubleArray);
+
+/*
+ * Class:     dv_DoubleVector
  * Method:    DV_SetElement
  * Signature: (JIID)V
  */

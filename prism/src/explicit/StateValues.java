@@ -749,6 +749,12 @@ public class StateValues implements StateVector, Iterable<Object>
 		}
 	}
 
+	@Override
+	public List<State> getStatesList()
+	{
+		return statesList;
+	}
+
 	/**
 	 * Get the value of first vector element that is in the (BitSet) filter.
 	 */
@@ -817,18 +823,6 @@ public class StateValues implements StateVector, Iterable<Object>
 	public BitSet getBitSet()
 	{
 		return valuesB;
-	}
-
-	/**
-	 * For double-valued vectors, get a double array storing the data.
-	 */
-	public double[] getDoubleArray()
-	{
-		double[] valuesD = new double[size];
-		for (int i = 0; i < size; i++) {
-			valuesD[i] = (double) valuesO[i];
-		}
-		return valuesD;
 	}
 
 	/**

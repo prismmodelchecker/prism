@@ -506,4 +506,13 @@ public class StateListMTBDD implements StateList
 	{
 		JDD.Deref(states);
 	}
+
+	/**
+	 * Get the reachable states of a model, in order (i.e. that of any vector for the model).
+	 */
+	static List<State> getStatesOfModel(Model model) throws PrismException
+	{
+		ODDUtils.checkInt(model.getODD(), "Cannot get list of states for model");
+		return new StateListMTBDD(model.getReach(), model).getAsListOfStates();
+	}
 }
