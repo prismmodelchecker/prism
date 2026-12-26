@@ -941,20 +941,20 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				record = csv.nextRecord();
 			}
 			checkLineSize(record, 2, 4);
-			modelStats.numStates = Integer.parseInt(record[0]);
+			modelStats.numStates = parseCount(record[0], "states");
 			if (record.length == 2) {
 				// Markov chain
 				modelStats.numChoices = modelStats.numStates;
-				modelStats.numTransitions = Integer.parseInt(record[1]);
+				modelStats.numTransitions = parseCount(record[1], "transitions");
 			} else if (record.length == 3) {
 				// MDP/LTS
-				modelStats.numChoices = Integer.parseInt(record[1]);
-				modelStats.numTransitions = Integer.parseInt(record[2]);
+				modelStats.numChoices = parseCount(record[1], "choices");
+				modelStats.numTransitions = parseCount(record[2], "transitions");
 			} else {
 				// POMDP
-				modelStats.numChoices = Integer.parseInt(record[1]);
-				modelStats.numTransitions = Integer.parseInt(record[2]);
-				modelStats.numObservations = Integer.parseInt(record[3]);
+				modelStats.numChoices = parseCount(record[1], "choices");
+				modelStats.numTransitions = parseCount(record[2], "transitions");
+				modelStats.numObservations = parseCount(record[3], "observations");
 			}
 			// Also peek at the next line to see if initial states info is provided
 			if (csv.hasNextRecord()) {
@@ -972,6 +972,19 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
 			throw new PrismException("Error detected" + expl + " at line " + transFile.toAbsoluteLine(lineNum) + " of transitions file \"" + transFile + "\"");
 		}
+	}
+
+	/**
+	 * Parse a number of states, choices, etc. from the header of a transitions file.
+	 * {@code Integer.MAX_VALUE} is not allowed, since arrays with one more element than this are needed.
+	 */
+	private static int parseCount(String s, String description) throws PrismException
+	{
+		int count = Integer.parseInt(s);
+		if (count < 0 || count == Integer.MAX_VALUE) {
+			throw new PrismException("invalid number of " + description + " " + count);
+		}
+		return count;
 	}
 
 	/**
@@ -1194,7 +1207,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			return;
 		}
 		// Otherwise extract from .sta file
-		extractStateDefinitions(statesFile, getModelInfo().getNumVars(), storeStateDefn, "# States");
+		extractStateDefinitions(statesFile, modelStats.numStates, getModelInfo().getNumVars(), storeStateDefn, "# States");
 	}
 
 	@Override
@@ -1206,18 +1219,21 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			return;
 		}
 		// Otherwise extract from .obs file
-		extractStateDefinitions(observationsFile, getModelInfo().getNumObservables(), storeObservationDefn, "# Observations");
+		extractStateDefinitions(observationsFile, modelStats.numObservations, getModelInfo().getNumObservables(), storeObservationDefn, "# Observations");
 	}
 
 	/**
 	 * Extract state definitions from a states/observables (.sta/.obs) file.
 	 * Calls {@code storeStateDefn(s, i, v)} for each state s, variable (index) i and variable value v.
 	 * @param file States/observations  (.sta/.obs) file
+	 * @param numStates Number of states/observations
 	 * @param numVars Number of variables/observables
 	 * @param storeStateDefn Consumer to store state/observation definitions
 	 */
-	private void extractStateDefinitions(FileSection file, int numVars, IOUtils.StateDefnConsumer storeStateDefn, String expectedHeader) throws PrismException
+	private void extractStateDefinitions(FileSection file, int numStates, int numVars, IOUtils.StateDefnConsumer storeStateDefn, String expectedHeader) throws PrismException
 	{
+		String type = expectedHeader.equals("# States") ? "state" : "observation";
+		BitSet found = new BitSet();
 		int lineNum = 0;
 		try (BufferedReader in = file.openBuffered()) {
 			lineNum += skipAndValidateHeader(in, expectedHeader, expectedHeader.replace("# ", "") + " file");
@@ -1229,7 +1245,12 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 					// Split into two parts
 					String[] ss = st.split(":");
 					// Determine which state this line describes
-					int s = checkStateIndex(Integer.parseInt(ss[0]), modelStats.numStates);
+					int s = Integer.parseInt(ss[0]);
+					s = type.equals("state") ? checkStateIndex(s, numStates) : checkObservationIndex(s, numStates);
+					if (found.get(s)) {
+						throw new PrismException("repeated " + type + " " + s);
+					}
+					found.set(s);
 					// Now split up middle bit and extract var info
 					ss = ss[1].substring(ss[1].indexOf('(') + 1, ss[1].indexOf(')')).split(",");
 
@@ -1249,11 +1270,14 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				st = in.readLine();
 				lineNum++;
 			}
+			if (found.cardinality() < numStates) {
+				throw new PrismException(type + " " + found.nextClearBit(0) + " is missing");
+			}
 		} catch (IOException e) {
 			throw new PrismException("File I/O error reading from \"" + file + "\"");
 		} catch (PrismException | NumberFormatException e) {
 			String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
-			throw new PrismException("Error detected" + expl + " at line " + file.toAbsoluteLine(lineNum) + " of states file \"" + file + "\"");
+			throw new PrismException("Error detected" + expl + " at line " + file.toAbsoluteLine(lineNum) + " of " + type + "s file \"" + file + "\"");
 		}
 	}
 
@@ -1275,6 +1299,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				// Lines should be 3-5 long (LTS/MDP/POMDP with/without actions)
 				checkLineSize(record, 3, 6);
 				int j = checkChoiceIndex(Integer.parseInt(record[1]));
+				if (j >= modelStats.numChoices) {
+					throw new PrismException("choice index " + j + " is too large for " + modelStats.numChoices + " choices");
+				}
 				if (j + 1 > maxNumChoices) {
 					maxNumChoices = j + 1;
 				}
@@ -1300,6 +1327,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			deadlocks = getDeadlockStates();
 			nextDeadlock = deadlocks.nextSetBit(0);
 		}
+		ImportChecks checks = new ImportChecks(getModelInfo(), modelStats.numStates, modelStats.numChoices);
+		int numTransitions = 0;
 		int lineNum = 0;
 		try (BufferedReader in = transFile.openBuffered()) {
 			lineNum += skipAndValidateHeader(in, "# Transitions", "transitions file");
@@ -1316,6 +1345,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				int s2 = checkStateIndex(Integer.parseInt(record[1]), modelStats.numStates);
 				Value v = checkValue(record[2], eval);
 				Object a = (record.length > 3) ? checkAction(record[3]) : null;
+				checkTransitionCount(++numTransitions);
+				checks.transition(s, 0);
 				// Add self-loops for any deadlock states before s
 				while (nextDeadlock != -1 && nextDeadlock < s) {
 					storeTransition.accept(nextDeadlock, nextDeadlock, eval.one(), null);
@@ -1327,6 +1358,10 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				}
 				storeTransition.accept(s, s2, v, a);
 			}
+			if (numTransitions != modelStats.numTransitions) {
+				throw new PrismException("found only " + numTransitions + " transitions, not the " + modelStats.numTransitions + " expected");
+			}
+			checks.done();
 			// Add self-loops for any remaining deadlock states
 			while (nextDeadlock != -1) {
 				storeTransition.accept(nextDeadlock, nextDeadlock, eval.one(), null);
@@ -1349,6 +1384,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			deadlocks = getDeadlockStates();
 			nextDeadlock = deadlocks.nextSetBit(0);
 		}
+		ImportChecks checks = new ImportChecks(getModelInfo(), modelStats.numStates, modelStats.numChoices);
+		int numTransitions = 0;
 		int lineNum = 0;
 		try (BufferedReader in = transFile.openBuffered()) {
 			lineNum += skipAndValidateHeader(in, "# Transitions", "transitions file");
@@ -1368,6 +1405,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				Value v = checkValue(record[3], eval);
 				int actIndex = getModelInfo().getModelType().partiallyObservable() ? 5 : 4;
 				Object a = (record.length > actIndex) ? checkAction(record[actIndex]) : null;
+				checkTransitionCount(++numTransitions);
+				checks.transition(s, i);
 				// Add self-loops for any deadlock states before s
 				while (nextDeadlock != -1 && nextDeadlock < s) {
 					storeTransition.accept(nextDeadlock, 0, nextDeadlock, eval.one(), null);
@@ -1380,6 +1419,10 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				}
 				storeTransition.accept(s, i, s2, v, a);
 			}
+			if (numTransitions != modelStats.numTransitions) {
+				throw new PrismException("found only " + numTransitions + " transitions, not the " + modelStats.numTransitions + " expected");
+			}
+			checks.done();
 			// Add self-loops for any remaining deadlock states
 			while (nextDeadlock != -1) {
 				storeTransition.accept(nextDeadlock, 0, nextDeadlock, eval.one(), null);
@@ -1402,6 +1445,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			deadlocks = getDeadlockStates();
 			nextDeadlock = deadlocks.nextSetBit(0);
 		}
+		ImportChecks checks = new ImportChecks(getModelInfo(), modelStats.numStates, modelStats.numChoices);
+		int numTransitions = 0;
 		int lineNum = 0;
 		try (BufferedReader in = transFile.openBuffered()) {
 			lineNum += skipAndValidateHeader(in, "# Transitions", "transitions file");
@@ -1418,6 +1463,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				int i = checkChoiceIndex(Integer.parseInt(record[1]));
 				int s2 = checkStateIndex(Integer.parseInt(record[2]), modelStats.numStates);
 				Object a = (record.length > 3) ? checkAction(record[3]) : null;
+				checkTransitionCount(++numTransitions);
+				checks.onlyTransition(s, i);
 				// Add self-loops for any deadlock states before s
 				while (nextDeadlock != -1 && nextDeadlock < s) {
 					storeTransition.accept(nextDeadlock, 0, nextDeadlock, null);
@@ -1426,6 +1473,10 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				// Add transition
 				storeTransition.accept(s, i, s2, a);
 			}
+			if (numTransitions != modelStats.numTransitions) {
+				throw new PrismException("found only " + numTransitions + " transitions, not the " + modelStats.numTransitions + " expected");
+			}
+			checks.done();
 			// Add self-loops for any remaining deadlock states
 			while (nextDeadlock != -1) {
 				storeTransition.accept(nextDeadlock, 0, nextDeadlock, null);
@@ -1436,6 +1487,16 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		} catch (PrismException | NumberFormatException | CsvFormatException e) {
 			String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
 			throw new PrismException("Error detected" + expl + " at line " + transFile.toAbsoluteLine(lineNum) + " of transitions file \"" + transFile + "\"");
+		}
+	}
+
+	/**
+	 * Check that the number of transitions read so far is not more than in the header.
+	 */
+	private void checkTransitionCount(int numTransitions) throws PrismException
+	{
+		if (numTransitions > modelStats.numTransitions) {
+			throw new PrismException("there are more than the expected number of transitions (" + modelStats.numTransitions + ")");
 		}
 	}
 
@@ -1468,6 +1529,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			// Skip first file (label names extracted earlier with model info)
 			lineNum += skipAndValidateHeader(in, "# Labels", "labels file");
 			String st = in.readLine();
+			lineNum++;
 			while (st != null) {
 				// Skip blank/commented lines
 				st = st.trim();
@@ -1481,7 +1543,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 							continue;
 						}
 						// Store label info
-						int i = checkLabelIndex(ss[j]);
+						int i = checkDeclaredLabelIndex(ss[j]);
 						int l = labelMap.get(i);
 						if (l == -2) {
 							if (storeDeadlock != null) {
@@ -1496,6 +1558,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				}
 				// Prepare for next iter
 				st = in.readLine();
+				lineNum++;
 			}
 
 			// If initial states were provided in .tra file, we check for consistency with .lab file
@@ -1543,7 +1606,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				// Lines should be 5-6 long (POMDP with/without actions)
 				checkLineSize(record, 5, 6);
 				int s2 = checkStateIndex(Integer.parseInt(record[2]), modelStats.numStates);
-				int o = checkStateIndex(Integer.parseInt(record[4]), modelStats.numStates);
+				int o = checkObservationIndex(Integer.parseInt(record[4]), modelStats.numObservations);
 				// Check/store observation
 				if (observations[s2] != -1 && observations[s2] != o) {
 					throw new PrismException("Conflicting observation information for state " + s2);
@@ -1627,6 +1690,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			// Skip first file (label names extracted earlier)
 			lineNum += skipAndValidateHeader(in, "# Labels", "labels file");
 			String st = in.readLine();
+			lineNum++;
 			while (st != null) {
 				// Skip blank/commented lines
 				st = st.trim();
@@ -1640,12 +1704,13 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 							continue;
 						}
 						// Store label info
-						int i = checkLabelIndex(ss[j]);
+						int i = checkDeclaredLabelIndex(ss[j]);
 						bitsets[i].set(s);
 					}
 				}
 				// Prepare for next iter
 				st = in.readLine();
+				lineNum++;
 			}
 			// Build BitSet map
 			Map<String, BitSet> map = new HashMap<>();
@@ -2124,16 +2189,39 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		if (s < 0) {
 			throw new PrismException("state index " + s + " is invalid");
 		}
-		if (s > numStates) {
-			throw new PrismException("state index " + s + " exceeds number of states");
+		if (s >= numStates) {
+			throw new PrismException("state index " + s + " is too large for " + numStates + " states");
 		}
 		return s;
+	}
+
+	protected static int checkObservationIndex(int o, int numObservations) throws PrismException
+	{
+		if (o < 0) {
+			throw new PrismException("observation index " + o + " is invalid");
+		}
+		if (o >= numObservations) {
+			throw new PrismException("observation index " + o + " is too large for " + numObservations + " observations");
+		}
+		return o;
 	}
 
 	protected static int checkChoiceIndex(int i) throws PrismException
 	{
 		if (i < 0) {
 			throw new PrismException("choice index " + i + " is invalid");
+		}
+		return i;
+	}
+
+	/**
+	 * Check a label index, including that it is one of those declared (in {@code labelMap}).
+	 */
+	private int checkDeclaredLabelIndex(String s) throws PrismException
+	{
+		int i = checkLabelIndex(s);
+		if (i >= labelMap.size()) {
+			throw new PrismException("label index " + i + " is not declared");
 		}
 		return i;
 	}

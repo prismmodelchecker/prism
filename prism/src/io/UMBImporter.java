@@ -809,6 +809,12 @@ public class UMBImporter extends ExplicitModelImporter
 			// Extract transition info
 			int[] stateChoiceOffsets = getStateOffsets();
 			BitSet deadlockStates = getDeadlockStates();
+			int[] choiceTransitionOffsets = extractIntArray(numChoices + 1, umbReader::extractChoiceBranchOffsets);
+			for (int i = 0; i <= numChoices; i++) {
+				if (choiceTransitionOffsets[i] != i) {
+					throw new PrismException("Choices of LTSs should have exactly one transition");
+				}
+			}
 			IntList transitionSuccessors = new IntArrayList(numTransitions);
 			umbReader.extractBranchTargets(l -> transitionSuccessors.add((int) l));
 

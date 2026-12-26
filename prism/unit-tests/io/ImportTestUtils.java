@@ -1,6 +1,8 @@
 package io;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.File;
@@ -216,6 +218,46 @@ public class ImportTestUtils
 			for (int i = 0; i < propertiesAndResults.length; i += 2) {
 				check(prism, (String) propertiesAndResults[i], propertiesAndResults[i + 1]);
 			}
+		} finally {
+			prism.closeDown(false);
+		}
+	}
+
+	/**
+	 * Write the text (.tra, .lab, etc.) files for a model, supplied as pairs of file extension and contents, and return an importer for them.
+	 */
+	public static ExplicitModelImporter importerForTextFiles(File dir, String... files) throws PrismException
+	{
+		File[] out = new File[4];
+		List<String> extensions = Arrays.asList("sta", "tra", "lab", "obs");
+		try {
+			for (int i = 0; i < files.length; i += 2) {
+				File file = new File(dir, "model." + files[i]);
+				Files.writeString(file.toPath(), files[i + 1]);
+				out[extensions.indexOf(files[i])] = file;
+			}
+		} catch (IOException e) {
+			throw new PrismException(e.getMessage());
+		}
+		PrismExplicitImporter importer = new PrismExplicitImporter(out[0], out[1], out[2], null, null, null);
+		if (out[3] != null) {
+			importer.setObservationsFile(out[3]);
+		}
+		return importer;
+	}
+
+	/**
+	 * Check that importing (and building) a model with the specified engine gives an error containing {@code message}.
+	 */
+	public static void checkFails(String engine, ExplicitModelImporter importer, String message) throws PrismException
+	{
+		Prism prism = createPrism(engine);
+		try {
+			PrismException e = assertThrows(PrismException.class, () -> {
+				prism.loadModelFromExplicitFiles(importer);
+				prism.buildModel();
+			});
+			assertTrue(e.getMessage().contains(message), e.getMessage());
 		} finally {
 			prism.closeDown(false);
 		}

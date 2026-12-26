@@ -246,7 +246,7 @@ public abstract class ModelExplicit<Value> implements Model<Value>, ActionListOw
 	 */
 	public void buildFromPrismExplicit(String filename) throws PrismException
 	{
-		ExplicitModelImporter modelImporter = new PrismExplicitImporter(null, new File(filename), null, null, null, ModelType.DTMC);
+		ExplicitModelImporter modelImporter = new PrismExplicitImporter(null, new File(filename), null, null, null, getModelType());
 		buildFromExplicitImport(modelImporter);
 	}
 

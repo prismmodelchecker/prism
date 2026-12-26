@@ -68,7 +68,7 @@ public interface ModelSimple<Value> extends Model<Value>
 	 */
 	default void buildFromPrismExplicit(String filename) throws PrismException
 	{
-		ExplicitModelImporter modelImporter = new PrismExplicitImporter(null, new File(filename), null, null, null, ModelType.DTMC);
+		ExplicitModelImporter modelImporter = new PrismExplicitImporter(null, new File(filename), null, null, null, getModelType());
 		buildFromExplicitImport(modelImporter);
 	}
 
