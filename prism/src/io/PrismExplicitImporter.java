@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +49,9 @@ import java.util.stream.Collectors;
 import csv.BasicReader;
 import csv.CsvFormatException;
 import csv.CsvReader;
+import explicit.DTMC;
 import explicit.DTMCSimple;
+import explicit.IntervalModel;
 import explicit.ModelExplicit;
 import explicit.NondetModel;
 import explicit.SuccessorsIterator;
@@ -1798,6 +1801,13 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				((ModelExplicit) modelLookup).buildFromExplicitImport(PrismExplicitImporter.this);
 			}
 
+			// For look-ups: the last state, and whether it has multiple transitions to some successor
+			int sLast = -1;
+			boolean parallel = false;
+			// The last state found to have a transition to each state
+			int[] lastPred = new int[transitionRewardIndexing == TransitionRewardIndexing.OFFSET ? modelStats.numStates : 0];
+			Arrays.fill(lastPred, -1);
+
 			int lineNum = 0;
 			try (BufferedReader in = file.openBuffered()) {
 				lineNum += skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
@@ -1820,17 +1830,28 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 							break;
 						case OFFSET:
 							// Need to look up transition offset from successor state
-							SuccessorsIterator it = modelLookup.getSuccessors(s);
-							int i = 0;
-							while (it.hasNext()) {
-								if (it.nextInt() == s2) {
-									storeReward.accept(s, i, v);
-									break;
+							// (and store for any repeats of the transition too, i.e., those also with the same action)
+							if (s != sLast) {
+								sLast = s;
+								parallel = false;
+								for (SuccessorsIterator it = modelLookup.getSuccessors(s); it.hasNext(); ) {
+									int succ = it.nextInt();
+									parallel |= lastPred[succ] == s;
+									lastPred[succ] = s;
 								}
-								i++;
 							}
-							if (i > modelLookup.getNumTransitions(s)) {
-								throw new PrismException("No matching transition for transition reward " + s + "->" + s2);
+							SuccessorsIterator it = modelLookup.getSuccessors(s);
+							Iterator<Object> itActions = parallel ? getMCActionsIterator(s) : null;
+							boolean found = false;
+							Object action = null;
+							for (int i = 0; it.hasNext() && (parallel || !found); i++) {
+								int succ = it.nextInt();
+								Object a = parallel ? itActions.next() : null;
+								if (succ == s2 && (!found || Objects.equals(a, action))) {
+									storeReward.accept(s, i, v);
+									found = true;
+									action = a;
+								}
 							}
 							break;
 						default:
@@ -1843,6 +1864,15 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
 				throw new PrismException("Error detected" + expl + " at line " + file.toAbsoluteLine(lineNum) + " of transition rewards file \"" + file + "\"");
 			}
+		}
+
+		/**
+		 * Get an iterator over the actions for transitions from state {@code s} in the (Markov chain) model for look-ups.
+		 */
+		private Iterator<Object> getMCActionsIterator(int s)
+		{
+			explicit.Model<?> model = modelLookup instanceof IntervalModel ? ((IntervalModel<?>) modelLookup).getIntervalModel() : modelLookup;
+			return ((DTMC<?>) model).getActionsIterator(s);
 		}
 
 		/**

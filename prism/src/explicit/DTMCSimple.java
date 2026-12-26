@@ -188,7 +188,8 @@ public class DTMCSimple<Value> extends DTMCExplicit<Value> implements ModelSimpl
 	public void buildFromExplicitImport(ExplicitModelImporter modelImporter) throws PrismException
 	{
 		initialise(modelImporter.getNumStates());
-		modelImporter.extractMCTransitions(this::setProbability, getEvaluator());
+		// Repeated transitions are kept, as in the file, so that the indices of transitions match those used for rewards
+		modelImporter.extractMCTransitions(this::addTransition, getEvaluator());
 	}
 
 	// Mutators (other)
@@ -258,6 +259,18 @@ public class DTMCSimple<Value> extends DTMCExplicit<Value> implements ModelSimpl
 		iSucc.add(j);
 		iTrans.add(prob);
 		actions.setAction(i, numSucc, action);
+		actionList.markNeedsRecomputing();
+	}
+
+	/**
+	 * Add a transition, always as a new one, i.e., even if there is already one with the same successor and action.
+	 */
+	public void addTransition(int i, int j, Value prob, Object action)
+	{
+		List<Integer> iSucc = succ.get(i);
+		iSucc.add(j);
+		trans.get(i).add(prob);
+		actions.setAction(i, iSucc.size() - 1, action);
 		actionList.markNeedsRecomputing();
 	}
 
