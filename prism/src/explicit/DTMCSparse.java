@@ -380,7 +380,8 @@ public class DTMCSparse extends DTMCExplicit<Double>
 			@Override
 			public Object next()
 			{
-				return actions == null ? null : actions[col++];
+				final int index = col++;
+				return actions == null ? null : actions[index];
 			}
 		};
 	}
