@@ -240,6 +240,13 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	//------------------------------------------------------------------------------
 
 	private final List<PrismLibrary> libraries = new ArrayList<>();
+
+	/**
+	 * The Prism object using native code (null if none). Native code stores its state globally
+	 * (e.g. there is one CUDD manager), so only one object can use it at a time.
+	 */
+	private static Prism nativeUser = null;
+
 	private static PrismParser thePrismParser = null;
 	private static boolean prismParserInUse = false;
 	private SimulatorEngine theSimulator = null;
@@ -1371,6 +1378,10 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	/**
 	 * Ensure that the native libraries are loaded and initialised,
 	 * and that any relevant settings are passed to them.
+	 * Only one Prism object can use native code at a time: if another one was doing so,
+	 * this one takes over. The other one can take over again later, but loses any model that it built
+	 * with a symbolic engine (which is rebuilt when next needed, if possible), and any symbolic results
+	 * from it that are still stored, e.g. vectors, can no longer be used.
 	 * Throws an exception if the native libraries cannot be loaded.
 	 */
 	public void useNative() throws PrismException
@@ -1379,9 +1390,31 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		// Add/initialise libraries for native code, if not already done
 		if (libraries.stream().noneMatch(JDDLibrary.class::isInstance)) {
 			addLibrary(new JDDLibrary());
+			// CUDD now belongs to this object
+			if (nativeUser != null && nativeUser != this) {
+				nativeUser.loseNative();
+			}
+			nativeUser = this;
 		}
 		if (libraries.stream().noneMatch(PrismNativeLibrary.class::isInstance)) {
 			addLibrary(new PrismNativeLibrary());
+		}
+	}
+
+	/**
+	 * Deal with another Prism object having taken over the use of native code.
+	 * Anything stored in CUDD is discarded, but not dereferenced, since CUDD is now that of the other object.
+	 */
+	private void loseNative()
+	{
+		libraries.clear();
+		for (ModelDetails details = currentModelDetails; details != null; details = details.parent) {
+			if (details.modelSymb != null) {
+				details.model = null;
+				details.modelSymb = null;
+				details.modelBuildType = null;
+				details.strategy = null;
+			}
 		}
 	}
 
@@ -1392,6 +1425,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	{
 		lib.initialise(this);
 		lib.setMainLog(mainLog);
+		lib.notifySettings(settings);
 		libraries.add(lib);
 	}
 
@@ -2582,6 +2616,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 					// No current support for building a ModelGenerator
 					// (e.g. for simulation)
 					break;
+				case BUILT_MODEL:
+					throw new PrismException("The built model that was loaded is no longer stored"
+							+ " (e.g., because another Prism object used a symbolic engine) and cannot be rebuilt");
 				default:
 					throw new PrismException("Cannot do symbolic model construction for model source " + getModelSource());
 				}
@@ -4899,7 +4936,8 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	/**
-	 * Clear up and close down.
+	 * Clear up and close down. Anything built or generated is discarded
+	 * (and symbolic results that are still stored, e.g. vectors, can no longer be used).
 	 */
 	public void closeDown()
 	{
@@ -4919,6 +4957,10 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		int numLibs = libraries.size();
 		for (int i = numLibs - 1; i >= 0; i--) {
 			libraries.get(i).closeDown(check);
+		}
+		libraries.clear();
+		if (nativeUser == this) {
+			nativeUser = null;
 		}
 	}
 
