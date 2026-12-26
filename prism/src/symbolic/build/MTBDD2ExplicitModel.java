@@ -262,13 +262,13 @@ public class MTBDD2ExplicitModel extends PrismComponent
 	{
 		// Traverse the DD to extract the rewards
 		traverseMatrixDD(rewardsSymb, mcSymb.getAllDDRowVars(), mcSymb.getAllDDColVars(), mcSymb.getODD(), (s, s2, v, a) -> {
-			// Find successor index for state s2 (from state s)
+			// Find successor index for state s2 (from state s). There can be several, for different actions:
+			// all get the same reward, since the symbolic model only stores the average for the pair of states
 			SuccessorsIterator it = mcExpl.getSuccessors(s);
 			int i = 0;
 			while (it.hasNext()) {
 				if (it.nextInt() == s2) {
 					rewardsExpl.setTransitionReward(s, i, v);
-					return;
 				}
 				i++;
 			}

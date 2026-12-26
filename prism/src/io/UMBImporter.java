@@ -766,6 +766,23 @@ public class UMBImporter extends ExplicitModelImporter
 			List<Value> transRewards = valueListFromPrimitives.valueList;
 			umbReader.extractBranchRewards(rewardIndex, valueListFromPrimitives.primitiveConsumer);
 
+			// Extract the transition info needed from UMB (just once, since it may need to be re-read from the file)
+			IntList stateTransitionOffsets;
+			if (modelLookup == null || transitionRewardIndexing == TransitionRewardIndexing.STATE) {
+				stateTransitionOffsets = new IntArrayList(numStates + 1);
+				umbReader.extractChoiceBranchOffsets(l -> stateTransitionOffsets.add((int) l));
+			} else {
+				stateTransitionOffsets = null;
+			}
+			IntList transitionSuccessors;
+			if (transitionRewardIndexing == TransitionRewardIndexing.STATE) {
+				transitionSuccessors = new IntArrayList(numTransitions);
+				umbReader.extractBranchTargets(l -> transitionSuccessors.add((int) l));
+				mergeParallelTransitionRewards(transRewards, stateTransitionOffsets, transitionSuccessors, eval);
+			} else {
+				transitionSuccessors = null;
+			}
+
 			// Convert sparse storage to reward list and store
 			// If the model has already been built and provided, use this to look for transition indexing
 			if (modelLookup != null) {
@@ -791,18 +808,8 @@ public class UMBImporter extends ExplicitModelImporter
 					}
 				}
 			}
-			// If there is no model available, we extract transition info from UMB first
+			// If there is no model available, we use the transition info from UMB
 			else {
-				IntList stateTransitionOffsets = new IntArrayList(numStates + 1);
-				umbReader.extractChoiceBranchOffsets(l -> stateTransitionOffsets.add((int) l));
-				IntList transitionSuccessors;
-				if (transitionRewardIndexing == TransitionRewardIndexing.STATE) {
-					transitionSuccessors = new IntArrayList(numTransitions);
-					umbReader.extractBranchTargets(l -> transitionSuccessors.add((int) l));
-				} else {
-					transitionSuccessors = null;
-				}
-
 				int iLo = 0, iHi = 0;
 				for (int s = 0; s < numStates; s++) {
 					iLo = iHi;
@@ -826,6 +833,46 @@ public class UMBImporter extends ExplicitModelImporter
 			}
 		} catch (UMBException e) {
 			throw new PrismException("UMB import problem: " + e.getMessage());
+		}
+	}
+
+	/**
+	 * Merge the rewards for (Markov chain) transitions between the same pair of states, with different actions,
+	 * since they cannot be stored separately if rewards are indexed by state. The first one gets the average,
+	 * weighted by probability, which preserves expected rewards, and the others get zero.
+	 * @param transRewards The rewards for all transitions (modified)
+	 * @param stateTransitionOffsets The index of the first transition for each state (plus the total number)
+	 * @param transitionSuccessors The successor states for all transitions
+	 * @param eval Evaluator for Value objects
+	 */
+	private <Value> void mergeParallelTransitionRewards(List<Value> transRewards, IntList stateTransitionOffsets, IntList transitionSuccessors, Evaluator<Value> eval) throws UMBException
+	{
+		// Probabilities are only needed (so extracted) if there are any such transitions
+		List<Value> probs = null;
+		// Index of the last transition found that was the first one to each state
+		int[] first = new int[numStates];
+		Arrays.fill(first, -1);
+		for (int s = 0; s < numStates; s++) {
+			int iLo = stateTransitionOffsets.getInt(s);
+			int iHi = stateTransitionOffsets.getInt(s + 1);
+			for (int i = iLo; i < iHi; i++) {
+				int s2 = transitionSuccessors.getInt(i);
+				int j = first[s2];
+				if (j < iLo) {
+					first[s2] = i;
+					continue;
+				}
+				if (probs == null) {
+					ValueListFromPrimitives<Value> probsFromPrimitives = new ValueListFromPrimitives<>(eval, numTransitions, umbIndex.getBranchProbabilityType());
+					probs = probsFromPrimitives.valueList;
+					umbReader.extractBranchProbabilities(probsFromPrimitives.primitiveConsumer);
+				}
+				Value prob = eval.add(probs.get(j), probs.get(i));
+				Value total = eval.add(eval.multiply(probs.get(j), transRewards.get(j)), eval.multiply(probs.get(i), transRewards.get(i)));
+				transRewards.set(j, eval.divide(total, prob));
+				transRewards.set(i, eval.zero());
+				probs.set(j, prob);
+			}
 		}
 	}
 

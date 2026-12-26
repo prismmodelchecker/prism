@@ -593,7 +593,8 @@ count_loc:
 # as are the libraries that PRISM uses; only the test classes directory is scanned for tests)
 unittests: $(JAVA_TESTS_COMPILED_STAMP)
 	# Provide Regex to match our test classes. If none is given, only certain test classes are excluded by default.
-	$(JAVA) -classpath $(PRISM_CLASSPATH) org.junit.platform.console.ConsoleLauncher --include-classname '^(Test.*|.+[.$$]Test.*|.+Tests?[.$$].+|.*Tests?)$$' --scan-classpath $(JAVA_TESTS_CLASSES_DIR) --details=summary
+	# (a few tests need native code, and are skipped if it cannot be loaded)
+	$(JAVA) -Djava.library.path=$(PRISM_LIB_DIR) -classpath $(PRISM_CLASSPATH) org.junit.platform.console.ConsoleLauncher --include-classname '^(Test.*|.+[.$$]Test.*|.+Tests?[.$$].+|.*Tests?)$$' --scan-classpath $(JAVA_TESTS_CLASSES_DIR) --details=summary
 
 # Run a single test case from the test suite (useful quick check that the build was ok)
 test:
