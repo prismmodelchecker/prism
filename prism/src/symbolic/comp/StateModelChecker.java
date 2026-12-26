@@ -1375,10 +1375,17 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		boolean filterTrue = Expression.isTrue(filter);
 		// Store some more info
 		String filterStatesString = filterTrue ? "all states" : "states satisfying filter";
-		JDDNode ddFilter = checkExpressionDD(filter,  model.getReach().copy());
+		JDDNode ddFilter;
+		try {
+			ddFilter = checkExpressionDD(filter,  model.getReach().copy());
+		} catch (PrismException e) {
+			JDD.Deref(statesOfInterest);
+			throw e;
+		}
 		StateListMTBDD statesFilter = new StateListMTBDD(ddFilter, model);
 		// Check if filter state set is empty; we treat this as an error
 		if (ddFilter.equals(JDD.ZERO)) {
+			JDD.Deref(ddFilter, statesOfInterest);
 			throw new PrismException("Filter satisfies no states");
 		}
 		// Remember whether filter is for the initial state and, if so, whether there's just one
@@ -1392,6 +1399,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			if (statesFilter.size() != 1) {
 				String s = "Filter should be satisfied in exactly 1 state";
 				s += " (but \"" + filter + "\" is true in " + statesFilter.size() + " states)";
+				JDD.Deref(ddFilter, statesOfInterest);
 				throw new PrismException(s);
 			}
 			currentFilter = new prism.Filter(Filter.FilterOperator.STATE, ODDUtils.GetIndexOfFirstFromDD(ddFilter, odd, allDDRowVars));
@@ -1422,6 +1430,9 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		if (!filterInit && !expr.isInvisible()) {
 			mainLog.println("\nStates satisfying filter " + filter + ": " + statesFilter.sizeString());
 		}
+
+		// Is the operand's vector stored in the result? (if so, it should not be cleared or modified)
+		boolean operandStored = Expression.isFilter(expr.getOperand(), FilterOperator.STORE);
 
 		// Compute result according to filter type
 		op = expr.getOperatorType();
@@ -1596,8 +1607,8 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			mainLog.println("\n" + resultExpl + ": " + resObj);
 			break;
 		case FORALL:
-			// Get access to BDD for this
-			dd = vals.convertToStateValuesMTBDD().getJDDNode();
+			// Get access to BDD for this (which is dereferenced below, so use a copy if the vector is stored in the result)
+			dd = (operandStored ? vals.deepCopy() : vals).convertToStateValuesMTBDD().getJDDNode();
 			// Check "for all" over filter, store result
 			JDD.Ref(ddFilter);
 			dd = JDD.And(dd, ddFilter);
@@ -1631,8 +1642,8 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			JDD.Deref(dd);
 			break;
 		case EXISTS:
-			// Get access to BDD for this
-			dd = vals.convertToStateValuesMTBDD().getJDDNode();
+			// Get access to BDD for this (which is dereferenced below, so use a copy if the vector is stored in the result)
+			dd = (operandStored ? vals.deepCopy() : vals).convertToStateValuesMTBDD().getJDDNode();
 			// Check "there exists" over filter
 			JDD.Ref(ddFilter);
 			dd = JDD.And(dd, ddFilter);
@@ -1717,7 +1728,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		}
 		// Clear old vector if present
 		// (and if the vector was not stored previously)
-		if (vals != null && !(Expression.isFilter(expr.getOperand(), FilterOperator.STORE))) {
+		if (vals != null && !operandStored) {
 			vals.clear();
 		}
 		// Other derefs
