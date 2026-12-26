@@ -1,6 +1,68 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
+Latest changes (up to 3c733d68)
+-----------------------------------------------------------------------------
+
+* New syntax for updates in the PRISM modelling language
+  - assignments without brackets, e.g. x'=1 & y'=2
+  - distributions as values, e.g. x' = 0.25:1 + 0.75:2
+  - uniform choice over a range, e.g. x' = unif([a..b])
+  - products and nested weighted sums of updates
+  - primed variables on right-hand sides, e.g. (x'=1) & (y'=x'+1)
+  - conditional updates (c ? u1 : u2) and tuples, e.g. (x',y') = (1,2)
+
+* Global variables can be modified by synchronising commands
+
+* Better, more consistent error reporting in model construction
+  - out-of-range variable values reported by explicit engine/simulator
+  - symbolic engines only report errors in reachable states
+    (updates, rewards, integer errors) and give the state and cause
+
+* More consistent evaluation of expressions across engines
+  - = and != on doubles follow IEEE 754 for NaN, in all engines
+  - symbolic engines follow IEEE 754 for infinity/NaN
+  - integer errors (e.g. overflow) in properties reported by symbolic engines
+  - exact/parametric engines support all functions in state expressions
+  - exact/parametric engines: fixes for <=> and for interval bounds
+
+* PTA model checking (digital clocks) improvements
+  - fixes for time bounds, property references, init...endinit and
+    system...endsystem
+  - unsupported cases that could give wrong answers are now errors,
+    e.g. strict time bounds, X operator, some uses of clocks
+  - labels in PTA models can refer to clocks
+
+* Fixes for rewards, LTL and import/export
+  - symbolic engines: fix incorrect Rmin values for MDPs with zero-reward
+    end components
+  - MDPs with identical choices, differing only in action or reward
+  - Markov chains with parallel transitions, differing only in action
+  - negative transition rewards in UMB import and UMB/DRN export
+  - symbolic engines: infinite/NaN rewards and states with the same
+    variable values are now errors in imported models
+
+* User manual: new reference material
+  - full grammar for the PRISM modelling and property languages
+  - semantics of PRISM models and of expressions
+
+* Example models
+  - simplified using new update syntax; some model variants merged
+  - fixes to zeroconf (MDP), gridworld and network (POMDP) models
+
+* Other improvements
+  - GUI: properties can be saved when they do not match the current model
+  - GUI: graph tooltips no longer round small values to 0
+  - POMDPs: fix error bounds reported for results
+
+* Various bugfixes
+
+* Development and code-level changes:
+  - new AST classes for updates (Updates, Update, UpdateElement removed)
+  - EBNF grammar generated from parser, checked in CI
+  - separate macOS CI job
+
+-----------------------------------------------------------------------------
 Version 4.12 (first released 5/12/2026)
 -----------------------------------------------------------------------------
 
