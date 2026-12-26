@@ -1074,15 +1074,20 @@ public class SimulatorEngine extends PrismComponent
 	
 	/**
 	 * Utility method for computing transition rewards for all reward structs.
+	 * The transition is specified by the index of its choice, its offset within it and its action.
 	 */
-	private void calculateTransitionRewards(State state, Object action, double[] transitionRewards) throws PrismException
+	private void calculateTransitionRewards(State state, int i, int offset, Object action, double[] transitionRewards) throws PrismException
 	{
 		int numRewardStructs = rewardGen.getNumRewardStructs();
 		for (int r = 0; r < numRewardStructs; r++) {
-			if (rewardGen.rewardStructHasTransitionRewards(r)) {
-				transitionRewards[r] = rewardGen.getStateActionReward(r, state, action, true);
-			} else {
+			if (!rewardGen.rewardStructHasTransitionRewards(r)) {
 				transitionRewards[r] = 0.0;
+			} else if (rewardGen.isTransitionRewardLookupSupported(r, RewardGenerator.TransitionRewardLookup.BY_INDEX)) {
+				// Index is for choices (nondeterministic models) or transitions (Markov chains)
+				int index = modelType.nondeterministic() ? i : modelGen.getTotalIndexOfTransition(i, offset);
+				transitionRewards[r] = rewardGen.getTransitionReward(r, state, index, true);
+			} else {
+				transitionRewards[r] = rewardGen.getStateActionReward(r, state, action, true);
 			}
 		}
 	}
@@ -1107,7 +1112,7 @@ public class SimulatorEngine extends PrismComponent
 		Object action = modelGen.getTransitionAction(i, offset);
 		String actionString = modelGen.getTransitionActionDescription(i, offset);
 		// Compute its transition rewards
-		calculateTransitionRewards(path.getCurrentState(), action, tmpTransitionRewards);
+		calculateTransitionRewards(path.getCurrentState(), i, offset, action, tmpTransitionRewards);
 		// Compute next state
 		currentState.copy(modelGen.computeTransitionTarget(i, offset));
 		// Compute observation for new state
@@ -1147,7 +1152,7 @@ public class SimulatorEngine extends PrismComponent
 		Object action = modelGen.getTransitionAction(i, offset);
 		String actionString = modelGen.getTransitionActionDescription(i, offset);
 		// Compute its transition rewards
-		calculateTransitionRewards(path.getCurrentState(), action, tmpTransitionRewards);
+		calculateTransitionRewards(path.getCurrentState(), i, offset, action, tmpTransitionRewards);
 		// Compute next state
 		currentState.copy(modelGen.computeTransitionTarget(i, offset));
 		// Compute observation for new state

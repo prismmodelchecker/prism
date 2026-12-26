@@ -1,9 +1,15 @@
 // Simulation of an imported model, where the choices in state 0 have different
-// rewards and actions.
-// All paths have the same reward for the first two steps.
+// rewards and actions, and those in state 3 have different rewards but the same action.
+// All paths have the same total reward.
 
 // RESULT: 5
 Rmax=? [ C<=2 ];
 
 // RESULT: 1
 Pmax=? [ F<=4 x=3 ];
+
+// RESULT: 16
+Rmax=? [ C<=20 ];
+
+// RESULT: 16
+Rmax=? [ F x=6 ];

@@ -1,0 +1,18 @@
+// Simulation of an imported model, where the transitions from state 1
+// have different rewards but the same action (none).
+// All paths have the same total reward.
+
+// RESULT: 7
+R=? [ F x=1 ];
+
+// RESULT: 0
+R=? [ I=2 ];
+
+// RESULT: 1
+P=? [ F x>1 ];
+
+// RESULT: 18
+R=? [ C<=3 ];
+
+// RESULT: 18
+R=? [ F x=4 ];

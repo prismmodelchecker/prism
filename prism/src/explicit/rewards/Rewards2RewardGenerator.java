@@ -26,10 +26,7 @@
 
 package explicit.rewards;
 
-import explicit.DTMC;
-import explicit.IDTMC;
 import explicit.Model;
-import explicit.NondetModel;
 import parser.State;
 import prism.Evaluator;
 import prism.PrismException;
@@ -120,6 +117,13 @@ public abstract class Rewards2RewardGenerator<Value> implements RewardGenerator<
 	}
 
 	@Override
+	public boolean isTransitionRewardLookupSupported(int r, TransitionRewardLookup lookup)
+	{
+		// Actions do not always identify a unique choice/transition
+		return lookup == TransitionRewardLookup.BY_INDEX;
+	}
+
+	@Override
 	public Value getStateReward(int r, State state, boolean allowNegative) throws PrismException
 	{
 		if (statesList == null) {
@@ -143,7 +147,7 @@ public abstract class Rewards2RewardGenerator<Value> implements RewardGenerator<
 	}
 
 	@Override
-	public Value getStateActionReward(int r, State state, Object action, boolean allowNegative) throws PrismException
+	public Value getTransitionReward(int r, State state, int i, boolean allowNegative) throws PrismException
 	{
 		if (statesList == null) {
 			throw new PrismException("Reward lookup by State not possible since state list is missing");
@@ -152,22 +156,12 @@ public abstract class Rewards2RewardGenerator<Value> implements RewardGenerator<
 		if (s == -1) {
 			throw new PrismException("Unknown state " + state);
 		}
-		return getStateActionReward(r, s, action, allowNegative);
+		return getTransitionReward(r, s, i, allowNegative);
 	}
 
 	@Override
-	public Value getStateActionReward(int r, int s, Object action, boolean allowNegative) throws PrismException
+	public Value getTransitionReward(int r, int s, int i, boolean allowNegative) throws PrismException
 	{
-		int i;
-		if (model instanceof NondetModel) {
-			i = ((NondetModel<Value>) model).getChoiceByAction(s, action);
-		} else if (model instanceof DTMC) {
-			i = ((DTMC<Value>) model).getTransitionByAction(s, action);
-		} else if (model instanceof IDTMC) {
-			i = ((IDTMC<Value>) model).getIntervalModel().getTransitionByAction(s, action);
-		} else {
-			throw new PrismException("State-action reward lookup not supported for model type " + model.getModelType() + "s");
-		}
 		Value rew = getRewardObject(r).getTransitionReward(s, i);
 		if (!allowNegative && !eval.geq(rew, eval.zero())) {
 			throw new PrismException("Reward is negative (" + rew + ") at state " + s);
