@@ -678,6 +678,15 @@ public class LTLModelChecker extends PrismComponent
 					}
 				}
 
+				// For Markov chains, there can be several transitions to the same state, with different actions.
+				// These are kept separate in the product, also because transition rewards are lifted by index.
+				Iterator<Object> iterActions = null;
+				if (modelType == ModelType.DTMC) {
+					iterActions = ((DTMC<Value>) model).getActionsIterator(s_1);
+				} else if (modelType == ModelType.IDTMC) {
+					iterActions = ((IDTMC<Value>) model).getIntervalModel().getActionsIterator(s_1);
+				}
+
 				if (!(model instanceof IntervalModel)) {
 					while (iter.hasNext()) {
 						Map.Entry<Integer, Value> e = iter.next();
@@ -687,7 +696,7 @@ public class LTLModelChecker extends PrismComponent
 
 						switch (modelType) {
 							case DTMC:
-								((DTMCSimple<Value>) prodModel).setProbability(map_1, map_2, prob);
+								((DTMCSimple<Value>) prodModel).addToProbability(map_1, map_2, prob, iterActions.next());
 								break;
 							case MDP:
 							case POMDP:
@@ -707,7 +716,7 @@ public class LTLModelChecker extends PrismComponent
 
 						switch (modelType) {
 							case IDTMC:
-								((IDTMCSimple<Value>) prodModel).setProbability(map_1, map_2, prob);
+								((IDTMCSimple<Value>) prodModel).addToProbability(map_1, map_2, prob, iterActions.next());
 								break;
 							case IMDP:
 								prodDistrIntv.set(map_2, prob);

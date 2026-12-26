@@ -186,6 +186,15 @@ public class IDTMCSimple<Value> extends ModelExplicitWrapper<Value> implements M
 		IntervalUtils.delimit(dtmc.trans.get(s), getEvaluator());
 	}
 
+	// Accessors (for Model)
+
+	@Override
+	public int getNumTransitions(int s)
+	{
+		// (there can be several transitions to the same successor, with different actions)
+		return dtmc.getNumTransitions(s);
+	}
+
 	// Accessors (for UDTMC)
 
 	@Override

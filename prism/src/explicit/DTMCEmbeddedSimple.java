@@ -245,6 +245,16 @@ public class DTMCEmbeddedSimple<Value> extends DTMCExplicit<Value>
 	}
 
 	@Override
+	public Iterator<Object> getActionsIterator(int s)
+	{
+		if (getEvaluator().isZero(exitRates.get(s))) {
+			// Just the added self-loop, with no action
+			return Collections.singletonList(null).iterator();
+		}
+		return ctmc.getActionsIterator(s);
+	}
+
+	@Override
 	public void forEachTransition(int s, TransitionConsumer<Value> c)
 	{
 		final Value er = exitRates.get(s);
