@@ -3854,6 +3854,18 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				}
 			}
 
+			// Warn about anything requested that is ignored for exact/parametric model checking
+			if (getCurrentEngine() == PrismEngine.EXACT || getCurrentEngine() == PrismEngine.PARAM) {
+				String mode = getCurrentEngine() == PrismEngine.EXACT ? "exact" : "parametric";
+				// (in strategy test mode, this is reported as part of the test)
+				if (genStrat && !testStrat && getModelType().nondeterministic()) {
+					mainLog.printWarning("Strategy generation is not supported for " + mode + " model checking, so no strategy is generated.");
+				}
+				if (storeVector) {
+					mainLog.printWarning("Storing results for all states is not supported for " + mode + " model checking, so only the result is available.");
+				}
+			}
+
 			// Create new model checker object and do model checking
 			if (getCurrentEngine() == PrismEngine.SYMBOLIC) {
 				ModelChecker mc = createModelChecker(propertiesFile);
