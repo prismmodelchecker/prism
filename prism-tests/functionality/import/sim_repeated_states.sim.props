@@ -1,0 +1,4 @@
+// As for sim_repeated_states.props, but simulation cannot tell the states apart
+
+// RESULT: Error:same variable values
+R=? [ F x=2 ];

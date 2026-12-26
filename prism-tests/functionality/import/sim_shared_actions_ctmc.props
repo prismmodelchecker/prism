@@ -1,0 +1,10 @@
+// As for sim_shared_actions_dtmc.props
+
+// RESULT: 7
+R=? [ F x=1 ];
+
+// RESULT: 18
+R=? [ F x=4 ];
+
+// RESULT: 18
+R=? [ C<=1000 ];

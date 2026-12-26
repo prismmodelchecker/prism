@@ -1,0 +1,4 @@
+// Imported model where states 1 and 2 have the same variable values
+
+// RESULT: 4
+R=? [ F x=2 ];

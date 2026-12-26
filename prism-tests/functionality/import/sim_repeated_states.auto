@@ -1,0 +1,2 @@
+-importmodel sim_repeated_states.tra,sta,trew -dtmc sim_repeated_states.props -ex
+-importmodel sim_repeated_states.tra,sta,trew -dtmc sim_repeated_states.sim.props -ex -sim
