@@ -207,7 +207,8 @@ public abstract class DefinedConstant<T>
 				}
 				if (ds == 0) throw new PrismException("Step value for constant " + name + " cannot be zero");
 				if (ds < 0) throw new PrismException("Step value for constant " + name + " must be positive");
-				if (ds > dh-dl) throw new PrismException("Step value "+ds+" for constant " + name + " is bigger than the difference between "+dl+" and "+dh);
+				// (allowing for rounding, as below, e.g. 0.5-0.4 is slightly less than 0.1)
+				if (ds > (dh-dl) + DOUBLE_PRECISION_CORRECTION * ds) throw new PrismException("Step value "+ds+" for constant " + name + " is bigger than the difference between "+dl+" and "+dh);
 			}
 		}
 		// compute num steps
