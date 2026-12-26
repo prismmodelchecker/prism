@@ -176,12 +176,7 @@ public class UMBReader
 	 */
 	public void extractStateChoiceOffsets(LongConsumer longConsumer) throws UMBException
 	{
-		if (!fileExists(UMBFormat.STATE_CHOICE_OFFSETS_FILE)) {
-			// Indices default to identities if requested when absent
-			extractDefaultLongArray(umbIndex.getNumStates() + 1, UMBFormat.BinFileDefaultValue.IDENTITY, longConsumer);
-		} else {
-			extractLongArray(UMBFormat.STATE_CHOICE_OFFSETS_FILE, umbIndex.getNumStates() + 1, longConsumer);
-		}
+		extractOffsets(UMBFormat.STATE_CHOICE_OFFSETS_FILE, UMBIndex.UMBEntity.STATES, UMBIndex.UMBEntity.CHOICES, longConsumer);
 	}
 
 	/**
@@ -235,12 +230,7 @@ public class UMBReader
 	 */
 	public void extractChoiceBranchOffsets(LongConsumer longConsumer) throws UMBException
 	{
-		if (!fileExists(UMBFormat.CHOICE_BRANCH_OFFSETS_FILE)) {
-			// Indices default to identities if requested when absent
-			extractDefaultLongArray(umbIndex.getNumChoices() + 1, UMBFormat.BinFileDefaultValue.IDENTITY, longConsumer);
-		} else {
-			extractLongArray(UMBFormat.CHOICE_BRANCH_OFFSETS_FILE, umbIndex.getNumChoices() + 1, longConsumer);
-		}
+		extractOffsets(UMBFormat.CHOICE_BRANCH_OFFSETS_FILE, UMBIndex.UMBEntity.CHOICES, UMBIndex.UMBEntity.BRANCHES, longConsumer);
 	}
 
 	/**
@@ -248,7 +238,7 @@ public class UMBReader
 	 */
 	public void extractBranchTargets(LongConsumer longConsumer) throws UMBException
 	{
-		extractLongArray(UMBFormat.BRANCH_TARGETS_FILE, umbIndex.getNumBranches(), longConsumer);
+		extractLongArray(UMBFormat.BRANCH_TARGETS_FILE, umbIndex.getNumBranches(), checkIndices(longConsumer, umbIndex.getNumStates(), "branch target"));
 	}
 
 	/**
@@ -281,7 +271,7 @@ public class UMBReader
 	public void extractChoiceActionIndices(IntConsumer intConsumer) throws UMBException
 	{
 		// ACTIONS_ANNOTATION is a string annotation but we just extract the indices here
-		extractIntAnnotation(umbIndex.actionsAnnotation, UMBIndex.UMBEntity.CHOICES, intConsumer);
+		extractIntAnnotation(umbIndex.actionsAnnotation, UMBIndex.UMBEntity.CHOICES, checkIndices(intConsumer, umbIndex.getNumChoiceActions(), "choice action"));
 	}
 
 	/**
@@ -298,7 +288,7 @@ public class UMBReader
 	public void extractBranchActionIndices(IntConsumer intConsumer) throws UMBException
 	{
 		// ACTIONS_ANNOTATION is a string annotation but we just extract the indices here
-		extractIntAnnotation(umbIndex.actionsAnnotation, UMBIndex.UMBEntity.BRANCHES, intConsumer);
+		extractIntAnnotation(umbIndex.actionsAnnotation, UMBIndex.UMBEntity.BRANCHES, checkIndices(intConsumer, umbIndex.getNumBranchActions(), "branch action"));
 	}
 
 	/**
@@ -362,7 +352,7 @@ public class UMBReader
 	 */
 	public void extractObservations(UMBIndex.UMBEntity entity, LongConsumer longConsumer) throws UMBException
 	{
-		extractLongArray(umbIndex.observationsAnnotation.getFilename(entity), umbIndex.getEntityCount(entity), longConsumer);
+		extractLongArray(umbIndex.observationsAnnotation.getFilename(entity), umbIndex.getEntityCount(entity), checkIndices(longConsumer, umbIndex.getNumObservations(), "observation"));
 	}
 
 	// Utility methods for extracting date
@@ -866,7 +856,7 @@ public class UMBReader
 			if (!type.isDefaultSize()) {
 				throw new UMBException("Non-default sized rationals are not yet supported");
 			}
-			extractLongArray(filename, sizeNew * 2, asLongConsumer(consumer));
+			extractLongArray(filename, sizeNew * 2, checkDenominators(asLongConsumer(consumer)));
 		} else {
 			throw new UMBException("Unsupported continuous numeric type " + type);
 		}
@@ -886,6 +876,44 @@ public class UMBReader
 			// Errors may occur in consumers so catch runtime exceptions here
 			throw new UMBException("Error extracting from UMB file: " + e.getMessage());
 		}
+	}
+
+	/**
+	 * Extract the offsets that map each entity of one type to a range of entities of another type, checking that they are valid.
+	 * There is one more offset than there are source entities. If the file is absent, the mapping is one-to-one.
+	 * @param filename The file storing the offsets
+	 * @param source The type of entity being mapped
+	 * @param target The type of entity being mapped to
+	 * @param longConsumer Consumer to receive the offsets
+	 */
+	private void extractOffsets(String filename, UMBIndex.UMBEntity source, UMBIndex.UMBEntity target, LongConsumer longConsumer) throws UMBException
+	{
+		long size = umbIndex.getEntityCount(source);
+		long total = umbIndex.getEntityCount(target);
+		if (!fileExists(filename)) {
+			// Indices default to identities if requested when absent
+			if (size != total) {
+				throw new UMBException("File " + filename + " is missing, but the number of " + source + " (" + size + ") differs from the number of " + target + " (" + total + ")");
+			}
+			extractDefaultLongArray(size + 1, UMBFormat.BinFileDefaultValue.IDENTITY, longConsumer);
+			return;
+		}
+		extractLongArray(filename, size + 1, new LongConsumer()
+		{
+			private long index = 0;
+			private long last = 0;
+
+			@Override
+			public void accept(long offset)
+			{
+				if (offset < last || offset > total || (index == 0 && offset != 0) || (index == size && offset != total)) {
+					throw new IllegalArgumentException("Invalid offset " + Long.toUnsignedString(offset) + " from " + source + " to " + target + " (at index " + index + "): offsets should increase from 0 to " + total);
+				}
+				last = offset;
+				index++;
+				longConsumer.accept(offset);
+			}
+		});
 	}
 
 	/**
@@ -1218,6 +1246,56 @@ public class UMBReader
 			return (LongConsumer) consumer;
 		}
 		return ((Consumer<Long>) consumer)::accept;
+	}
+
+	/**
+	 * Create a consumer that checks that indices are in the range 0,...,size-1, before passing them on.
+	 * @param type What is being indexed, for error messages
+	 */
+	private static LongConsumer checkIndices(LongConsumer longConsumer, long size, String type)
+	{
+		return l -> {
+			if (l < 0 || l >= size) {
+				throw new IllegalArgumentException("Invalid " + type + " " + Long.toUnsignedString(l) + ": it should be less than " + size);
+			}
+			longConsumer.accept(l);
+		};
+	}
+
+	/**
+	 * Create a consumer that checks that indices are in the range 0,...,size-1, before passing them on.
+	 * @param type What is being indexed, for error messages
+	 */
+	private static IntConsumer checkIndices(IntConsumer intConsumer, long size, String type)
+	{
+		return i -> {
+			if (i < 0 || i >= size) {
+				throw new IllegalArgumentException("Invalid " + type + " " + Integer.toUnsignedString(i) + ": it should be less than " + size);
+			}
+			intConsumer.accept(i);
+		};
+	}
+
+	/**
+	 * Create a consumer that checks that rationals, supplied as successive numerators/denominators,
+	 * do not have denominator zero, before passing them on.
+	 */
+	private static LongConsumer checkDenominators(LongConsumer longConsumer)
+	{
+		return new LongConsumer()
+		{
+			private boolean denominator = false;
+
+			@Override
+			public void accept(long l)
+			{
+				if (denominator && l == 0) {
+					throw new IllegalArgumentException("Rational with denominator 0");
+				}
+				denominator = !denominator;
+				longConsumer.accept(l);
+			}
+		};
 	}
 
 	// Utility classes
