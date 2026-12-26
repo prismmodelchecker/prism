@@ -280,6 +280,10 @@ prism poll2.all
 Any files can be zipped, and this will be detected by their (`.gz` or `.xz`) filename extension.
 These are decompressed automatically on import.
 
+PRISM reports an error if a file (in either format) is not valid, e.g., if there is a transition to a state that does not exist, or if a probability is negative.
+It also checks that probabilities sum to 1, allowing for some rounding;
+see [Probability/rate checks](../ConfiguringPRISM/OtherOptions.md#probchecks) for how to change this or to disable the check.
+
 ### Efficiency
 
 Please note, for PRISM's symbolic model construction/engines, which are often used by default,

@@ -1327,7 +1327,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			deadlocks = getDeadlockStates();
 			nextDeadlock = deadlocks.nextSetBit(0);
 		}
-		ImportChecks checks = new ImportChecks(getModelInfo(), modelStats.numStates, modelStats.numChoices);
+		ImportChecks<Value> checks = createChecks(modelStats.numChoices, eval);
 		int numTransitions = 0;
 		int lineNum = 0;
 		try (BufferedReader in = transFile.openBuffered()) {
@@ -1346,7 +1346,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				Value v = checkValue(record[2], eval);
 				Object a = (record.length > 3) ? checkAction(record[3]) : null;
 				checkTransitionCount(++numTransitions);
-				checks.transition(s, 0);
+				checks.transition(s, 0, v);
 				// Add self-loops for any deadlock states before s
 				while (nextDeadlock != -1 && nextDeadlock < s) {
 					storeTransition.accept(nextDeadlock, nextDeadlock, eval.one(), null);
@@ -1358,10 +1358,6 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				}
 				storeTransition.accept(s, s2, v, a);
 			}
-			if (numTransitions != modelStats.numTransitions) {
-				throw new PrismException("found only " + numTransitions + " transitions, not the " + modelStats.numTransitions + " expected");
-			}
-			checks.done();
 			// Add self-loops for any remaining deadlock states
 			while (nextDeadlock != -1) {
 				storeTransition.accept(nextDeadlock, nextDeadlock, eval.one(), null);
@@ -1373,6 +1369,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
 			throw new PrismException("Error detected" + expl + " at line " + transFile.toAbsoluteLine(lineNum) + " of transitions file \"" + transFile + "\"");
 		}
+		finishChecks(checks, numTransitions);
 	}
 
 	@Override
@@ -1384,7 +1381,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			deadlocks = getDeadlockStates();
 			nextDeadlock = deadlocks.nextSetBit(0);
 		}
-		ImportChecks checks = new ImportChecks(getModelInfo(), modelStats.numStates, modelStats.numChoices);
+		ImportChecks<Value> checks = createChecks(modelStats.numChoices, eval);
 		int numTransitions = 0;
 		int lineNum = 0;
 		try (BufferedReader in = transFile.openBuffered()) {
@@ -1406,7 +1403,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				int actIndex = getModelInfo().getModelType().partiallyObservable() ? 5 : 4;
 				Object a = (record.length > actIndex) ? checkAction(record[actIndex]) : null;
 				checkTransitionCount(++numTransitions);
-				checks.transition(s, i);
+				checks.transition(s, i, v);
 				// Add self-loops for any deadlock states before s
 				while (nextDeadlock != -1 && nextDeadlock < s) {
 					storeTransition.accept(nextDeadlock, 0, nextDeadlock, eval.one(), null);
@@ -1419,10 +1416,6 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				}
 				storeTransition.accept(s, i, s2, v, a);
 			}
-			if (numTransitions != modelStats.numTransitions) {
-				throw new PrismException("found only " + numTransitions + " transitions, not the " + modelStats.numTransitions + " expected");
-			}
-			checks.done();
 			// Add self-loops for any remaining deadlock states
 			while (nextDeadlock != -1) {
 				storeTransition.accept(nextDeadlock, 0, nextDeadlock, eval.one(), null);
@@ -1434,6 +1427,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
 			throw new PrismException("Error detected" + expl + " at line " + transFile.toAbsoluteLine(lineNum) + " of transitions file \"" + transFile + "\"");
 		}
+		finishChecks(checks, numTransitions);
 	}
 
 	@Override
@@ -1445,7 +1439,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			deadlocks = getDeadlockStates();
 			nextDeadlock = deadlocks.nextSetBit(0);
 		}
-		ImportChecks checks = new ImportChecks(getModelInfo(), modelStats.numStates, modelStats.numChoices);
+		ImportChecks<Double> checks = createChecks(modelStats.numChoices, Evaluator.forDouble());
 		int numTransitions = 0;
 		int lineNum = 0;
 		try (BufferedReader in = transFile.openBuffered()) {
@@ -1464,7 +1458,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				int s2 = checkStateIndex(Integer.parseInt(record[2]), modelStats.numStates);
 				Object a = (record.length > 3) ? checkAction(record[3]) : null;
 				checkTransitionCount(++numTransitions);
-				checks.onlyTransition(s, i);
+				checks.transition(s, i);
 				// Add self-loops for any deadlock states before s
 				while (nextDeadlock != -1 && nextDeadlock < s) {
 					storeTransition.accept(nextDeadlock, 0, nextDeadlock, null);
@@ -1473,10 +1467,6 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				// Add transition
 				storeTransition.accept(s, i, s2, a);
 			}
-			if (numTransitions != modelStats.numTransitions) {
-				throw new PrismException("found only " + numTransitions + " transitions, not the " + modelStats.numTransitions + " expected");
-			}
-			checks.done();
 			// Add self-loops for any remaining deadlock states
 			while (nextDeadlock != -1) {
 				storeTransition.accept(nextDeadlock, 0, nextDeadlock, null);
@@ -1488,6 +1478,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
 			throw new PrismException("Error detected" + expl + " at line " + transFile.toAbsoluteLine(lineNum) + " of transitions file \"" + transFile + "\"");
 		}
+		finishChecks(checks, numTransitions);
 	}
 
 	/**
@@ -1497,6 +1488,22 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 	{
 		if (numTransitions > modelStats.numTransitions) {
 			throw new PrismException("there are more than the expected number of transitions (" + modelStats.numTransitions + ")");
+		}
+	}
+
+	/**
+	 * Do the final checks after all transitions have been read.
+	 */
+	private void finishChecks(ImportChecks<?> checks, int numTransitions) throws PrismException
+	{
+		try {
+			if (numTransitions != modelStats.numTransitions) {
+				throw new PrismException("found only " + numTransitions + " transitions, not the " + modelStats.numTransitions + " expected");
+			}
+			checks.done();
+			inexactState = checks.getInexactState();
+		} catch (PrismException e) {
+			throw new PrismException("Error detected (" + e.getMessage() + ") in transitions file \"" + transFile + "\"");
 		}
 	}
 

@@ -73,11 +73,12 @@ These contain an explicit list of the transitions making up a probabilistic mode
 
 **DTMCs and CTMCs**
 
-For Markov chains the initial line takes the form "`n m`", giving the number of states (`n`) and the number of transitions (`m`). The remaining lines are of the form "`i j x`" or "`i j x a`", where `i` and `j` are the indices of the source state (row) and destination state (column) of the transition, and `x` is the probability (for a DTMC) or rate (for a CTMC) of the transition. State indices are zero-indexed (i.e. between `0` and `n-1`). Probability/rate values are written as (positive) floating point numbers (examples: `0.5`, `.5`, `5.6e-6`, `1`). `a` is optional and gives the action label for the transition. Action labels can be present for some, all or no transitions.
+For Markov chains the initial line takes the form "`n m`", giving the number of states (`n`) and the number of transitions (`m`). The remaining lines are of the form "`i j x`" or "`i j x a`", where `i` and `j` are the indices of the source state (row) and destination state (column) of the transition, and `x` is the probability (for a DTMC) or rate (for a CTMC) of the transition. State indices are zero-indexed (i.e. between `0` and `n-1`). Probability/rate values are written as (non-negative) floating point numbers (examples: `0.5`, `.5`, `5.6e-6`, `1`) or fractions (example: `1/3`). `a` is optional and gives the action label for the transition. Action labels can be present for some, all or no transitions.
 
 It is assumed that source states (rows) are in ascending order, but there is no assumption about the ordering of destination states (columns) within the transitions for each source state.
 
-For a DTMC, the probabilities for the outgoing transitions of each state should sum to 1.
+For a DTMC, the probabilities for the outgoing transitions of each state should sum to 1 (see [below](#tra-checks)).
+A state that has no transitions is a [deadlock](../RunningPRISM/LoadingAndBuildingAModel.md#deadlocks).
 
 Here is an example, for the (DTMC) PRISM model [dtmc.prism](#dtmc):
 
@@ -131,7 +132,7 @@ To clarify terminology: each *state* of the MDP contains (nondeterministic) *cho
 
 The first (non-header) line of the file take the form "`n c m`", giving the number of states (`n`), the total number of choices (`c`) and the total number of transitions (`m`). The remaining lines are of the form "`i k j x`" or "`i k j x a`", where `i` and `j` are the indices of the source state (row) and destination state (column) of the transition, `k` is the index of the choice that it belongs to, and `x` is the probability of the transition. `a` is optional and gives the action label for the choice of the transition. Action labels can be present for some, all or no states but, in slightly redundant fashion, the action labels, if present, must be the same for all transitions belonging to the same choice.
 
-State indices and choice indices are all zero-indexed. Probability values (as above) are written as (positive) floating point numbers and should sum to 1 for each choice.
+State indices and choice indices are all zero-indexed. Probability values are written as above and should sum to 1 for each choice. The choices of each state are numbered from 0, without gaps, and each has at least one transition.
 It is assumed that source states (rows) and choices within states are in ascending order, but there is no assumption about the ordering of destination states (columns) within the transitions for each choice.
 
 Here is an example, for the (MDP) PRISM model [mdp.prism](#mdp), exported without its actions
@@ -223,6 +224,17 @@ An example file is:
 8 0 8 1 3
 9 0 9 1 3
 ```
+
+<a id="tra-checks"></a>
+**Repeated transitions and checks**
+
+If a transition appears more than once, i.e., with the same source, destination, action and (for MDPs) choice, the probabilities or rates are added up. Any transitions with probability or rate 0 are ignored.
+
+PRISM reports an error when importing a file that is not valid, e.g., if there are indices that are out of range, if the numbers of choices or transitions differ from those given in the first line,
+or if probabilities or rates are negative, infinite or not numbers.
+It also checks that the probabilities of each DTMC state or MDP choice sum to 1 (so a DTMC state whose transitions all have probability 0 is an error, not a deadlock).
+Since they may have been rounded, a difference of up to 1e-5 is allowed;
+see [Probability/rate checks](../ConfiguringPRISM/OtherOptions.md#probchecks) for how to change this or to disable the check.
 
 <a id="trarows"></a>
 ## Transitions (.tra) files (row form)

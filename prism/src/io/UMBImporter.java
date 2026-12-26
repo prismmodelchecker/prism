@@ -272,14 +272,6 @@ public class UMBImporter extends ExplicitModelImporter
 		}
 	}
 
-	/**
-	 * Is a numerical value, i.e., a Double or BigRational, equal to zero?
-	 */
-	private static boolean isZeroNumber(Object v)
-	{
-		return v instanceof BigRational ? ((BigRational) v).isZero() : ((Double) v) == 0.0;
-	}
-
 	private static void findZero(boolean isZero, int size, int step, int[] count, boolean[] zero, BitSet zeros)
 	{
 		// (denominators are ignored)
@@ -608,6 +600,7 @@ public class UMBImporter extends ExplicitModelImporter
 	}
 
 	@Override
+	@SuppressWarnings("unchecked")
 	public <Value> void extractMCTransitions(IOUtils.MCTransitionConsumer<Value> storeTransition, Evaluator<Value> eval) throws PrismException
 	{
 		try {
@@ -638,29 +631,45 @@ public class UMBImporter extends ExplicitModelImporter
 				umbReader.extractBranchActionIndices(transitionActionIndices::add);
 			}
 
+			// Check transitions as they are stored
+			// (for CTMCs, we check the probabilities, before they are multiplied by the exit rates)
+			ImportChecks<Value> checks = new ImportChecks<>(getModelInfo().getModelType(), numStates, numChoices, checkSums, sumRoundOff, eval);
+
 			// Convert sparse storage to transitions and store (unless zero)
+			boolean intervals = getModelInfo().getModelType().intervals();
 			for (int s = 0; s < numStates; s++) {
+				if (ctmc && !(eval.isFinite(exitRates.get(s)) && eval.geq(exitRates.get(s), eval.zero()))) {
+					throw new PrismException("Exit rate " + exitRates.get(s) + " of state " + s + " is not valid");
+				}
+				// (if the exit rate is zero, there are no transitions, so the probabilities do not matter)
+				boolean check = !ctmc || !eval.isZero(exitRates.get(s));
 				for (int j = stateTransitionOffsets[s]; j < stateTransitionOffsets[s + 1]; j++) {
+					Value v;
+					if (intervals) {
+						v = (Value) new Interval<>(transitionProbabilities.get(2 * j), transitionProbabilities.get(2 * j + 1));
+					} else {
+						v = transitionProbabilities.get(j);
+					}
+					if (check) {
+						checks.transition(s, 0, v);
+					}
 					if (zeroTransitions.get(j)) {
 						continue;
 					}
-					Object action = hasActions ? getModelInfo().getActions().get(transitionActionIndices.getInt(j)) : firstAction;
-					if (getModelInfo().getModelType() == ModelType.IDTMC) {
-						Interval<Double> dIntv = new Interval<>((Double) transitionProbabilities.get(2 * j), (Double) transitionProbabilities.get(2 * j + 1));
-						((IOUtils.MCTransitionConsumer<Interval<Double>>) storeTransition).accept(s, transitionSuccessors.getInt(j), dIntv, action);
-					} else {
-						Value v = transitionProbabilities.get(j);
-						if (ctmc) {
-							v = eval.multiply(v, exitRates.get(s));
-						}
-						storeTransition.accept(s, transitionSuccessors.getInt(j), v, action);
+					if (ctmc) {
+						v = eval.multiply(v, exitRates.get(s));
 					}
+					Object action = hasActions ? getModelInfo().getActions().get(transitionActionIndices.getInt(j)) : firstAction;
+					storeTransition.accept(s, transitionSuccessors.getInt(j), v, action);
 				}
 				// Add self-loop for deadlocks if needed
 				if (fixdl && deadlockStates.get(s)) {
 					storeTransition.accept(s, s, eval.one(), null);
 				}
 			}
+
+			checks.done();
+			inexactState = ctmc ? -1 : checks.getInexactState();
 
 			// Transitions now extracted, so the UMB reader no longer needs to hold them
 			umbReader.releaseTransitionData();
@@ -670,6 +679,7 @@ public class UMBImporter extends ExplicitModelImporter
 	}
 
 	@Override
+	@SuppressWarnings("unchecked")
 	public <Value> void extractMDPTransitions(IOUtils.MDPTransitionConsumer<Value> storeTransition, Evaluator<Value> eval) throws PrismException
 	{
 		try {
@@ -693,29 +703,27 @@ public class UMBImporter extends ExplicitModelImporter
 				umbReader.extractChoiceActionIndices(choiceActionIndices::add);
 			}
 
-			// Convert sparse storage to transitions and store (unless zero)
+			// Convert sparse storage to transitions, check and store (unless zero)
+			ImportChecks<Value> checks = createChecks(numChoices, eval);
 			boolean intervals = getModelInfo().getModelType().intervals();
 			for (int s = 0; s < numStates; s++) {
 				for (int i = stateChoiceOffsets[s]; i < stateChoiceOffsets[s + 1]; i++) {
-					Object action = hasActions ? getModelInfo().getActions().get(choiceActionIndices.getInt(i)) : firstAction;
-					boolean empty = true;
-					for (int j = choiceTransitionOffsets.getInt(i); j < choiceTransitionOffsets.getInt(i + 1); j++) {
-						Value v = transitionProbabilities.get(intervals ? 2 * j : j);
-						Value vUpper = intervals ? transitionProbabilities.get(2 * j + 1) : v;
-						// (zero is compared to in this way since the evaluator is for intervals, if there are any)
-						if (isZeroNumber(v) && isZeroNumber(vUpper)) {
-							continue;
-						}
-						empty = false;
-						if (intervals) {
-							Interval<Value> vIntv = new Interval<>(v, vUpper);
-							((IOUtils.MDPTransitionConsumer<Interval<Value>>) storeTransition).accept(s, i - stateChoiceOffsets[s], transitionSuccessors.getInt(j), vIntv, action);
-						} else {
-							storeTransition.accept(s, i - stateChoiceOffsets[s], transitionSuccessors.getInt(j), v, action);
-						}
+					int iState = i - stateChoiceOffsets[s];
+					if (choiceTransitionOffsets.getInt(i) == choiceTransitionOffsets.getInt(i + 1)) {
+						throw new PrismException("Choice " + iState + " of state " + s + " has no transitions");
 					}
-					if (empty) {
-						throw new PrismException("Choice " + (i - stateChoiceOffsets[s]) + " of state " + s + " has no transitions with non-zero probability");
+					Object action = hasActions ? getModelInfo().getActions().get(choiceActionIndices.getInt(i)) : firstAction;
+					for (int j = choiceTransitionOffsets.getInt(i); j < choiceTransitionOffsets.getInt(i + 1); j++) {
+						Value v;
+						if (intervals) {
+							v = (Value) new Interval<>(transitionProbabilities.get(2 * j), transitionProbabilities.get(2 * j + 1));
+						} else {
+							v = transitionProbabilities.get(j);
+						}
+						checks.transition(s, iState, v);
+						if (!eval.isZero(v)) {
+							storeTransition.accept(s, iState, transitionSuccessors.getInt(j), v, action);
+						}
 					}
 				}
 				// Add self-loop for deadlocks if needed
@@ -723,6 +731,9 @@ public class UMBImporter extends ExplicitModelImporter
 					storeTransition.accept(s, 0, s, eval.one(), null);
 				}
 			}
+
+			checks.done();
+			inexactState = checks.getInexactState();
 
 			// Transitions now extracted, so the UMB reader no longer needs to hold them
 			umbReader.releaseTransitionData();
@@ -745,15 +756,11 @@ public class UMBImporter extends ExplicitModelImporter
 			IOUtils.SparseMCTransitions trans = new IOUtils.SparseMCTransitions();
 			trans.rowStarts = getStateOffsets();
 			trans.probabilities = extractDoubleArray(numTransitions, umbReader::extractBranchProbabilities);
-			// Look for any zeros/deadlocks; if there are transitions to omit or add, do this via extractMCTransitions
-			BitSet zeros = new BitSet();
-			for (int j = 0; j < numTransitions; j++) {
-				if (trans.probabilities[j] == 0.0) {
-					zeros.set(j);
-				}
-			}
-			storeDeadlocks(trans.rowStarts, zeros);
-			if (!zeros.isEmpty() || (fixdl && !deadlocks.isEmpty())) {
+			// If there are transitions to omit (zeros) or add (deadlocks), or any that are not valid,
+			// use extractMCTransitions instead, which does this and reports errors
+			storeDeadlocks(trans.rowStarts, new BitSet());
+			if (!areDistributions(trans.rowStarts, trans.probabilities) || (fixdl && !deadlocks.isEmpty())) {
+				findDeadlocks();
 				return super.extractMCTransitionsSparse();
 			}
 			trans.successors = extractIntArray(numTransitions, umbReader::extractBranchTargets);
@@ -781,15 +788,14 @@ public class UMBImporter extends ExplicitModelImporter
 			trans.rowStarts = getStateOffsets();
 			trans.choiceStarts = extractIntArray(numChoices + 1, umbReader::extractChoiceBranchOffsets);
 			trans.probabilities = extractDoubleArray(numTransitions, umbReader::extractBranchProbabilities);
-			// If there are transitions to omit (zeros) or add (deadlocks), do this via extractMDPTransitions, which also checks for empty choices
-			boolean unchanged = getDeadlockStates().isEmpty() || !fixdl;
-			for (int i = 0; i < numChoices && unchanged; i++) {
-				unchanged = trans.choiceStarts[i] < trans.choiceStarts[i + 1];
+			// If there are transitions to omit (zeros) or add (deadlocks), or any that are not valid,
+			// use extractMDPTransitions instead, which does this and reports errors
+			boolean emptyChoices = false;
+			for (int i = 0; i < numChoices; i++) {
+				emptyChoices |= trans.choiceStarts[i] == trans.choiceStarts[i + 1];
 			}
-			for (int j = 0; j < numTransitions && unchanged; j++) {
-				unchanged = trans.probabilities[j] != 0.0;
-			}
-			if (!unchanged) {
+			boolean deadlocksToFix = !getDeadlockStates().isEmpty() && fixdl;
+			if (emptyChoices || deadlocksToFix || !areDistributions(trans.choiceStarts, trans.probabilities)) {
 				return super.extractMDPTransitionsSparse();
 			}
 			trans.successors = extractIntArray(numTransitions, umbReader::extractBranchTargets);
@@ -1097,6 +1103,32 @@ public class UMBImporter extends ExplicitModelImporter
 			throw new UMBException("Expected " + size + " values but found " + count[0]);
 		}
 		return array;
+	}
+
+	/**
+	 * Check, for some probability distributions stored one after another, that all probabilities are positive
+	 * (so not zero) and finite and, if required, that they sum to 1. Empty distributions are ignored.
+	 * This does the same as {@link ImportChecks} but quickly, and without saying what is wrong.
+	 * @param starts The index of the first probability in each distribution (plus the total number)
+	 */
+	private boolean areDistributions(int[] starts, double[] probs)
+	{
+		for (int i = 0; i < starts.length - 1; i++) {
+			int jLo = starts[i];
+			int jHi = starts[i + 1];
+			double sum = 0.0;
+			for (int j = jLo; j < jHi; j++) {
+				// (written so as to detect NaN)
+				if (!(probs[j] > 0.0)) {
+					return false;
+				}
+				sum += probs[j];
+			}
+			if (checkSums ? jLo < jHi && !(Math.abs(sum - 1.0) <= sumRoundOff) : sum == Double.POSITIVE_INFINITY) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

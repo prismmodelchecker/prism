@@ -298,11 +298,11 @@ public class PrismSettings implements Observer
 			{ BOOLEAN_TYPE,		PRISM_FIX_DEADLOCKS,					"Automatically fix deadlocks",			"4.0.3",		Boolean.valueOf(true),															"",																							
 																			"Automatically fix deadlocks, where necessary, when constructing probabilistic models." },
 			{ BOOLEAN_TYPE,		PRISM_DO_PROB_CHECKS,					"Do probability/rate checks",			"2.1",			Boolean.valueOf(true),															"",																							
-																			"Perform sanity checks on model probabilities/rates when constructing probabilistic models." },
+																			"Perform sanity checks on model probabilities/rates when constructing probabilistic models. For imported models, this only affects the check that probabilities sum to 1." },
 			{ BOOLEAN_TYPE,		PRISM_BUILD_ALL,						"Build all model components",			"4.10.1",		Boolean.valueOf(false),															"",
 																			"Build and store all labels and reward structures at model construction time, rather than on demand later." },
 			{ DOUBLE_TYPE,		PRISM_SUM_ROUND_OFF,					"Probability sum threshold",					"2.1",			Double.valueOf(1.0E-5),													"0.0,",
-																			"Round-off threshold for places where doubles are summed and compared to integers (e.g. checking that probabilities sum to 1 in an update)." },							
+																			"Round-off threshold for places where doubles are summed and compared to integers (e.g. checking that probabilities sum to 1 in an imported model)." },							
 			{ BOOLEAN_TYPE,		PRISM_DO_SS_DETECTION,					"Use steady-state detection",			"2.1",			Boolean.valueOf(true),															"0,",																						
 																			"Use steady-state detection during CTMC transient probability computation." },
 			{ CHOICE_TYPE,		PRISM_SCC_METHOD,						"SCC decomposition method",				"3.2",			"Lockstep",																	"Xie-Beerel,Lockstep,SCC-Find",																
@@ -1037,7 +1037,7 @@ public class PrismSettings implements Observer
 		reg.addSwitch("nofixdl",     new FlagSwitch(() -> set(PRISM_FIX_DEADLOCKS, false)),
 			"", "Do not automatically put self-loops in deadlock states");
 		reg.addSwitch("noprobchecks", new FlagSwitch(() -> set(PRISM_DO_PROB_CHECKS, false)),
-			"", "Disable checks on model probabilities/rates");
+			"", "Disable checks on model probabilities/rates (for imported models, just that probabilities sum to 1)");
 		reg.addSwitch("buildall",    new FlagSwitch(() -> set(PRISM_BUILD_ALL, true)),
 			"", "Build/store all labels and rewards during model construction");
 
@@ -1144,7 +1144,7 @@ public class PrismSettings implements Observer
 			double d = a.nextDouble(sw);
 			if (d < 0) throw new PrismException("Invalid value for -" + sw + " switch");
 			set(PRISM_SUM_ROUND_OFF, d);
-		}, "<x>", "Set probability sum threshold [default: 1-e5]");
+		}, "<x>", "Set threshold for checking that probabilities sum to 1 in imported models [default: 1e-5]");
 		reg.addSwitch("nossdetect", new FlagSwitch(() -> set(PRISM_DO_SS_DETECTION, false)),
 			"", "Disable steady-state detection for CTMC transient computations");
 		SwitchHandler sccMethodHandler = new EnumSwitch()

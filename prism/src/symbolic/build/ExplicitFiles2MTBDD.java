@@ -140,6 +140,10 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 		// Tell importer not to fix deadlocks; we do it here
 		importer.setFixDeadlocks(false);
 
+		// Pass on settings for checks on transitions
+		importer.setCheckSums(prism.getDoProbChecks());
+		importer.setSumRoundOff(prism.getSumRoundOff());
+
 		// Build states list, if info is available
 		// (importer can handle case where it is unavailable, but we bypass this)
 		if (importer.providesStates()) {

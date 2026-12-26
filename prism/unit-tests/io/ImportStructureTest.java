@@ -57,7 +57,7 @@ public class ImportStructureTest
 		checkTransFails(engine, "found only 4 transitions, not the 6 expected", "# Transitions (DTMC)\n3 6", transitions);
 		transitions = "0 0 1 0.5\n0 0 2 0.5\n0 1 2 1\n1 0 1 1\n2 0 2 1\n";
 		checkTransFails(engine, "expected number of choices (3)", "# Transitions (MDP)\n3 3 5", transitions);
-		checkTransFails(engine, "there are 4 choices, not the expected number (6)", "# Transitions (MDP)\n3 6 5", transitions);
+		checkTransFails(engine, "There are 4 choices, not the expected number (6)", "# Transitions (MDP)\n3 6 5", transitions);
 		checkTransFails(engine, "invalid number of choices -4", "# Transitions (MDP)\n3 -4 5", transitions);
 		checkTransFails(engine, "invalid number of states -1", "# Transitions (DTMC)\n-1 4", "0 0 1\n");
 		checkTransFails(engine, "invalid number of states 2147483647", "# Transitions (DTMC)\n2147483647 1", "0 0 1\n");
@@ -69,8 +69,8 @@ public class ImportStructureTest
 	{
 		String header = "# Transitions (MDP)\n3 5 5";
 		String end = "1 0 1 1\n2 0 2 1\n";
-		checkTransFails(engine, "choice 1 of state 0 is missing", header, "0 0 1 0.5\n0 0 2 0.5\n0 2 2 1\n" + end);
-		checkTransFails(engine, "choice index", header, "0 0 1 0.5\n0 0 2 0.5\n0 2000 2 1\n" + end);
+		checkTransFails(engine, "Choice 1 of state 0 is missing", header, "0 0 1 0.5\n0 0 2 0.5\n0 2 2 1\n" + end);
+		checkTransFails(engine, "hoice index 2000", header, "0 0 1 0.5\n0 0 2 0.5\n0 2000 2 1\n" + end);
 		checkTransFails(engine, "choice index -1 is invalid", header, "0 -1 1 0.5\n0 -1 2 0.5\n0 1 2 1\n" + end);
 	}
 
@@ -111,7 +111,7 @@ public class ImportStructureTest
 	@Test
 	public void testLTS() throws PrismException
 	{
-		checkTransFails("explicit", "choice 0 of state 0 has more than one transition", "# Transitions (LTS)\n2 3 3", "0 0 1\n0 0 0\n1 0 1\n");
+		checkTransFails("explicit", "Choice 0 of state 0 has more than one transition", "# Transitions (LTS)\n2 3 3", "0 0 1\n0 0 0\n1 0 1\n");
 		checkTransFails("explicit", "Missing choice indices in state 0", "# Transitions (LTS)\n2 4 3", "0 0 1\n0 2 0\n1 0 1\n");
 	}
 

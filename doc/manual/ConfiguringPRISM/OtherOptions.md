@@ -21,7 +21,12 @@ To see how iterative numerical methods progress, the switch [`-exportiterations`
 ### Probability/rate checks
 
 By default, when constructing a model, PRISM checks that all probabilities and rates are within acceptable ranges (i.e. are between 0 and 1, or are non-negative, respectively). For DTMCs and MDPs, it also checks that the probabilities sum up to one for each command. These checks are often very useful for highlighting user modelling errors and it is strongly recommended that you keep them enabled, however if you need to disable them you can do so via option "do prob checks?" in the GUI or command-line switch [`-noprobchecks`](../Reference/CommandLineSwitches.md#noprobchecks).
-You can also change the level of precision used to check that probabilities sum to 1 using the option "Probability sum threshold" (or command-line switch [`-sumroundoff`](../Reference/CommandLineSwitches.md#sumroundoff)).
+
+Similar checks are made when [importing a model](../RunningPRISM/ImportingAndExportingModels.md#importing). Since the probabilities in a file may have been rounded, their sums are allowed to differ from 1 by up to 1e-5. You can change this using the option "Probability sum threshold" (or command-line switch [`-sumroundoff`](../Reference/CommandLineSwitches.md#sumroundoff)), e.g., `-sumroundoff 1e-3` for probabilities with only 4 digits. This does not affect the checks for models in the PRISM language, where sums can differ from 1 by at most 1e-12.
+For interval models, the lower bounds should sum to at most 1 and the upper bounds to at least 1. For CTMCs, this check only applies to UMB files, which store probabilities and exit rates separately.
+Disabling the checks, as above, means that the probabilities in imported models can have any sum. Other problems, such as negative probabilities, are still reported as errors.
+
+In [exact mode](ComputationEngines.md#exact), PRISM also displays a warning if the probabilities in an imported model do not sum to *exactly* 1, since results may then be wrong. To avoid this, export the model in exact mode too.
 
 <a id="model-checking"></a>
 ## Model checking

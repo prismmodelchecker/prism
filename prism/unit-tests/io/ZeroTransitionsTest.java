@@ -44,7 +44,7 @@ public class ZeroTransitionsTest
 		Object[] results = { "P>0 [ F x=2 ]", false, "P=? [ F x=1 ]", 1, "S=? [ x=1 ]", 1, "S=? [ \"deadlock\" ]", 1, "R=? [ F x=1 ]", 10 };
 		ExplicitModelImporter text = ImportTestUtils.importerForText(dir, "# Transitions (CTMC)\n3 4\n0 2 0.0\n0 1 4\n1 2 0e5\n2 0 0\n", "3 3\n0 2 7\n0 1 10\n1 2 5\n");
 		ImportTestUtils.check(engine, text, results);
-		UMBModel umb = new UMBModel(3, new long[] { 0, 2, 3, 4 }, new long[] { 2, 1, 2, 0 }, new double[] { 0, 1, 1, 0 }).exitRates(4, 0, 1).rewards(7, 10, 5, 0);
+		UMBModel umb = new UMBModel(3, new long[] { 0, 2, 3, 4 }, new long[] { 2, 1, 2, 0 }, new double[] { 0, 1, 1, 0 }).exitRates(4, 0, 0).rewards(7, 10, 5, 0);
 		ImportTestUtils.check(engine, umb.importer(dir), results);
 	}
 

@@ -313,7 +313,7 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 
 - <a id="fixdl"></a>`-fixdl`: Automatically put self-loops in deadlock states \[default\]
 - <a id="nofixdl"></a>`-nofixdl`: Do not automatically put self-loops in deadlock states
-- <a id="noprobchecks"></a>`-noprobchecks`: Disable checks on model probabilities/rates
+- <a id="noprobchecks"></a>`-noprobchecks`: Disable checks on model probabilities/rates (for imported models, just that probabilities sum to 1)
 - <a id="buildall"></a>`-buildall`: Build/store all labels and rewards during model construction
 
 <a id="linear-equations"></a>
@@ -376,7 +376,7 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="noprerel"></a>`-noprerel`: Do not pre-compute/use predecessor relation, e.g. for precomputation
 - <a id="fair"></a>`-fair`: Use fairness (for model checking of MDPs)
 - <a id="nofair"></a>`-nofair`: Don't use fairness (for model checking of MDPs) \[default\]
-- <a id="sumroundoff"></a>`-sumroundoff <x>`: Set probability sum threshold \[default: 1-e5\]
+- <a id="sumroundoff"></a>`-sumroundoff <x>`: Set threshold for checking that probabilities sum to 1 in imported models \[default: 1e-5\]
 - <a id="nossdetect"></a>`-nossdetect`: Disable steady-state detection for CTMC transient computations
 - <a id="sccmethod"></a>`-sccmethod <name>`: Specify (symbolic) SCC computation method (xiebeerel, lockstep, sccfind)
 

@@ -131,6 +131,10 @@ public class ExplicitFiles2Model extends PrismComponent
 	private <Value> Model<Value> doBuild(ExplicitModelImporter modelImporter, Evaluator<Value> eval) throws PrismException
 	{
 		modelImporter.setFixDeadlocks(fixdl);
+		if (settings != null) {
+			modelImporter.setCheckSums(settings.getBoolean(PrismSettings.PRISM_DO_PROB_CHECKS));
+			modelImporter.setSumRoundOff(settings.getDouble(PrismSettings.PRISM_SUM_ROUND_OFF));
+		}
 		ModelExplicit<Value> model = null;
 		ModelInfo modelInfo = modelImporter.getModelInfo();
 		boolean isDbl = eval.one() instanceof Double;
@@ -185,6 +189,10 @@ public class ExplicitFiles2Model extends PrismComponent
 			model.setActions(actions);
 		}
 		model.buildFromExplicitImport(modelImporter);
+		if (modelImporter.getInexactState() != -1) {
+			mainLog.printWarning("Probabilities in the imported model do not sum to exactly 1 (e.g., in state " + modelImporter.getInexactState() + "), so exact results may be wrong."
+					+ " They may have been rounded: export the model in exact mode to avoid this.");
+		}
 
 		if (model.getNumStates() == 0) {
 			throw new PrismNotSupportedException("Imported model has no states, not supported");

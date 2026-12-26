@@ -33,6 +33,7 @@ import parser.type.Type;
 import parser.type.TypeInt;
 import prism.Evaluator;
 import prism.ModelInfo;
+import prism.ModelType;
 import prism.PrismException;
 import prism.RewardInfo;
 
@@ -81,6 +82,53 @@ public abstract class ExplicitModelImporter
 	public void setFixDeadlocks(boolean fixdl)
 	{
 		this.fixdl = fixdl;
+	}
+
+	/** Should we check that probabilities sum to 1? */
+	protected boolean checkSums = true;
+
+	/** The largest difference from 1 allowed when checking that probabilities sum to 1 */
+	protected double sumRoundOff = 1.0e-5;
+
+	/** A state found, when extracting transitions, where probabilities sum to 1, but not exactly (or -1) */
+	protected int inexactState = -1;
+
+	/**
+	 * Specify whether to check that probabilities sum to 1, when extracting transitions.
+	 * Other checks, e.g., that they are not negative, are always done.
+	 */
+	public void setCheckSums(boolean checkSums)
+	{
+		this.checkSums = checkSums;
+	}
+
+	/**
+	 * Specify the largest difference from 1 that is allowed when checking that probabilities sum to 1.
+	 */
+	public void setSumRoundOff(double sumRoundOff)
+	{
+		this.sumRoundOff = sumRoundOff;
+	}
+
+	/**
+	 * After extracting transitions using an exact evaluator, get a state where probabilities
+	 * sum to 1, but only approximately, e.g. because they were rounded when exported.
+	 * Returns -1 if there is no such state, or if sums were not checked.
+	 */
+	public int getInexactState()
+	{
+		return inexactState;
+	}
+
+	/**
+	 * Create an object to check transitions as they are extracted.
+	 * @param numChoices The expected number of choices
+	 * @param eval Evaluator for the transition probabilities/rates
+	 */
+	protected <Value> ImportChecks<Value> createChecks(int numChoices, Evaluator<Value> eval) throws PrismException
+	{
+		ModelType modelType = getModelInfo().getModelType();
+		return new ImportChecks<>(modelType, getNumStates(), numChoices, checkSums && modelType.choicesSumToOne(), sumRoundOff, eval);
 	}
 
 	/**
