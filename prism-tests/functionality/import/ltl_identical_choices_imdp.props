@@ -1,0 +1,9 @@
+// LTL for an imported interval model where state 0 has two identical choices, which are
+// before the one with a reward, and a choice with two transitions to the same state.
+// These need to be preserved in the product with the automaton for the LTL formula.
+
+// RESULT: 5
+Rminmin=? [ F (x=2 & (X true)) ];
+
+// RESULT: 0.6
+Pmaxmax=? [ F (x=3 & (X true)) ];

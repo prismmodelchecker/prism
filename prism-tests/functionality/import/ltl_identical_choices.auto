@@ -1,0 +1,3 @@
+-importmodel ltl_identical_choices.tra,trew -mdp ltl_identical_choices.props -ex
+-importmodel ltl_identical_choices.tra,trew -mdp ltl_identical_choices.props -m
+-importmodel ltl_identical_choices_imdp.tra,trew ltl_identical_choices_imdp.props -ex
