@@ -27,6 +27,7 @@
 package explicit;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,9 @@ public class ModelModelGenerator<Value> implements ModelGenerator<Value>
 	
 	/** Index of the state current being explored */
 	private int sExplore = -1;
+	
+	/** Have we checked that states are unique? */
+	private boolean statesChecked = false;
 	
 	// Temporary storage of transitions for a state
 	
@@ -151,9 +155,32 @@ public class ModelModelGenerator<Value> implements ModelGenerator<Value>
 		return model.getStatesList().get(sInitial);
 	}
 
+	/**
+	 * Check that no two states of the model have the same variable values
+	 * (e.g., for an imported model), since states are identified by these.
+	 * Throws an exception if not.
+	 */
+	private void checkStatesUnique() throws PrismException
+	{
+		if (statesChecked) {
+			return;
+		}
+		List<State> statesList = model.getStatesList();
+		Map<State, Integer> indices = new HashMap<>();
+		int numStates = statesList.size();
+		for (int s = 0; s < numStates; s++) {
+			Integer sOther = indices.putIfAbsent(statesList.get(s), s);
+			if (sOther != null) {
+				throw new PrismException("Cannot explore a model where different states (" + sOther + " and " + s + ") have the same variable values " + statesList.get(s));
+			}
+		}
+		statesChecked = true;
+	}
+
 	@Override
 	public void exploreState(State exploreState) throws PrismException
 	{
+		checkStatesUnique();
 		// Look up index of state to explore
 		sExplore = model.getStatesList().indexOf(exploreState);
 		// Extract transitions and store 
