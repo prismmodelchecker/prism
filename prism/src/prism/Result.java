@@ -168,6 +168,9 @@ public class Result
 	
 	/**
 	 * Get the strategy (null denotes n/a).
+	 * An explicit-state one ({@link strat.StrategyExplicit}, which is what {@link Prism} currently always generates)
+	 * can still be used after other properties are checked, e.g., to compare them, but it can only be
+	 * applied (see {@link Prism#applyStrategy(Strategy)}) while the model it is for is still the built one.
 	 */
 	public Strategy<?> getStrategy()
 	{

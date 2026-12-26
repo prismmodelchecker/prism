@@ -5069,13 +5069,17 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	/**
-	 * Clear the currently stored strategy if present (free/deallocate memory etc).
+	 * Clear the currently stored strategy if present.
 	 * This resets the strategy for the current model to {@code null}.
+	 * Explicit-state strategies are not themselves cleared, since they may still be in use
+	 * (see {@link Result#getStrategy()}). Others are, to free/deallocate (native) memory.
 	 */
 	private void clearStrategy()
 	{
 		if (getStrategy() != null) {
-			getStrategy().clear();
+			if (!(getStrategy() instanceof StrategyExplicit)) {
+				getStrategy().clear();
+			}
 			setStrategy(null);
 		}
 	}
