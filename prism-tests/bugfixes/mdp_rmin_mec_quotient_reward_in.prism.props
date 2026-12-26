@@ -1,0 +1,5 @@
+// RESULT: 8
+Rmin=? [ F s=4 ];
+
+// RESULT: 8
+filter(max, Rmin=? [ F s=4 ], s=1);

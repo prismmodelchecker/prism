@@ -67,6 +67,8 @@ import symbolic.states.StateValuesMTBDD;
  * <li>Transition rewards for all state-action pairs where all successors
  *     remain in the equivalence class are set to zero as well (this is visible for the self-loops on
  *     representatives that would be deadlocks otherwise)</li>
+ * <li>For all other state-action pairs starting or ending in an equivalence class, each transition
+ *     gets the expected transition reward of the state-action pair in the original model</li>
  * </ul>
  * <br>
  * Labels attached to the original model are currently effectively stripped,
@@ -545,10 +547,22 @@ public class MDPQuotient implements ModelTransformation<NondetModel,NondetModel>
 			rewFromEC = JDD.Times(rewFromEC, JDD.Not(ecRemainingSelfLoops.copy()));
 			if (verbose) JDD.PrintMinterms(parent.getLog(), rewFromEC.copy(), "rewFromEC (5)");
 
+			// For actions from outside the ECs, transitions into an EC now go to its representative,
+			// so also attach the expected reward of each such choice to all of its successors.
+			// (Otherwise, rewards on transitions to other states of the EC would be lost.)
+			JDDNode inECCol = JDD.PermuteVariables(inEC.copy(), originalModel.getAllDDRowVars(), originalModel.getAllDDColVars());
+			JDDNode choicesToEC = JDD.ThereExists(JDD.And(originalModel.getTrans01().copy(), inECCol), originalModel.getAllDDColVars());
+			if (verbose) JDD.PrintMinterms(parent.getLog(), choicesToEC.copy(), "choicesToEC");
+			JDDNode rewToEC = JDD.Times(rew.copy(), choicesToEC.copy());
+			rewToEC = JDD.SumAbstract(JDD.Times(rewToEC, originalModel.getTrans().copy()), originalModel.getAllDDColVars());
+			if (verbose) JDD.PrintMinterms(parent.getLog(), rewToEC.copy(), "rewToEC");
+			// Rewards for all other choices are unchanged
+			JDDNode rewNotFromEC = JDD.ITE(choicesToEC, rewToEC, rew.copy());
+			if (verbose) JDD.PrintMinterms(parent.getLog(), rewNotFromEC.copy(), "rewNotFromEC");
+
 			// transformedRew is the combination of the outgoing actions from the ECs
 			// and the original actions (tagged with notTau)
-			if (verbose) JDD.PrintMinterms(parent.getLog(), rew.copy(), "trans rew");
-			JDDNode transformedRew = JDD.Apply(JDD.MAX, JDD.Times(notTau(), rew.copy()), rewFromEC);
+			JDDNode transformedRew = JDD.Apply(JDD.MAX, JDD.Times(notTau(), rewNotFromEC), rewFromEC);
 			transformedRew = JDD.Times(transformedRew, newTrans01.copy());
 			if (verbose) JDD.PrintMinterms(parent.getLog(), transformedRew.copy(), "transformedRew");
 

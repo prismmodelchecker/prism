@@ -1,0 +1,25 @@
+// Rmin with transition rewards on choices that enter a zero-reward end component,
+// solved by the symbolic engines via an MEC quotient.
+// States 2 and 3 form a zero-reward end component, whose only way out is to the target 4.
+// Choice [enter] in state 0 has reward 6 and moves to either state of the end component, or
+// to state 1, whose choice [next] has reward 8 and enters the end component in state 3.
+// The quotient used to lose the rewards on transitions to states of the end component
+// other than its representative (giving 6 from state 0 and 0 from state 1).
+// Expected: 8 from state 1, and 6 + 1/4*8 = 8 from state 0.
+
+mdp
+
+module m
+	s : [0..4] init 0;
+	[enter] s=0 -> 0.25:(s'=1) + 0.25:(s'=2) + 0.5:(s'=3);
+	[next] s=1 -> (s'=3);
+	[stay] s=2 -> (s'=3);
+	[stay] s=3 -> (s'=2);
+	[exit] s=3 -> (s'=4);
+	[done] s=4 -> true;
+endmodule
+
+rewards "r"
+	[enter] true : 6;
+	[next] true : 8;
+endrewards
