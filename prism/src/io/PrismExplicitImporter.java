@@ -118,6 +118,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 	}
 	private DeadlockInfo deadlockInfo;
 
+	// Were any transitions with probability zero found (and omitted) when extracting MDP transitions?
+	private boolean zeroTransitionsOmitted;
+
 	// Mapping from label indices in file to (non-built-in) label indices (also: -1=init, -2=deadlock)
 	private List<Integer> labelMap;
 
@@ -1140,11 +1143,13 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 	/**
 	 * Traverse the transitions file to detect any deadlock states
 	 * and then store the details in deadlockInfo.
+	 * For Markov chains, transitions with probability/rate zero are ignored.
 	 */
 	private void findDeadlocks() throws PrismException
 	{
 		// Record which states have transitions
 		BitSet statesWithTransitions = new BitSet();
+		boolean nondet = getModelInfo().getModelType().nondeterministic();
 		int lineNum = 0;
 		try (BufferedReader in = transFile.openBuffered()) {
 			lineNum += skipAndValidateHeader(in, "# Transitions", "transitions file");
@@ -1160,7 +1165,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				checkLineSize(record, 3, 6);
 				// Extract/store source state
 				int s = checkStateIndex(Integer.parseInt(record[0]), modelStats.numStates);
-				statesWithTransitions.set(s);
+				if (nondet || !isZeroString(record[2])) {
+					statesWithTransitions.set(s);
+				}
 			}
 		} catch (IOException e) {
 			throw new PrismException("File I/O error reading from \"" + transFile + "\": " + e.getMessage());
@@ -1314,7 +1321,10 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 					storeTransition.accept(nextDeadlock, nextDeadlock, eval.one(), null);
 					nextDeadlock = deadlocks.nextSetBit(nextDeadlock + 1);
 				}
-				// Add transition
+				// Add transition (unless zero)
+				if (eval.isZero(v)) {
+					continue;
+				}
 				storeTransition.accept(s, s2, v, a);
 			}
 			// Add self-loops for any remaining deadlock states
@@ -1363,7 +1373,11 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 					storeTransition.accept(nextDeadlock, 0, nextDeadlock, eval.one(), null);
 					nextDeadlock = deadlocks.nextSetBit(nextDeadlock + 1);
 				}
-				// Add transition
+				// Add transition (unless zero)
+				if (eval.isZero(v)) {
+					zeroTransitionsOmitted = true;
+					continue;
+				}
 				storeTransition.accept(s, i, s2, v, a);
 			}
 			// Add self-loops for any remaining deadlock states
@@ -1921,11 +1935,12 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 						}
 					}
 					// If possible, check that were rewards on all successors for each choice
-					// (for speed, we just check that the right number were present)
+					// (for speed, we just check that the right number were present,
+					// and not if transitions with probability zero were omitted from the model)
 					// For now, don't bother to check that the reward is the same for all s2
 					// for a given state s and index i (so the first one in the file will define it)
 					else {
-						if (modelLookup != null && modelLookup instanceof NondetModel && sLast != -1 && count != ((NondetModel<?>) modelLookup).getNumTransitions(sLast, iLast)) {
+						if (modelLookup != null && modelLookup instanceof NondetModel && sLast != -1 && !zeroTransitionsOmitted && count != ((NondetModel<?>) modelLookup).getNumTransitions(sLast, iLast)) {
 							throw new PrismException("wrong number of transition rewards in choice " + iLast + " of state " + sLast);
 						}
 						sLast = s;
@@ -2143,6 +2158,28 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		} catch (NumberFormatException e) {
 			throw new PrismException("invalid value \"" + v + "\"");
 		}
+	}
+
+	/**
+	 * Does a string, assumed to be a legal probability/rate (or interval of them), represent zero?
+	 * This is quicker than parsing it: it amounts to having no non-zero digits before any exponent or denominator.
+	 */
+	protected static boolean isZeroString(String v)
+	{
+		boolean skip = false;
+		for (int i = 0; i < v.length(); i++) {
+			char c = v.charAt(i);
+			if (c == ',') {
+				// Next bound of interval
+				skip = false;
+			} else if (c == 'e' || c == 'E' || c == '/') {
+				skip = true;
+			} else if (!skip && ((c >= '1' && c <= '9') || Character.isLetter(c))) {
+				// Non-zero digit, or a special value (e.g. NaN or Infinity)
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

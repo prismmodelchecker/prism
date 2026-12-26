@@ -381,9 +381,9 @@ public class MDPSparse extends MDPExplicit<Double>
 	public void buildFromExplicitImport(ExplicitModelImporter modelImporter) throws PrismException
 	{
 		initialise(modelImporter.getNumStates());
-		numDistrs = modelImporter.getNumChoices();
-		numTransitions = modelImporter.getNumTransitions();
 		IOUtils.SparseMDPTransitions trans = modelImporter.extractMDPTransitionsSparse();
+		numDistrs = trans.actions.length;
+		numTransitions = trans.successors.length;
 		rowStarts = trans.rowStarts;
 		choiceStarts = trans.choiceStarts;
 		cols = trans.successors;

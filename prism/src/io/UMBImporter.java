@@ -85,6 +85,13 @@ public class UMBImporter extends ExplicitModelImporter
 	private int numTransitions = 0;
 	private int numObservations = 0;
 
+	// Offsets of the transitions (Markov chains) or choices (nondeterministic models) for each state (null if not yet extracted)
+	private int[] stateOffsets;
+	// Which (Markov chain) transitions have probability/rate zero? These are omitted (null if not yet found)
+	private BitSet zeroTransitions;
+	// Which states are deadlocks, i.e., have no (non-zero) transitions? (null if not yet found)
+	private BitSet deadlocks;
+
 	// Reward info extracted from files and then stored in a BasicRewardInfo object
 	private BasicRewardInfo basicRewardInfo;
 
@@ -150,13 +157,15 @@ public class UMBImporter extends ExplicitModelImporter
 	@Override
 	public int getNumChoices() throws PrismException
 	{
-		return numChoices;
+		// Add extras if deadlocks are being fixed
+		return fixdl ? numChoices + getNumDeadlockStates() : numChoices;
 	}
 
 	@Override
 	public int getNumTransitions() throws PrismException
 	{
-		return numTransitions;
+		// Add extras if deadlocks are being fixed
+		return fixdl ? numTransitions + getNumDeadlockStates() : numTransitions;
 	}
 
 	@Override
@@ -168,15 +177,121 @@ public class UMBImporter extends ExplicitModelImporter
 	@Override
 	public BitSet getDeadlockStates() throws PrismException
 	{
-		// TODO
-		return new BitSet();
+		// Do this lazily, as needed
+		if (deadlocks == null) {
+			findDeadlocks();
+		}
+		return deadlocks;
 	}
 
 	@Override
 	public int getNumDeadlockStates() throws PrismException
 	{
-		// TODO
-		return 0;
+		return getDeadlockStates().cardinality();
+	}
+
+	/**
+	 * Get offsets, for each state, into the list of transitions (Markov chains) or choices (nondeterministic models).
+	 * These are kept, since they are also needed later to extract rewards.
+	 */
+	private int[] getStateOffsets() throws PrismException, UMBException
+	{
+		if (stateOffsets == null) {
+			int[] offsets = extractIntArray(numStates + 1, umbReader::extractStateChoiceOffsets);
+			ModelType modelType = getModelInfo().getModelType();
+			if (!modelType.nondeterministic()) {
+				int[] choiceOffsets = extractIntArray(numChoices + 1, umbReader::extractChoiceBranchOffsets);
+				for (int s = 0; s < numStates; s++) {
+					if (offsets[s + 1] - offsets[s] > 1) {
+						throw new PrismException("State " + s + " of the " + modelType + " has " + (offsets[s + 1] - offsets[s]) + " choices, not one");
+					}
+				}
+				for (int s = 0; s <= numStates; s++) {
+					offsets[s] = choiceOffsets[offsets[s]];
+				}
+			}
+			stateOffsets = offsets;
+		}
+		return stateOffsets;
+	}
+
+	/**
+	 * Find any transitions with probability/rate zero (for Markov chains)
+	 * and any deadlock states and store them in {@code zeroTransitions} and {@code deadlocks}.
+	 */
+	private void findDeadlocks() throws PrismException
+	{
+		try {
+			int[] offsets = getStateOffsets();
+			BitSet zeros = new BitSet();
+			if (!getModelInfo().getModelType().nondeterministic()) {
+				umbReader.extractBranchProbabilities(zeroFinder(umbIndex.getBranchProbabilityType(), zeros));
+				if (getModelInfo().getModelType() == ModelType.CTMC) {
+					BitSet zeroExitRates = new BitSet();
+					umbReader.extractExitRates(zeroFinder(umbIndex.getExitRateType(), zeroExitRates));
+					for (int s = zeroExitRates.nextSetBit(0); s >= 0; s = zeroExitRates.nextSetBit(s + 1)) {
+						zeros.set(offsets[s], offsets[s + 1]);
+					}
+				}
+			}
+			storeDeadlocks(offsets, zeros);
+		} catch (UMBException e) {
+			throw new PrismException("UMB import problem: " + e.getMessage());
+		}
+	}
+
+	/**
+	 * Store which transitions have probability/rate zero (for Markov chains), and the resulting deadlock states.
+	 */
+	private void storeDeadlocks(int[] offsets, BitSet zeros)
+	{
+		zeroTransitions = zeros;
+		deadlocks = new BitSet();
+		for (int s = 0; s < numStates; s++) {
+			if (zeros.nextClearBit(offsets[s]) >= offsets[s + 1]) {
+				deadlocks.set(s);
+			}
+		}
+	}
+
+	/**
+	 * Get a consumer for a sequence of numerical values extracted from a UMB file,
+	 * of the specified type, which finds the indices of those that are zero.
+	 */
+	private static Consumer<?> zeroFinder(UMBType type, BitSet zeros)
+	{
+		// Each value is one double, or the numerator and denominator of a rational, or two of these for an interval
+		int size = (type.type.isRational() ? 2 : 1) * (type.type.isInterval() ? 2 : 1);
+		int step = type.type.isRational() ? 2 : 1;
+		int[] count = new int[2]; // index of value, position within it
+		boolean[] zero = { true };
+		if (type.type.isRational()) {
+			return (it.unimi.dsi.fastutil.longs.LongConsumer) l -> findZero(l == 0, size, step, count, zero, zeros);
+		} else {
+			return (it.unimi.dsi.fastutil.doubles.DoubleConsumer) d -> findZero(d == 0.0, size, step, count, zero, zeros);
+		}
+	}
+
+	/**
+	 * Is a numerical value, i.e., a Double or BigRational, equal to zero?
+	 */
+	private static boolean isZeroNumber(Object v)
+	{
+		return v instanceof BigRational ? ((BigRational) v).isZero() : ((Double) v) == 0.0;
+	}
+
+	private static void findZero(boolean isZero, int size, int step, int[] count, boolean[] zero, BitSet zeros)
+	{
+		// (denominators are ignored)
+		zero[0] &= isZero || count[1] % step != 0;
+		if (++count[1] == size) {
+			if (zero[0]) {
+				zeros.set(count[0]);
+			}
+			count[0]++;
+			count[1] = 0;
+			zero[0] = true;
+		}
 	}
 
 	@Override
@@ -497,8 +612,8 @@ public class UMBImporter extends ExplicitModelImporter
 	{
 		try {
 			// Extract transition info
-			IntList choiceTransitionOffsets = new IntArrayList(numChoices + 1);
-			umbReader.extractChoiceBranchOffsets(l -> choiceTransitionOffsets.add((int) l));
+			int[] stateTransitionOffsets = getStateOffsets();
+			BitSet deadlockStates = getDeadlockStates();
 			IntList transitionSuccessors = new IntArrayList(numTransitions);
 			umbReader.extractBranchTargets(l -> transitionSuccessors.add((int) l));
 			ValueListFromPrimitives<Value> valueListFromPrimitives = new ValueListFromPrimitives<>(eval, numTransitions, umbIndex.getBranchProbabilityType());
@@ -523,12 +638,12 @@ public class UMBImporter extends ExplicitModelImporter
 				umbReader.extractBranchActionIndices(transitionActionIndices::add);
 			}
 
-			// Convert sparse storage to transitions and store
-			int jLo = 0, jHi = 0;
+			// Convert sparse storage to transitions and store (unless zero)
 			for (int s = 0; s < numStates; s++) {
-				jLo = jHi;
-				jHi = choiceTransitionOffsets.getInt(s + 1);
-				for (int j = jLo; j < jHi; j++) {
+				for (int j = stateTransitionOffsets[s]; j < stateTransitionOffsets[s + 1]; j++) {
+					if (zeroTransitions.get(j)) {
+						continue;
+					}
 					Object action = hasActions ? getModelInfo().getActions().get(transitionActionIndices.getInt(j)) : firstAction;
 					if (getModelInfo().getModelType() == ModelType.IDTMC) {
 						Interval<Double> dIntv = new Interval<>((Double) transitionProbabilities.get(2 * j), (Double) transitionProbabilities.get(2 * j + 1));
@@ -540,6 +655,10 @@ public class UMBImporter extends ExplicitModelImporter
 						}
 						storeTransition.accept(s, transitionSuccessors.getInt(j), v, action);
 					}
+				}
+				// Add self-loop for deadlocks if needed
+				if (fixdl && deadlockStates.get(s)) {
+					storeTransition.accept(s, s, eval.one(), null);
 				}
 			}
 
@@ -555,8 +674,8 @@ public class UMBImporter extends ExplicitModelImporter
 	{
 		try {
 			// Extract transition info
-			IntList stateChoiceOffsets = new IntArrayList(numStates + 1);
-			umbReader.extractStateChoiceOffsets(l -> stateChoiceOffsets.add((int) l));
+			int[] stateChoiceOffsets = getStateOffsets();
+			BitSet deadlockStates = getDeadlockStates();
 			IntList choiceTransitionOffsets = new IntArrayList(numChoices + 1);
 			umbReader.extractChoiceBranchOffsets(l -> choiceTransitionOffsets.add((int) l));
 			IntList transitionSuccessors = new IntArrayList(numTransitions);
@@ -574,28 +693,34 @@ public class UMBImporter extends ExplicitModelImporter
 				umbReader.extractChoiceActionIndices(choiceActionIndices::add);
 			}
 
-			// Convert sparse storage to transitions and store
-			int iLo = 0, iHi = 0;
-			int jLo = 0, jHi = 0;
+			// Convert sparse storage to transitions and store (unless zero)
+			boolean intervals = getModelInfo().getModelType().intervals();
 			for (int s = 0; s < numStates; s++) {
-				iLo = iHi;
-				iHi = stateChoiceOffsets.getInt(s + 1);
-				int iCount = 0;
-				for (int i = iLo; i < iHi; i++) {
-					jLo = jHi;
-					jHi = choiceTransitionOffsets.getInt(i + 1);
-					for (int j = jLo; j < jHi; j++) {
-						Object action = hasActions ? getModelInfo().getActions().get(choiceActionIndices.getInt(i)) : firstAction;
-						if (getModelInfo().getModelType().intervals()) {
-							Interval<Value> vIntv = new Interval<>(transitionProbabilities.get(2 * j), transitionProbabilities.get(2 * j + 1));
-							((IOUtils.MDPTransitionConsumer<Interval<Value>>) storeTransition).accept(s, iCount, transitionSuccessors.getInt(j), vIntv, action);
-						} else {
-							Value v = transitionProbabilities.get(j);
-							storeTransition.accept(s, iCount, transitionSuccessors.getInt(j), v, action);
+				for (int i = stateChoiceOffsets[s]; i < stateChoiceOffsets[s + 1]; i++) {
+					Object action = hasActions ? getModelInfo().getActions().get(choiceActionIndices.getInt(i)) : firstAction;
+					boolean empty = true;
+					for (int j = choiceTransitionOffsets.getInt(i); j < choiceTransitionOffsets.getInt(i + 1); j++) {
+						Value v = transitionProbabilities.get(intervals ? 2 * j : j);
+						Value vUpper = intervals ? transitionProbabilities.get(2 * j + 1) : v;
+						// (zero is compared to in this way since the evaluator is for intervals, if there are any)
+						if (isZeroNumber(v) && isZeroNumber(vUpper)) {
+							continue;
 						}
-
+						empty = false;
+						if (intervals) {
+							Interval<Value> vIntv = new Interval<>(v, vUpper);
+							((IOUtils.MDPTransitionConsumer<Interval<Value>>) storeTransition).accept(s, i - stateChoiceOffsets[s], transitionSuccessors.getInt(j), vIntv, action);
+						} else {
+							storeTransition.accept(s, i - stateChoiceOffsets[s], transitionSuccessors.getInt(j), v, action);
+						}
 					}
-					iCount++;
+					if (empty) {
+						throw new PrismException("Choice " + (i - stateChoiceOffsets[s]) + " of state " + s + " has no transitions with non-zero probability");
+					}
+				}
+				// Add self-loop for deadlocks if needed
+				if (fixdl && deadlockStates.get(s)) {
+					storeTransition.accept(s, 0, s, eval.one(), null);
 				}
 			}
 
@@ -610,18 +735,28 @@ public class UMBImporter extends ExplicitModelImporter
 	public IOUtils.SparseMCTransitions extractMCTransitionsSparse() throws PrismException
 	{
 		// We can extract directly from the UMB file for (double-valued) DTMCs
-		// (assuming, as for extractMCTransitions, one choice per state)
 		UMBType probType = umbIndex.getBranchProbabilityType();
-		boolean direct = getModelInfo().getModelType() == ModelType.DTMC && numChoices == numStates
+		boolean direct = getModelInfo().getModelType() == ModelType.DTMC
 				&& probType != null && probType.type.isDouble() && !probType.type.isInterval();
 		if (!direct) {
 			return super.extractMCTransitionsSparse();
 		}
 		try {
 			IOUtils.SparseMCTransitions trans = new IOUtils.SparseMCTransitions();
-			trans.rowStarts = extractIntArray(numChoices + 1, umbReader::extractChoiceBranchOffsets);
-			trans.successors = extractIntArray(numTransitions, umbReader::extractBranchTargets);
+			trans.rowStarts = getStateOffsets();
 			trans.probabilities = extractDoubleArray(numTransitions, umbReader::extractBranchProbabilities);
+			// Look for any zeros/deadlocks; if there are transitions to omit or add, do this via extractMCTransitions
+			BitSet zeros = new BitSet();
+			for (int j = 0; j < numTransitions; j++) {
+				if (trans.probabilities[j] == 0.0) {
+					zeros.set(j);
+				}
+			}
+			storeDeadlocks(trans.rowStarts, zeros);
+			if (!zeros.isEmpty() || (fixdl && !deadlocks.isEmpty())) {
+				return super.extractMCTransitionsSparse();
+			}
+			trans.successors = extractIntArray(numTransitions, umbReader::extractBranchTargets);
 			trans.actions = extractActions(numTransitions, umbReader.hasBranchActionIndices() ? umbReader::extractBranchActionIndices : null);
 			// Transitions now extracted, so the UMB reader no longer needs to hold them
 			umbReader.releaseTransitionData();
@@ -643,10 +778,21 @@ public class UMBImporter extends ExplicitModelImporter
 		}
 		try {
 			IOUtils.SparseMDPTransitions trans = new IOUtils.SparseMDPTransitions();
-			trans.rowStarts = extractIntArray(numStates + 1, umbReader::extractStateChoiceOffsets);
+			trans.rowStarts = getStateOffsets();
 			trans.choiceStarts = extractIntArray(numChoices + 1, umbReader::extractChoiceBranchOffsets);
-			trans.successors = extractIntArray(numTransitions, umbReader::extractBranchTargets);
 			trans.probabilities = extractDoubleArray(numTransitions, umbReader::extractBranchProbabilities);
+			// If there are transitions to omit (zeros) or add (deadlocks), do this via extractMDPTransitions, which also checks for empty choices
+			boolean unchanged = getDeadlockStates().isEmpty() || !fixdl;
+			for (int i = 0; i < numChoices && unchanged; i++) {
+				unchanged = trans.choiceStarts[i] < trans.choiceStarts[i + 1];
+			}
+			for (int j = 0; j < numTransitions && unchanged; j++) {
+				unchanged = trans.probabilities[j] != 0.0;
+			}
+			if (!unchanged) {
+				return super.extractMDPTransitionsSparse();
+			}
+			trans.successors = extractIntArray(numTransitions, umbReader::extractBranchTargets);
 			trans.actions = extractActions(numChoices, umbReader.hasChoiceActionIndices() ? umbReader::extractChoiceActionIndices : null);
 			// Transitions now extracted, so the UMB reader no longer needs to hold them
 			umbReader.releaseTransitionData();
@@ -661,8 +807,8 @@ public class UMBImporter extends ExplicitModelImporter
 	{
 		try {
 			// Extract transition info
-			IntList stateChoiceOffsets = new IntArrayList(numStates + 1);
-			umbReader.extractStateChoiceOffsets(l -> stateChoiceOffsets.add((int) l));
+			int[] stateChoiceOffsets = getStateOffsets();
+			BitSet deadlockStates = getDeadlockStates();
 			IntList transitionSuccessors = new IntArrayList(numTransitions);
 			umbReader.extractBranchTargets(l -> transitionSuccessors.add((int) l));
 
@@ -679,12 +825,16 @@ public class UMBImporter extends ExplicitModelImporter
 			int iLo = 0, iHi = 0;
 			for (int s = 0; s < numStates; s++) {
 				iLo = iHi;
-				iHi = stateChoiceOffsets.getInt(s + 1);
+				iHi = stateChoiceOffsets[s + 1];
 				int iCount = 0;
 				for (int i = iLo; i < iHi; i++) {
 					Object action = hasActions ? getModelInfo().getActions().get(choiceActionIndices.getInt(i)) : firstAction;
 					storeTransition.accept(s, iCount, transitionSuccessors.getInt(i), action);
 					iCount++;
+				}
+				// Add self-loop for deadlocks if needed
+				if (fixdl && deadlockStates.get(s)) {
+					storeTransition.accept(s, 0, s, null);
 				}
 			}
 
@@ -766,69 +916,41 @@ public class UMBImporter extends ExplicitModelImporter
 			List<Value> transRewards = valueListFromPrimitives.valueList;
 			umbReader.extractBranchRewards(rewardIndex, valueListFromPrimitives.primitiveConsumer);
 
-			// Extract the transition info needed from UMB (just once, since it may need to be re-read from the file)
-			IntList stateTransitionOffsets;
-			if (modelLookup == null || transitionRewardIndexing == TransitionRewardIndexing.STATE) {
-				stateTransitionOffsets = new IntArrayList(numStates + 1);
-				umbReader.extractChoiceBranchOffsets(l -> stateTransitionOffsets.add((int) l));
-			} else {
-				stateTransitionOffsets = null;
+			// Find where the transitions for each state are, and any with probability/rate zero,
+			// which are omitted from the model, so do not have an index (and their rewards are ignored)
+			int[] stateTransitionOffsets = getStateOffsets();
+			if (zeroTransitions == null) {
+				findDeadlocks();
 			}
-			IntList transitionSuccessors;
+			IntList transitionSuccessors = null;
 			if (transitionRewardIndexing == TransitionRewardIndexing.STATE) {
-				transitionSuccessors = new IntArrayList(numTransitions);
-				umbReader.extractBranchTargets(l -> transitionSuccessors.add((int) l));
+				IntList successors = new IntArrayList(numTransitions);
+				umbReader.extractBranchTargets(l -> successors.add((int) l));
+				transitionSuccessors = successors;
 				mergeParallelTransitionRewards(transRewards, stateTransitionOffsets, transitionSuccessors, eval);
-			} else {
-				transitionSuccessors = null;
 			}
 
 			// Convert sparse storage to reward list and store
-			// If the model has already been built and provided, use this to look for transition indexing
-			if (modelLookup != null) {
-				ModelAccess<Value> modelAccess = ModelAccess.wrap(modelLookup);
-				int iLo = 0, iHi = 0;
-				for (int s = 0; s < numStates; s++) {
-					iLo = iHi;
-					iHi = iLo + modelAccess.getNumTransitions(s, 0);
-					for (int i = iLo; i < iHi; i++) {
-						Value v = transRewards.get(i);
-						if (!eval.isZero(v)) {
-							switch (transitionRewardIndexing) {
-								case STATE:
-									storeReward.accept(s, modelAccess.getTransitionSuccessor(s, 0, i - iLo), v);
-									break;
-								case OFFSET:
-									storeReward.accept(s, i - iLo, v);
-									break;
-								default:
-									throw new PrismException("Unknown transition reward indexing " + transitionRewardIndexing);
-							}
+			for (int s = 0; s < numStates; s++) {
+				int i = 0;
+				for (int j = stateTransitionOffsets[s]; j < stateTransitionOffsets[s + 1]; j++) {
+					if (zeroTransitions.get(j)) {
+						continue;
+					}
+					Value v = transRewards.get(j);
+					if (!eval.isZero(v)) {
+						switch (transitionRewardIndexing) {
+							case STATE:
+								storeReward.accept(s, transitionSuccessors.getInt(j), v);
+								break;
+							case OFFSET:
+								storeReward.accept(s, i, v);
+								break;
+							default:
+								throw new PrismException("Unknown transition reward indexing " + transitionRewardIndexing);
 						}
 					}
-				}
-			}
-			// If there is no model available, we use the transition info from UMB
-			else {
-				int iLo = 0, iHi = 0;
-				for (int s = 0; s < numStates; s++) {
-					iLo = iHi;
-					iHi = stateTransitionOffsets.getInt(s + 1);
-					for (int i = iLo; i < iHi; i++) {
-						Value v = transRewards.get(i);
-						if (!eval.isZero(v)) {
-							switch (transitionRewardIndexing) {
-								case STATE:
-									storeReward.accept(s, transitionSuccessors.getInt(i), v);
-									break;
-								case OFFSET:
-									storeReward.accept(s, i - iLo, v);
-									break;
-								default:
-									throw new PrismException("Unknown transition reward indexing " + transitionRewardIndexing);
-							}
-						}
-					}
+					i++;
 				}
 			}
 		} catch (UMBException e) {
@@ -840,12 +962,13 @@ public class UMBImporter extends ExplicitModelImporter
 	 * Merge the rewards for (Markov chain) transitions between the same pair of states, with different actions,
 	 * since they cannot be stored separately if rewards are indexed by state. The first one gets the average,
 	 * weighted by probability, which preserves expected rewards, and the others get zero.
+	 * Transitions with probability zero are ignored.
 	 * @param transRewards The rewards for all transitions (modified)
 	 * @param stateTransitionOffsets The index of the first transition for each state (plus the total number)
 	 * @param transitionSuccessors The successor states for all transitions
 	 * @param eval Evaluator for Value objects
 	 */
-	private <Value> void mergeParallelTransitionRewards(List<Value> transRewards, IntList stateTransitionOffsets, IntList transitionSuccessors, Evaluator<Value> eval) throws UMBException
+	private <Value> void mergeParallelTransitionRewards(List<Value> transRewards, int[] stateTransitionOffsets, IntList transitionSuccessors, Evaluator<Value> eval) throws UMBException
 	{
 		// Probabilities are only needed (so extracted) if there are any such transitions
 		List<Value> probs = null;
@@ -853,9 +976,12 @@ public class UMBImporter extends ExplicitModelImporter
 		int[] first = new int[numStates];
 		Arrays.fill(first, -1);
 		for (int s = 0; s < numStates; s++) {
-			int iLo = stateTransitionOffsets.getInt(s);
-			int iHi = stateTransitionOffsets.getInt(s + 1);
+			int iLo = stateTransitionOffsets[s];
+			int iHi = stateTransitionOffsets[s + 1];
 			for (int i = iLo; i < iHi; i++) {
+				if (zeroTransitions.get(i)) {
+					continue;
+				}
 				int s2 = transitionSuccessors.getInt(i);
 				int j = first[s2];
 				if (j < iLo) {
@@ -890,32 +1016,12 @@ public class UMBImporter extends ExplicitModelImporter
 			umbReader.extractChoiceRewards(rewardIndex, valueListFromPrimitives.primitiveConsumer);
 
 			// Convert sparse storage to reward list and store
-			// If the model has already been built and provided, use this to look for transition indexing
-			ModelAccess<Value> modelAccess = null;
-			IntList stateChoiceOffsets;
-			if (modelLookup != null) {
-				stateChoiceOffsets = null;
-				modelAccess = ModelAccess.wrap(modelLookup);
-			}
-			// If there is no model available, we extract transition info from UMB first
-			else {
-				stateChoiceOffsets = new IntArrayList(numStates + 1);
-				umbReader.extractStateChoiceOffsets(l -> stateChoiceOffsets.add((int) l));
-			}
-
-			// Convert sparse storage to reward list and store
-			int iLo = 0, iHi = 0;
+			int[] stateChoiceOffsets = getStateOffsets();
 			for (int s = 0; s < numStates; s++) {
-				iLo = iHi;
-				if (modelLookup != null) {
-					iHi = iLo + modelAccess.getNumChoices(s);
-				} else {
-					iHi = stateChoiceOffsets.getInt(s + 1);
-				}
-				for (int i = iLo; i < iHi; i++) {
+				for (int i = stateChoiceOffsets[s]; i < stateChoiceOffsets[s + 1]; i++) {
 					Value v = transRewards.get(i);
 					if (!eval.isZero(v)) {
-						storeReward.accept(s, i - iLo, v);
+						storeReward.accept(s, i - stateChoiceOffsets[s], v);
 					}
 				}
 			}

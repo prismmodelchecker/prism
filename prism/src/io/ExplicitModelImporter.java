@@ -36,6 +36,7 @@ import prism.ModelInfo;
 import prism.PrismException;
 import prism.RewardInfo;
 
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -147,6 +148,7 @@ public abstract class ExplicitModelImporter
 
 	/**
 	 * Get the total number of transitions.
+	 * This includes any that have probability/rate zero, although these are omitted when extracting transitions.
 	 */
 	public abstract int getNumTransitions() throws PrismException;
 
@@ -217,7 +219,7 @@ public abstract class ExplicitModelImporter
 	public abstract int computeMaxNumChoices() throws PrismException;
 
 	/**
-	 * Extract the (Markov chain) transitions.
+	 * Extract the (Markov chain) transitions, omitting any that have probability/rate zero.
 	 * The transition probabilities/rates are assumed to be of type double.
 	 * @param storeTransition Function to be called for each transition
 	 */
@@ -227,7 +229,7 @@ public abstract class ExplicitModelImporter
 	}
 
 	/**
-	 * Extract the (Markov chain) transitions.
+	 * Extract the (Markov chain) transitions, omitting any that have probability/rate zero.
 	 * The transition probabilities/rates are assumed to be of type Value.
 	 * @param storeTransition Function to be called for each transition
 	 * @param eval Evaluator for Value objects
@@ -235,7 +237,7 @@ public abstract class ExplicitModelImporter
 	public abstract <Value> void extractMCTransitions(IOUtils.MCTransitionConsumer<Value> storeTransition, Evaluator<Value> eval) throws PrismException;
 
 	/**
-	 * Extract the (Markov decision process) transitions.
+	 * Extract the (Markov decision process) transitions, omitting any that have probability zero.
 	 * The transition probabilities/rates are assumed to be of type double.
 	 * @param storeTransition Function to be called for each transition
 	 */
@@ -245,7 +247,7 @@ public abstract class ExplicitModelImporter
 	}
 
 	/**
-	 * Extract the (Markov decision process) transitions.
+	 * Extract the (Markov decision process) transitions, omitting any that have probability zero.
 	 * The transition probabilities/rates are assumed to be of type Value.
 	 * @param storeTransition Function to be called for each transition
 	 * @param eval Evaluator for Value objects
@@ -272,27 +274,31 @@ public abstract class ExplicitModelImporter
 		trans.successors = new int[numTransitions];
 		trans.probabilities = new double[numTransitions];
 		trans.actions = new Object[numTransitions];
-		IOUtils.MCTransitionConsumer<Double> cons = new IOUtils.MCTransitionConsumer<>() {
-			int sLast = -1;
-			int count = 0;
-			@Override
-			public void accept(int s, int s2, Double d, Object a) throws PrismException
-			{
-				if (s < sLast) {
-					throw new PrismException("Imported states/transitions must be in ascending order");
-				}
-				if (s != sLast) {
-					trans.rowStarts[s] = count;
-					sLast = s;
-				}
-				trans.successors[count] = s2;
-				trans.probabilities[count] = d;
-				trans.actions[count] = a;
-				count++;
+		int[] last = { -1 }; // last state seen
+		int[] count = { 0 }; // number of transitions seen
+		IOUtils.MCTransitionConsumer<Double> cons = (s, s2, d, a) -> {
+			if (s < last[0]) {
+				throw new PrismException("Imported states/transitions must be in ascending order");
 			}
+			while (last[0] < s) {
+				trans.rowStarts[++last[0]] = count[0];
+			}
+			trans.successors[count[0]] = s2;
+			trans.probabilities[count[0]] = d;
+			trans.actions[count[0]] = a;
+			count[0]++;
 		};
-		trans.rowStarts[numStates] = numTransitions;
 		extractMCTransitions(cons);
+		// Complete the info for any remaining states (including the end of the last one)
+		while (last[0] < numStates) {
+			trans.rowStarts[++last[0]] = count[0];
+		}
+		// There can be fewer transitions than expected, since zeros are omitted
+		if (count[0] < numTransitions) {
+			trans.successors = Arrays.copyOf(trans.successors, count[0]);
+			trans.probabilities = Arrays.copyOf(trans.probabilities, count[0]);
+			trans.actions = Arrays.copyOf(trans.actions, count[0]);
+		}
 		return trans;
 	}
 
@@ -312,40 +318,41 @@ public abstract class ExplicitModelImporter
 		trans.successors = new int[numTransitions];
 		trans.probabilities = new double[numTransitions];
 		trans.actions = new Object[numChoices];
-		IOUtils.MDPTransitionConsumer<Double> cons = new IOUtils.MDPTransitionConsumer<>() {
-			int sLast = -1;
-			int iLast = -1;
-			int count = 0;
-			int countCh = 0;
-
-			@Override
-			public void accept(int s, int i, int s2, Double d, Object a) throws PrismException
-			{
-				if (s < sLast) {
-					throw new PrismException("Imported states/transitions must be in ascending order");
-				}
-				if (s != sLast) {
-					trans.rowStarts[s] = countCh;
-					sLast = s;
-					iLast = -1;
-				}
-				if (i < iLast) {
-					throw new PrismException("Imported states/transitions must be in ascending order");
-				}
-				if (i != iLast) {
-					trans.choiceStarts[countCh] = count;
-					trans.actions[countCh] = a;
-					countCh++;
-					iLast = i;
-				}
-				trans.successors[count] = s2;
-				trans.probabilities[count] = d;
-				count++;
+		int[] last = { -1, -1 }; // last state/choice seen
+		int[] count = { 0, 0 }; // number of choices/transitions seen
+		IOUtils.MDPTransitionConsumer<Double> cons = (s, i, s2, d, a) -> {
+			if (s < last[0] || (s == last[0] && i < last[1])) {
+				throw new PrismException("Imported states/transitions must be in ascending order");
 			}
+			while (last[0] < s) {
+				trans.rowStarts[++last[0]] = count[0];
+				last[1] = -1;
+			}
+			if (i != last[1]) {
+				trans.choiceStarts[count[0]] = count[1];
+				trans.actions[count[0]] = a;
+				count[0]++;
+				last[1] = i;
+			}
+			trans.successors[count[1]] = s2;
+			trans.probabilities[count[1]] = d;
+			count[1]++;
 		};
-		trans.rowStarts[numStates] = numChoices;
-		trans.choiceStarts[numChoices] = numTransitions;
 		extractMDPTransitions(cons);
+		// Complete the info for any remaining states/choices (including the end of the last ones)
+		while (last[0] < numStates) {
+			trans.rowStarts[++last[0]] = count[0];
+		}
+		trans.choiceStarts[count[0]] = count[1];
+		// There can be fewer choices/transitions than expected, since zeros are omitted
+		if (count[0] < numChoices) {
+			trans.choiceStarts = Arrays.copyOf(trans.choiceStarts, count[0] + 1);
+			trans.actions = Arrays.copyOf(trans.actions, count[0]);
+		}
+		if (count[1] < numTransitions) {
+			trans.successors = Arrays.copyOf(trans.successors, count[1]);
+			trans.probabilities = Arrays.copyOf(trans.probabilities, count[1]);
+		}
 		return trans;
 	}
 
