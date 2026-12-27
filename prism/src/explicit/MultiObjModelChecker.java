@@ -158,7 +158,8 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 			if (moQuery.isProbabilityObjective(i)) continue;
 			ExpressionReward exprReward = (ExpressionReward) expr.getOperand(i);
 			int r = exprReward.getRewardStructIndexByIndexObject(mc.getRewardGenerator(model), mc.getConstantValues());
-			Rewards<Double> rewards = (Rewards<Double>) mc.constructRewards(model, r);
+			// (expected rewards, so that any transition successor rewards are included)
+			Rewards<Double> rewards = (Rewards<Double>) mc.constructExpectedRewards(model, r);
 			for (LTLModelChecker.LTLProduct<MDP<Double>> product : products) {
 				rewards = rewards.liftFromModel(product);
 			}

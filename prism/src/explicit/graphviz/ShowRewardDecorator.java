@@ -84,6 +84,10 @@ public class ShowRewardDecorator<Value> implements Decorator
 
 	/**
 	 * Decorate choice edge by appending transition reward to transition label.
+	 * <br>
+	 * Note: this labels one edge per choice, not per successor, so it does not reflect
+	 * transition successor rewards (see {@link Rewards#getTransitionSuccReward}) -
+	 * only the transition reward for the choice is shown.
 	 */
 	@Override
 	public Decoration decorateTransition(int state, int choice, Decoration d)

@@ -58,8 +58,10 @@ public interface RewardGenerator<Value> extends RewardInfo
 	/**
 	 * Mechanisms for identifying a transition when querying transition rewards by state
 	 * (i.e., for {@link RewardLookup#BY_STATE} or {@link RewardLookup#BY_STATE_INDEX}):
-	 * either by its action label, using {@code getStateActionReward(...)},
-	 * or by its index, using {@code getTransitionReward(...)}.
+	 * either by its action label, using {@code getStateActionReward(...)}
+	 * (and {@code getStateActionStateReward(...)}, with the successor state),
+	 * or by its index, using {@code getTransitionReward(...)}
+	 * (and {@code getTransitionSuccReward(...)}, with the index of the successor).
 	 */
 	public enum TransitionRewardLookup { BY_ACTION, BY_INDEX };
 	
@@ -212,6 +214,89 @@ public interface RewardGenerator<Value> extends RewardInfo
 	}
 
 	/**
+	 * Get the state-action-state reward of the {@code r}th reward structure for a transition
+	 * from state {@code state}, with action {@code action}, to successor state {@code nextState}
+	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
+	 * This is the part of the reward for the transition that depends on the successor state:
+	 * the total reward for the transition is this plus
+	 * the state-action reward {@link #getStateActionReward(int, State, Object)}.
+	 * Only available if {@link #isRewardLookupSupported(int, RewardLookup)} returns true for {@code RewardLookup.BY_STATE}
+	 * and {@link #isTransitionRewardLookupSupported(int, TransitionRewardLookup)} returns true for {@code TransitionRewardLookup.BY_ACTION}.
+	 * Reward structures with such rewards should be indicated by implementing
+	 * the method {@link #rewardStructHasTransitionSuccRewards(int)};
+	 * this method is only called for those reward structures.
+	 * @param r The index of the reward structure to use
+	 * @param state The state in which to evaluate the rewards
+	 * @param action The outgoing action label
+	 * @param nextState The successor state
+	 */
+	public default Value getStateActionStateReward(int r, State state, Object action, State nextState) throws PrismException
+	{
+		return getStateActionStateReward(r, state, action, nextState, false);
+	}
+
+	/**
+	 * Get the state-action-state reward of the {@code r}th reward structure for a transition
+	 * from state {@code state}, with action {@code action}, to successor state {@code nextState}
+	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
+	 * This is the part of the reward for the transition that depends on the successor state:
+	 * the total reward for the transition is this plus
+	 * the state-action reward {@link #getStateActionReward(int, State, Object, boolean)}.
+	 * Only available if {@link #isRewardLookupSupported(int, RewardLookup)} returns true for {@code RewardLookup.BY_STATE}
+	 * and {@link #isTransitionRewardLookupSupported(int, TransitionRewardLookup)} returns true for {@code TransitionRewardLookup.BY_ACTION}.
+	 * Reward structures with such rewards should be indicated by implementing
+	 * the method {@link #rewardStructHasTransitionSuccRewards(int)};
+	 * this method is only called for those reward structures.
+	 * @param r The index of the reward structure to use
+	 * @param state The state in which to evaluate the rewards
+	 * @param action The outgoing action label
+	 * @param nextState The successor state
+	 * @param allowNegative Whether to allow negative rewards
+	 */
+	public default Value getStateActionStateReward(int r, State state, Object action, State nextState, boolean allowNegative) throws PrismException
+	{
+		// Default implementation: error if not supported, or bad index
+		if (!isRewardLookupSupported(r, RewardLookup.BY_STATE)) {
+			throw new PrismException("Reward lookup by State not supported");
+		}
+		if (r < 0 || r >= getNumRewardStructs()) {
+			throw new PrismException("Invalid reward index " + r);
+		}
+		if (!isTransitionRewardLookupSupported(r, TransitionRewardLookup.BY_ACTION)) {
+			throw new PrismNotSupportedException("State-action-state reward lookup by action not supported");
+		}
+		// Otherwise, if reward is not defined, that's an error
+		throw new PrismException("State-action-state reward has not been defined");
+	}
+
+	/**
+	 * Get the transition successor reward of the {@code r}th reward structure
+	 * for state {@code state}, choice index {@code i} and successor index {@code offset}
+	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
+	 * This is the part of the reward for the transition that depends on the successor state:
+	 * the total reward for the transition is this plus
+	 * the transition reward {@link #getTransitionReward(int, State, int, boolean)}.
+	 * As for {@link Rewards#getTransitionSuccReward(int, int, int)}, this is only for nondeterministic models:
+	 * for Markov chains, the index {@code i} used for transition rewards already identifies the successor.
+	 * The ordering is that of the model or {@link ModelGenerator} that the rewards accompany.
+	 * Only available if {@link #isRewardLookupSupported(int, RewardLookup)} returns true for {@code RewardLookup.BY_STATE}
+	 * and {@link #isTransitionRewardLookupSupported(int, TransitionRewardLookup)} returns true for {@code TransitionRewardLookup.BY_INDEX}.
+	 * Reward structures with such rewards should be indicated by implementing
+	 * the method {@link #rewardStructHasTransitionSuccRewards(int)};
+	 * this method is only called for those reward structures.
+	 * @param r The index of the reward structure to use
+	 * @param state The state in which to evaluate the rewards
+	 * @param i The index of the choice
+	 * @param offset The index of the successor within the choice
+	 * @param allowNegative Whether to allow negative rewards
+	 */
+	public default Value getTransitionSuccReward(int r, State state, int i, int offset, boolean allowNegative) throws PrismException
+	{
+		// Default implementation: not supported
+		throw new PrismNotSupportedException("Transition successor reward lookup by index not supported");
+	}
+
+	/**
 	 * Get the state reward of the {@code r}th reward structure for state {@code s}
 	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
 	 * Only available if {@link #isRewardLookupSupported(int, RewardLookup)} returns true for {@code RewardLookup.BY_STATE_INDEX)}.
@@ -311,6 +396,89 @@ public interface RewardGenerator<Value> extends RewardInfo
 	{
 		// Default implementation: not supported
 		throw new PrismNotSupportedException("Transition reward lookup by index not supported");
+	}
+
+	/**
+	 * Get the state-action-state reward of the {@code r}th reward structure for a transition
+	 * from state {@code s}, with action {@code action}, to successor state {@code s2}
+	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
+	 * This is the part of the reward for the transition that depends on the successor state:
+	 * the total reward for the transition is this plus
+	 * the state-action reward {@link #getStateActionReward(int, int, Object)}.
+	 * Only available if {@link #isRewardLookupSupported(int, RewardLookup)} returns true for {@code RewardLookup.BY_STATE_INDEX}
+	 * and {@link #isTransitionRewardLookupSupported(int, TransitionRewardLookup)} returns true for {@code TransitionRewardLookup.BY_ACTION}.
+	 * Reward structures with such rewards should be indicated by implementing
+	 * the method {@link #rewardStructHasTransitionSuccRewards(int)};
+	 * this method is only called for those reward structures.
+	 * @param r The index of the reward structure to use
+	 * @param s The index of the state in which to evaluate the rewards
+	 * @param action The outgoing action label
+	 * @param s2 The index of the successor state
+	 */
+	public default Value getStateActionStateReward(int r, int s, Object action, int s2) throws PrismException
+	{
+		return getStateActionStateReward(r, s, action, s2, false);
+	}
+
+	/**
+	 * Get the state-action-state reward of the {@code r}th reward structure for a transition
+	 * from state {@code s}, with action {@code action}, to successor state {@code s2}
+	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
+	 * This is the part of the reward for the transition that depends on the successor state:
+	 * the total reward for the transition is this plus
+	 * the state-action reward {@link #getStateActionReward(int, int, Object, boolean)}.
+	 * Only available if {@link #isRewardLookupSupported(int, RewardLookup)} returns true for {@code RewardLookup.BY_STATE_INDEX}
+	 * and {@link #isTransitionRewardLookupSupported(int, TransitionRewardLookup)} returns true for {@code TransitionRewardLookup.BY_ACTION}.
+	 * Reward structures with such rewards should be indicated by implementing
+	 * the method {@link #rewardStructHasTransitionSuccRewards(int)};
+	 * this method is only called for those reward structures.
+	 * @param r The index of the reward structure to use
+	 * @param s The index of the state in which to evaluate the rewards
+	 * @param action The outgoing action label
+	 * @param s2 The index of the successor state
+	 * @param allowNegative Whether to allow negative rewards
+	 */
+	public default Value getStateActionStateReward(int r, int s, Object action, int s2, boolean allowNegative) throws PrismException
+	{
+		// Default implementation: error if not supported, or bad index
+		if (!isRewardLookupSupported(r, RewardLookup.BY_STATE_INDEX)) {
+			throw new PrismException("Reward lookup by state index not supported");
+		}
+		if (r < 0 || r >= getNumRewardStructs()) {
+			throw new PrismException("Invalid reward index " + r);
+		}
+		if (!isTransitionRewardLookupSupported(r, TransitionRewardLookup.BY_ACTION)) {
+			throw new PrismNotSupportedException("State-action-state reward lookup by action not supported");
+		}
+		// Otherwise, if reward is not defined, that's an error
+		throw new PrismException("State-action-state reward has not been defined");
+	}
+
+	/**
+	 * Get the transition successor reward of the {@code r}th reward structure
+	 * for state {@code s}, choice index {@code i} and successor index {@code offset}
+	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
+	 * This is the part of the reward for the transition that depends on the successor state:
+	 * the total reward for the transition is this plus
+	 * the transition reward {@link #getTransitionReward(int, int, int, boolean)}.
+	 * As for {@link Rewards#getTransitionSuccReward(int, int, int)}, this is only for nondeterministic models:
+	 * for Markov chains, the index {@code i} used for transition rewards already identifies the successor.
+	 * The ordering is that of the model or {@link ModelGenerator} that the rewards accompany.
+	 * Only available if {@link #isRewardLookupSupported(int, RewardLookup)} returns true for {@code RewardLookup.BY_STATE_INDEX}
+	 * and {@link #isTransitionRewardLookupSupported(int, TransitionRewardLookup)} returns true for {@code TransitionRewardLookup.BY_INDEX}.
+	 * Reward structures with such rewards should be indicated by implementing
+	 * the method {@link #rewardStructHasTransitionSuccRewards(int)};
+	 * this method is only called for those reward structures.
+	 * @param r The index of the reward structure to use
+	 * @param s The index of the state in which to evaluate the rewards
+	 * @param i The index of the choice
+	 * @param offset The index of the successor within the choice
+	 * @param allowNegative Whether to allow negative rewards
+	 */
+	public default Value getTransitionSuccReward(int r, int s, int i, int offset, boolean allowNegative) throws PrismException
+	{
+		// Default implementation: not supported
+		throw new PrismNotSupportedException("Transition successor reward lookup by index not supported");
 	}
 
 	/**

@@ -51,6 +51,10 @@ import prism.PrismUtils;
 
 /**
  * Interface for classes that provide (read) access to an explicit-state MDP.
+ * <br>
+ * Methods that take rewards read only state rewards and transition rewards (for choices), so any
+ * transition successor rewards need to be converted to expected transition rewards first
+ * (see {@link explicit.rewards.ConstructRewards#getExpectedRewards}).
  */
 public interface MDP<Value> extends NondetModel<Value>
 {

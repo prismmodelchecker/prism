@@ -40,9 +40,11 @@ import java.util.WeakHashMap;
 import common.Interval;
 import explicit.DTMC;
 import explicit.IDTMC;
+import explicit.LTS;
 import explicit.MDP;
 import explicit.Model;
 import explicit.NondetModel;
+import explicit.SuccessorsIterator;
 import parser.State;
 import parser.Values;
 import parser.ast.ASTElement;
@@ -121,13 +123,20 @@ public class ConstructRewards extends PrismComponent
 		RewardsExplicit<Value> rewards;
 		boolean nondet = model.getModelType().nondeterministic();
 		boolean dbl = rewardGen.getRewardEvaluator().one() instanceof Double;
-		boolean sr = !(rewardGen.rewardStructHasTransitionRewards(r) && !(expectedRewards && !nondet));
+		boolean hasTrans = rewardGen.rewardStructHasTransitionRewards(r);
+		boolean hasSucc = rewardGen.rewardStructHasTransitionSuccRewards(r);
+		boolean sr = !((hasTrans || hasSucc) && !(expectedRewards && !nondet));
 		if (dbl && sr) {
 			rewards = (RewardsExplicit<Value>) new StateRewardsArray(numStates);
 		} else {
 			rewards = new RewardsSimple<>(numStates);
 		}
 		rewards.setEvaluator(rewardGen.getRewardEvaluator());
+		Evaluator<Value> eval = rewardGen.getRewardEvaluator();
+		// (for LTSs, choices have a single successor, so these rewards are just added to the choice reward)
+		if (hasSucc && nondet && !(model instanceof LTS) && !(expectedRewards ? supportsExpectedTransitionSuccRewards(model) : model.getModelType().supportsTransitionSuccRewards())) {
+			throw new PrismNotSupportedException("State-action-state rewards not supported for " + model.getModelType() + "s");
+		}
 		// Add rewards
 		for (int s = 0; s < numStates; s++) {
 			// State rewards
@@ -136,7 +145,7 @@ public class ConstructRewards extends PrismComponent
 				rewards.addToStateReward(s, rew);
 			}
 			// Transition rewards
-			if (rewardGen.rewardStructHasTransitionRewards(r)) {
+			if (hasTrans || hasSucc) {
 				// Don't add rewards to transitions added to "fix" deadlock states
 				if (model.isDeadlockState(s)) {
 					continue;
@@ -146,8 +155,37 @@ public class ConstructRewards extends PrismComponent
 					NondetModel<Value> nondetModel = (NondetModel<Value>) model;
 					int numChoices = nondetModel.getNumChoices(s);
 					for (int k = 0; k < numChoices; k++) {
-						Value rew = getAndCheckStateActionReward(s, nondetModel.getAction(s, k), rewardGen, r, statesList);
-						rewards.addToTransitionReward(s, k, rew);
+						Object action = nondetModel.getAction(s, k);
+						if (hasTrans) {
+							Value rew = getAndCheckStateActionReward(s, action, rewardGen, r, statesList);
+							rewards.addToTransitionReward(s, k, rew);
+						}
+						// State-action-state rewards: for LTSs, added to the choice reward
+						if (hasSucc && model instanceof LTS) {
+							Value rew = getAndCheckStateActionStateReward(s, action, ((LTS<Value>) model).getSuccessor(s, k), rewardGen, r, statesList);
+							rewards.addToTransitionReward(s, k, rew);
+						}
+						// For expected rewards, weighted by probability and added to the choice reward
+						else if (hasSucc && expectedRewards) {
+							Iterator<Map.Entry<Integer, Value>> iter = ((MDP<Value>) model).getTransitionsIterator(s, k);
+							while (iter.hasNext()) {
+								Map.Entry<Integer, Value> e = iter.next();
+								Value rew = getAndCheckStateActionStateReward(s, action, e.getKey(), rewardGen, r, statesList);
+								if (!eval.isZero(rew)) {
+									rewards.addToTransitionReward(s, k, eval.multiply(e.getValue(), rew));
+								}
+							}
+						}
+						// Otherwise, stored for each successor (as transition successor rewards)
+						else if (hasSucc) {
+							SuccessorsIterator iter = nondetModel.getSuccessors(s, k);
+							for (int j = 0; iter.hasNext(); j++) {
+								Value rew = getAndCheckStateActionStateReward(s, action, iter.nextInt(), rewardGen, r, statesList);
+								if (!eval.isZero(rew)) {
+									rewards.setTransitionSuccReward(s, k, j, rew);
+								}
+							}
+						}
 					}
 				}
 				// Markov chain models (rewards on transitions)
@@ -157,13 +195,16 @@ public class ConstructRewards extends PrismComponent
 					int i = 0;
 					while (iter.hasNext()) {
 						Map.Entry<Integer, Pair<Value, Object>> e = iter.next();
-						Value rew = getAndCheckStateActionReward(s, e.getValue().second, rewardGen, r, statesList);
-						if (rewardGen.getRewardEvaluator().isZero(rew)) {
+						Value rew = hasTrans ? getAndCheckStateActionReward(s, e.getValue().second, rewardGen, r, statesList) : eval.zero();
+						if (hasSucc) {
+							rew = eval.add(rew, getAndCheckStateActionStateReward(s, e.getValue().second, e.getKey(), rewardGen, r, statesList));
+						}
+						if (eval.isZero(rew)) {
 							i++;
 							continue;
 						}
 						if (expectedRewards) {
-							Value rewWeighted = rewardGen.getRewardEvaluator().multiply(e.getValue().first, rew);
+							Value rewWeighted = eval.multiply(e.getValue().first, rew);
 							rewards.addToStateReward(s, rewWeighted);
 						} else {
 							rewards.addToTransitionReward(s, i, rew);
@@ -176,8 +217,11 @@ public class ConstructRewards extends PrismComponent
 					int i = 0;
 					while (iter.hasNext()) {
 						Map.Entry<Integer, Pair<Interval<Value>, Object>> e = iter.next();
-						Value rew = getAndCheckStateActionReward(s, e.getValue().second, rewardGen, r, statesList);
-						if (rewardGen.getRewardEvaluator().isZero(rew)) {
+						Value rew = hasTrans ? getAndCheckStateActionReward(s, e.getValue().second, rewardGen, r, statesList) : eval.zero();
+						if (hasSucc) {
+							rew = eval.add(rew, getAndCheckStateActionStateReward(s, e.getValue().second, e.getKey(), rewardGen, r, statesList));
+						}
+						if (eval.isZero(rew)) {
 							i++;
 							continue;
 						}
@@ -243,6 +287,35 @@ public class ConstructRewards extends PrismComponent
 		} else if (rewardGen.isRewardLookupSupported(r, RewardLookup.BY_STATE_INDEX)) {
 			stateIndex = s;
 			rew = rewardGen.getStateActionReward(r, s, action, allowNegative);
+		} else {
+			throw new PrismException("Unknown reward lookup mechanism for reward generator");
+		}
+		checkTransitionReward(rew, eval, stateIndex, null);
+		return rew;
+	}
+
+	/**
+	 * Get a state-action-state reward for a specific transition and reward structure from a RewardGenerator.
+	 * Also check that the reward is legal. Throw an exception if not.
+	 * @param s The index of the state
+	 * @param action The action
+	 * @param s2 The index of the successor state
+	 * @param rewardGen The RewardGenerator defining the rewards
+	 * @param r The index of the reward structure to build
+	 * @param statesList List of states (maybe needed for state look up)
+	 */
+	private <Value> Value getAndCheckStateActionStateReward(int s, Object action, int s2, RewardGenerator<Value> rewardGen, int r, List<State> statesList) throws PrismException
+	{
+		Evaluator<Value> eval = rewardGen.getRewardEvaluator();
+		Value rew = eval.zero();
+		Object stateIndex = null;
+		if (rewardGen.isRewardLookupSupported(r, RewardLookup.BY_STATE)) {
+			State state = statesList.get(s);
+			stateIndex = state;
+			rew = rewardGen.getStateActionStateReward(r, state, action, statesList.get(s2), allowNegative);
+		} else if (rewardGen.isRewardLookupSupported(r, RewardLookup.BY_STATE_INDEX)) {
+			stateIndex = s;
+			rew = rewardGen.getStateActionStateReward(r, s, action, s2, allowNegative);
 		} else {
 			throw new PrismException("Unknown reward lookup mechanism for reward generator");
 		}
@@ -589,8 +662,9 @@ public class ConstructRewards extends PrismComponent
 	 * Get a version of {@code rewards} that is safe to pass to the (explicit engine)
 	 * solution methods, i.e., with all state/transition rewards checked for legality
 	 * and, if {@code expectedRewards} is true, with any (Markov chain) transition
-	 * rewards converted to expected state rewards (since solution methods for
-	 * Markov chains do not read transition rewards directly).
+	 * rewards converted to expected state rewards, and any transition successor rewards
+	 * converted to expected transition rewards for choices (since solution methods do not
+	 * read these directly).
 	 * <br>
 	 * Use this (rather than constructing rewards afresh) for any {@link Rewards} object
 	 * that was not just built by this class, e.g., one obtained directly from a model
@@ -620,9 +694,40 @@ public class ConstructRewards extends PrismComponent
 	}
 
 	/**
+	 * Can transition successor rewards for a (nondeterministic) model be converted to expected transition rewards for choices?
+	 * This needs a probability distribution for each choice, so not, e.g., rates (CTMDPs) or intervals (IMDPs).
+	 */
+	public static boolean supportsExpectedTransitionSuccRewards(Model<?> model)
+	{
+		ModelType modelType = model.getModelType();
+		return model instanceof MDP && modelType.isProbabilistic() && modelType.choicesSumToOne() && !modelType.uncertain();
+	}
+
+	/**
+	 * Get the expected value of the transition successor rewards for choice {@code i} of state {@code s},
+	 * i.e., their sum, weighted by probability. This does not include the transition reward for the choice itself.
+	 * See {@link #supportsExpectedTransitionSuccRewards(Model)} for when this is possible.
+	 */
+	public static <Value> Value getExpectedTransitionSuccReward(Rewards<Value> rewards, MDP<Value> model, int s, int i)
+	{
+		Evaluator<Value> eval = rewards.getEvaluator();
+		Value sum = eval.zero();
+		// Rewards are stored in the same order as the transitions of the model
+		Iterator<Map.Entry<Integer, Value>> iter = model.getTransitionsIterator(s, i);
+		for (int j = 0; iter.hasNext(); j++) {
+			Value prob = iter.next().getValue();
+			Value rew = rewards.getTransitionSuccReward(s, i, j);
+			if (!eval.isZero(rew)) {
+				sum = eval.add(sum, eval.multiply(prob, rew));
+			}
+		}
+		return sum;
+	}
+
+	/**
 	 * Check that all state/transition rewards in a Rewards object are legal. Throw an exception if not.
 	 * If {@code expectedRewards} is true, also convert any (Markov chain) transition rewards to
-	 * expected state rewards.
+	 * expected state rewards, and any transition successor rewards to expected transition rewards for choices.
 	 * @param rewards The rewards
 	 * @param model The model for the rewards
 	 * @param eval Evaluator matching the type {@code Value} of the reward value
@@ -633,9 +738,24 @@ public class ConstructRewards extends PrismComponent
 	{
 		int numStates = model.getNumStates();
 		// In some cases, we need to create a new Rewards object
-		// in which (Markov chain) transition rewards are converted to expected rewards
+		// in which (Markov chain) transition rewards, or (MDP) transition successor rewards,
+		// are converted to expected rewards
 		RewardsExplicit<Value> rewardsRet = null;
-		boolean convertToExpected = !model.getModelType().nondeterministic() && rewards.hasTransitionRewards() && expectedRewards;
+		ModelType modelType = model.getModelType();
+		boolean nondet = modelType.nondeterministic();
+		boolean hasMCTransRewards = !nondet && rewards.hasTransitionRewards();
+		boolean hasMDPSuccRewards = nondet && rewards.hasTransitionSuccRewards();
+		// Markov chain transition rewards are weighted by the transition's probability, or,
+		// for CTMCs, its rate (giving a reward rate); interval/uncertain models are ruled out.
+		if (expectedRewards && hasMCTransRewards && !(model instanceof DTMC && !modelType.uncertain())) {
+			throw new PrismNotSupportedException("Can't construct expected rewards for " + modelType + "s");
+		}
+		if (expectedRewards && hasMDPSuccRewards && !supportsExpectedTransitionSuccRewards(model)) {
+			throw new PrismNotSupportedException("State-action-state rewards not supported for " + modelType + "s");
+		}
+		boolean convertMCTransToExpected = hasMCTransRewards && expectedRewards;
+		boolean convertMDPSuccToExpected = hasMDPSuccRewards && expectedRewards;
+		boolean convertToExpected = convertMCTransToExpected || convertMDPSuccToExpected;
 		if (convertToExpected) {
 			rewardsRet = new RewardsSimple<>(numStates);
 			rewardsRet.setEvaluator(rewards.getEvaluator());
@@ -649,11 +769,23 @@ public class ConstructRewards extends PrismComponent
 			}
 		}
 		// Transition rewards (nondet models)
-		if (model.getModelType().nondeterministic()) {
+		if (nondet) {
+			NondetModel<?> nondetModel = (NondetModel<?>) model;
 			for (int s = 0; s < numStates; s++) {
-				int numChoices = ((NondetModel<?>) model).getNumChoices(s);
+				int numChoices = nondetModel.getNumChoices(s);
 				for (int i = 0; i < numChoices; i++) {
-					checkTransitionReward(rewards.getTransitionReward(s, i), eval, s, null, allowNegative);
+					Value rewSA = rewards.getTransitionReward(s, i);
+					checkTransitionReward(rewSA, eval, s, null, allowNegative);
+					if (hasMDPSuccRewards) {
+						int numTrans = nondetModel.getNumTransitions(s, i);
+						for (int j = 0; j < numTrans; j++) {
+							checkTransitionReward(rewards.getTransitionSuccReward(s, i, j), eval, s, null, allowNegative);
+						}
+						if (convertMDPSuccToExpected) {
+							Value rewSucc = getExpectedTransitionSuccReward(rewards, (MDP<Value>) model, s, i);
+							rewardsRet.setTransitionReward(s, i, rewards.getEvaluator().add(rewSA, rewSucc));
+						}
+					}
 				}
 			}
 		}

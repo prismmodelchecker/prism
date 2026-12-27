@@ -1546,6 +1546,16 @@ public class StateModelChecker extends PrismComponent
 			return true;
 		}
 
+		@Override
+		public boolean rewardStructHasTransitionSuccRewards(int r)
+		{
+			Rewards<Value> attached = getModelAttachedRewards(r);
+			if (attached != null) {
+				return attached.hasTransitionSuccRewards();
+			}
+			return rewardGen != null && r < rewardGen.getNumRewardStructs() && rewardGen.rewardStructHasTransitionSuccRewards(r);
+		}
+
 		// Methods to implement RewardGenerator
 
 		@Override
@@ -1676,6 +1686,60 @@ public class StateModelChecker extends PrismComponent
 			}
 			if (rewardGen != null && r < rewardGen.getNumRewardStructs()) {
 				return rewardGen.getTransitionReward(r, s, i, allowNegative);
+			}
+			throw new PrismException("Invalid reward index " + r);
+		}
+
+		@Override
+		public Value getStateActionStateReward(int r, State state, Object action, State nextState, boolean allowNegative) throws PrismException
+		{
+			Rewards<Value> attached = getModelAttachedRewards(r);
+			if (attached != null) {
+				throw new PrismNotSupportedException("State-action-state reward lookup by action not supported");
+			}
+			if (rewardGen != null && r < rewardGen.getNumRewardStructs()) {
+				return rewardGen.getStateActionStateReward(r, state, action, nextState, allowNegative);
+			}
+			throw new PrismException("Invalid reward index " + r);
+		}
+
+		@Override
+		public Value getStateActionStateReward(int r, int s, Object action, int s2, boolean allowNegative) throws PrismException
+		{
+			Rewards<Value> attached = getModelAttachedRewards(r);
+			if (attached != null) {
+				throw new PrismNotSupportedException("State-action-state reward lookup by action not supported");
+			}
+			if (rewardGen != null && r < rewardGen.getNumRewardStructs()) {
+				return rewardGen.getStateActionStateReward(r, s, action, s2, allowNegative);
+			}
+			throw new PrismException("Invalid reward index " + r);
+		}
+
+		@Override
+		public Value getTransitionSuccReward(int r, State state, int i, int offset, boolean allowNegative) throws PrismException
+		{
+			Rewards<Value> attached = getModelAttachedRewards(r);
+			if (attached != null) {
+				return getTransitionSuccReward(r, lookUpStateIndex(state), i, offset, allowNegative);
+			}
+			if (rewardGen != null && r < rewardGen.getNumRewardStructs()) {
+				return rewardGen.getTransitionSuccReward(r, state, i, offset, allowNegative);
+			}
+			throw new PrismException("Invalid reward index " + r);
+		}
+
+		@Override
+		public Value getTransitionSuccReward(int r, int s, int i, int offset, boolean allowNegative) throws PrismException
+		{
+			Rewards<Value> attached = getModelAttachedRewards(r);
+			if (attached != null) {
+				Value rew = attached.getTransitionSuccReward(s, i, offset);
+				checkNonNegative(rew, allowNegative, s);
+				return rew;
+			}
+			if (rewardGen != null && r < rewardGen.getNumRewardStructs()) {
+				return rewardGen.getTransitionSuccReward(r, s, i, offset, allowNegative);
 			}
 			throw new PrismException("Invalid reward index " + r);
 		}
@@ -1841,7 +1905,7 @@ public class StateModelChecker extends PrismComponent
 	protected <Value> Rewards<Value> constructRewards(Model<Value> model, int r, boolean allowNegativeRewards, boolean expected) throws PrismException
 	{
 		RewardGenerator<Value> combinedRewardGen = getRewardGenerator(model);
-		if (expected && model.getModelType() == ModelType.IDTMC && combinedRewardGen.rewardStructHasTransitionRewards(r)) {
+		if (expected && model.getModelType() == ModelType.IDTMC && (combinedRewardGen.rewardStructHasTransitionRewards(r) || combinedRewardGen.rewardStructHasTransitionSuccRewards(r))) {
 			throw new PrismNotSupportedException("Transition rewards not supported for " + model.getModelType() + "s");
 		}
 		ConstructRewards constructRewards = new ConstructRewards(this).setAllowNegativeRewards(allowNegativeRewards).setExpectedRewards(expected);

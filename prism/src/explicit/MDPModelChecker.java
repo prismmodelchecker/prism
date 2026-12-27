@@ -80,6 +80,10 @@ import strat.Strategy;
 
 /**
  * Explicit-state model checker for Markov decision processes (MDPs).
+ * <br>
+ * Methods that take rewards read only state rewards and transition rewards (for choices), so any
+ * transition successor rewards need to be converted to expected transition rewards first
+ * (see {@link explicit.rewards.ConstructRewards#getExpectedRewards}).
  */
 public class MDPModelChecker extends ProbModelChecker
 {

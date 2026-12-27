@@ -36,6 +36,8 @@ import prism.PrismException;
 
 /**
  * Interface for classes that provide (read) access to an explicit-state uncertain MDP.
+ * <br>
+ * Methods that take rewards read only state rewards and transition rewards (for choices), not transition successor rewards.
  */
 public interface UMDP<Value> extends NondetModel<Value>
 {

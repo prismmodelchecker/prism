@@ -44,6 +44,10 @@ import java.util.List;
  * The latter three are provided when this class is constructed;
  * the rewards themselves are provided by subclasses implementing
  * {@link #getTheRewardObject(int)}, allowing them to be built lazily.
+ * <br>
+ * Transition rewards are looked up by index, exactly as they are stored in {@link Rewards}.
+ * So, for Markov chains, there are no separate transition successor rewards,
+ * even if the {@link RewardInfo} (e.g., from an MDP that the model was derived from) has them.
  */
 public abstract class Rewards2RewardGenerator<Value> implements RewardGenerator<Value>
 {
@@ -107,7 +111,15 @@ public abstract class Rewards2RewardGenerator<Value> implements RewardGenerator<
 	@Override
 	public boolean rewardStructHasTransitionRewards(int r)
 	{
-		return rewardInfo.rewardStructHasTransitionRewards(r);
+		// For Markov chains, stored transition rewards include any that depend on the successor
+		return rewardInfo.rewardStructHasTransitionRewards(r)
+			|| (!model.getModelType().nondeterministic() && rewardInfo.rewardStructHasTransitionSuccRewards(r));
+	}
+
+	@Override
+	public boolean rewardStructHasTransitionSuccRewards(int r)
+	{
+		return model.getModelType().nondeterministic() && rewardInfo.rewardStructHasTransitionSuccRewards(r);
 	}
 
 	@Override
@@ -146,6 +158,13 @@ public abstract class Rewards2RewardGenerator<Value> implements RewardGenerator<
 		return rew;
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <br>
+	 * Note: this reads only {@link Rewards#getTransitionReward}; any transition
+	 * successor rewards (see {@link Rewards#getTransitionSuccReward}) are provided separately,
+	 * by {@link #getTransitionSuccReward(int, int, int, int, boolean)}.
+	 */
 	@Override
 	public Value getTransitionReward(int r, State state, int i, boolean allowNegative) throws PrismException
 	{
@@ -163,6 +182,29 @@ public abstract class Rewards2RewardGenerator<Value> implements RewardGenerator<
 	public Value getTransitionReward(int r, int s, int i, boolean allowNegative) throws PrismException
 	{
 		Value rew = getRewardObject(r).getTransitionReward(s, i);
+		if (!allowNegative && !eval.geq(rew, eval.zero())) {
+			throw new PrismException("Reward is negative (" + rew + ") at state " + s);
+		}
+		return rew;
+	}
+
+	@Override
+	public Value getTransitionSuccReward(int r, State state, int i, int offset, boolean allowNegative) throws PrismException
+	{
+		if (statesList == null) {
+			throw new PrismException("Reward lookup by State not possible since state list is missing");
+		}
+		int s = statesList.indexOf(state);
+		if (s == -1) {
+			throw new PrismException("Unknown state " + state);
+		}
+		return getTransitionSuccReward(r, s, i, offset, allowNegative);
+	}
+
+	@Override
+	public Value getTransitionSuccReward(int r, int s, int i, int offset, boolean allowNegative) throws PrismException
+	{
+		Value rew = getRewardObject(r).getTransitionSuccReward(s, i, offset);
 		if (!allowNegative && !eval.geq(rew, eval.zero())) {
 			throw new PrismException("Reward is negative (" + rew + ") at state " + s);
 		}

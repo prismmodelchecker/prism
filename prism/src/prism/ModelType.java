@@ -411,7 +411,7 @@ public enum ModelType
 	/**
 	 * Does this model type support storing/importing/exporting transition successor rewards,
 	 * i.e., does it have choices that can have more than one successor?
-	 * This is false for Markov chains, where rewards that depend on the successor state
+	 * This is false for Markov chains and LTSs, where rewards that depend on the successor state
 	 * can still be specified, but are just stored as transition rewards.
 	 * Not all model types for which this is true support solution with these rewards.
 	 */
