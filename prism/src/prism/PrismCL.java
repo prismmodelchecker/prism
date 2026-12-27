@@ -50,6 +50,7 @@ import io.ModelExportOptions;
 import io.ModelExportFormat;
 import io.ModelExportTask;
 import io.PrismExplicitImporter;
+import param.FunctionFactory;
 import parser.Values;
 import parser.ast.Expression;
 import parser.ast.ExpressionReward;
@@ -2164,6 +2165,7 @@ public class PrismCL implements PrismModelListener
 						throw new PrismException("Invalid range \"" + paramDefSplit[1] + "\" for parameter " + paramNames[pdNr]);
 					paramLowerBounds[pdNr] = upperLower[0].trim();
 					paramUpperBounds[pdNr] = upperLower[1].trim();
+					FunctionFactory.checkBounds(paramNames[pdNr], paramLowerBounds[pdNr], paramUpperBounds[pdNr]);
 				}
 			}
 		}

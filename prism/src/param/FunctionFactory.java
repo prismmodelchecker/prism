@@ -73,6 +73,7 @@ public abstract class FunctionFactory
 		BigRational[] lower = new BigRational[lowerStr.length];
 		BigRational[] upper = new BigRational[upperStr.length];
 		for (int param = 0; param < lowerStr.length; param++) {
+			checkBounds(paramNames[param], lowerStr[param], upperStr[param]);
 			lower[param] = new BigRational(lowerStr[param]);
 			upper[param] = new BigRational(upperStr[param]);
 		}
@@ -89,6 +90,34 @@ public abstract class FunctionFactory
 		} else {
 			throw new PrismException("Unknown function factory type \"" + functionType + "\"");
 		}
+	}
+
+	/**
+	 * Check the bounds of a parameter, given as strings: they should be (finite) numbers,
+	 * with the lower bound less than the upper bound. Throws an exception if not.
+	 */
+	public static void checkBounds(String paramName, String lower, String upper) throws PrismException
+	{
+		if (parseBound(paramName, lower).compareTo(parseBound(paramName, upper)) >= 0) {
+			throw new PrismException("Invalid range \"" + lower + ":" + upper + "\" for parameter " + paramName
+					+ ": the lower bound must be less than the upper bound");
+		}
+	}
+
+	/**
+	 * Convert the lower or upper bound of a parameter from a string to a (finite) number.
+	 */
+	private static BigRational parseBound(String paramName, String bound) throws PrismException
+	{
+		try {
+			BigRational value = new BigRational(bound);
+			if (!value.isSpecial()) {
+				return value;
+			}
+		} catch (NumberFormatException e) {
+			// Error below
+		}
+		throw new PrismException("Invalid bound \"" + bound + "\" for parameter " + paramName);
 	}
 
 	/**

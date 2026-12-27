@@ -32,7 +32,7 @@ Parametric model checking can only be performed from the command-line. This is d
 prism model.prism model.props -param x=0.2:0.4,y=-2:2
 ```
 
-would specify a parameter `x` with lower bound 0.2 and upper bound 0.4, and a parameter `y` with values between -2 and 2. You can also omit the bounds for a parameter, in which case it will be assumed to have range 0 to 1.
+would specify a parameter `x` with lower bound 0.2 and upper bound 0.4, and a parameter `y` with values between -2 and 2. Bounds must be (finite) numbers, with the lower bound less than the upper bound. You can also omit the bounds for a parameter, in which case it will be assumed to have range 0 to 1.
 
 The result of parametric model checking will be a mapping from regions (subsets of parameter valuations) to functions over the parameters. The regions are given as hyper-rectangles, e.g. "[ [0.2,0.3],[-2,0] ]" would represent the region of parameter valuations in which the first parameter is between 0.2 and 0.3 and the second is between -2 and 0. The results obtained are exact, that is no rounding errors are made during computation. Here is an example of the output of model checking:
 
