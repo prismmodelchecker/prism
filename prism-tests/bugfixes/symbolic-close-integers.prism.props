@@ -1,0 +1,27 @@
+// Reachable only if the guard s+s=16 is true for s=8
+
+// RESULT: 1
+P=? [ F t=1 ];
+
+// Integer expressions in properties (s=8 in 2 of the 10 states)
+
+// RESULT: 2
+filter(count, s+s=16);
+
+// RESULT: 2
+filter(count, s+s>=16);
+
+// RESULT: 2
+filter(count, mod(s,8)=0 & s>0);
+
+// RESULT: 2
+filter(count, floor(s)=8);
+
+// RESULT: 2
+filter(count, max(s,t)>=8);
+
+// RESULT: 1024
+filter(sum, pow(s,3), s=8);
+
+// RESULT: 64
+filter(max, s*s, true);

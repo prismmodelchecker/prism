@@ -80,6 +80,7 @@ So when these engines evaluate an expression that depends on the state, such as 
 and other operations may lose the same small amount of precision.
 A guard that compares computed `double`s with `=` can therefore give a different model in a symbolic engine
 than in the explicit engine: compare them with a tolerance, as in `max(a-b,b-a)<1e-6`, or use integers.
+Integers are stored exactly, but a `double` very close to an integer may be stored as that integer.
 The epsilon is set with [`-cuddepsilon`](../Reference/CommandLineSwitches.md#cuddepsilon) (default 10<sup>-15</sup>),
 and `-cuddepsilon 0` turns this off.
 CUDD also has only one zero, so these engines do not distinguish `-0.0` from `0.0`

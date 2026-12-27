@@ -1,0 +1,12 @@
+// The rate (0.1+0.7)*10 is computed as 7.999999999999999, just below 8.
+// The symbolic engines used to store the integer 8 as this value too,
+// so the guard s+s=16 was never true, and properties using s were wrong.
+
+ctmc
+
+module m
+	s:[0..8] init 0;
+	t:[0..1] init 0;
+	[] s<8 -> (0.1+0.7)*10:(s'=s+1);
+	[] s=8 & t=0 & s+s=16 -> 2:(t'=1);
+endmodule
