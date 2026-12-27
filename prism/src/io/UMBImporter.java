@@ -54,7 +54,9 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -354,19 +356,45 @@ public class UMBImporter extends ExplicitModelImporter
 		// We extract all labels (AP) annotations from the UMB file, ignoring "deadlock" if present
 		// IDs are stores in labelIDs and (valid) names go in basicModelInfo
 		labelIDs = new ArrayList<>();
-		List<String> labelList = basicModelInfo.getLabelNameList();
+		List<String> apNames = new ArrayList<>();
 		for (UMBIndex.Annotation apAnnotation : umbIndex.getAPAnnotationsList()) {
 			String apName = apAnnotation.getName();
 			if (!apName.equals("deadlock")) {
 				labelIDs.add(apAnnotation.id);
-				// Get valid, unique label name (usually just the AP annotation alias)
-				String labelName = Prism.toIdentifier(apName);
-				while (labelList.contains(labelName)) {
-					labelName = "_" + labelName;
-				}
-				labelList.add(labelName);
+				apNames.add(apName);
 			}
 		}
+		// Get valid, unique label names (usually just the AP annotation aliases)
+		basicModelInfo.getLabelNameList().addAll(toUniqueIdentifiers(apNames));
+	}
+
+	/**
+	 * Convert a list of names from a UMB file to valid, unique PRISM identifiers.
+	 * Names that are already valid are left unchanged (or, if repeated, the first one is).
+	 * Missing names (null) are allowed, and become empty strings (which can be repeated).
+	 */
+	private static List<String> toUniqueIdentifiers(List<String> names)
+	{
+		// Find valid names first, so that they are not used when converting others
+		Set<String> validNames = new HashSet<>();
+		for (String name : names) {
+			if (Prism.isValidIdentifier(name)) {
+				validNames.add(name);
+			}
+		}
+		Set<String> used = new HashSet<>();
+		List<String> identifiers = new ArrayList<>();
+		for (String name : names) {
+			String identifier = name == null ? "" : name;
+			if (name != null && !(validNames.contains(name) && used.add(name))) {
+				identifier = Prism.toIdentifier(name);
+				while (validNames.contains(identifier) || !used.add(identifier)) {
+					identifier = "_" + identifier;
+				}
+			}
+			identifiers.add(identifier);
+		}
+		return identifiers;
 	}
 
 	/**
@@ -409,8 +437,17 @@ public class UMBImporter extends ExplicitModelImporter
 		ModelType modelType = getModelInfo().getModelType();
 		basicRewardInfo = new BasicRewardInfo();
 		int numRewards = umbIndex.getNumRewardAnnotations();
+		// Get valid, unique reward structure names (usually just the reward annotation aliases)
+		// If there is no alias, and the ID is just an index, then it is unnamed (null here)
+		List<String> rewardNames = new ArrayList<>();
 		for (int r = 0; r < numRewards; r++) {
-			basicRewardInfo.addReward(umbIndex.getRewardAnnotation(r).getName());
+			UMBIndex.Annotation rewardAnnotation = umbIndex.getRewardAnnotation(r);
+			boolean noAlias = rewardAnnotation.alias == null || rewardAnnotation.alias.isEmpty();
+			rewardNames.add(!noAlias ? rewardAnnotation.alias : rewardAnnotation.id.matches("[0-9]+") ? null : rewardAnnotation.id);
+		}
+		rewardNames = toUniqueIdentifiers(rewardNames);
+		for (int r = 0; r < numRewards; r++) {
+			basicRewardInfo.addReward(rewardNames.get(r));
 			basicRewardInfo.setHasStateRewards(r, umbIndex.hasStateRewards(r));
 			if (modelType.nondeterministic()) {
 				basicRewardInfo.setHasTransitionRewards(r, umbIndex.hasChoiceRewards(r));
@@ -439,13 +476,14 @@ public class UMBImporter extends ExplicitModelImporter
 			int numVars = bitPacking.getNumVariables();
 			// Compute ranges of all integer variables (in a single pass)
 			UMBReader.LongRange[] varLongRanges = umbReader.getValuationLongRanges(entity, bitPacking);
+			// Get valid, unique variable names (usually just the provided variable names)
+			List<String> varNames = new ArrayList<>();
+			for (int i = 0; i < numVars; i++) {
+				varNames.add(bitPacking.getVariable(i).name);
+			}
+			varNames = toUniqueIdentifiers(varNames);
 			for (int i = 0; i < numVars; i++) {
 				UMBBitPacking.BitPackedVariable var = bitPacking.getVariable(i);
-				// Get valid, unique variable name (usually just the provided variable name)
-				String varName = Prism.toIdentifier(var.name);
-				while (varList.getIndex(varName) != -1) {
-					varName = "_" + varName;
-				}
 				// Determine type, range, etc. of variable
 				DeclarationType varDecl = null;
 				switch (var.getType().type) {
@@ -495,7 +533,7 @@ public class UMBImporter extends ExplicitModelImporter
 					default:
 						throw new PrismException("Unknown variable type in UMB index: " + var.getType().type);
 				}
-				varList.addVar(varName, varDecl, -1);
+				varList.addVar(varNames.get(i), varDecl, -1);
 			}
 		} catch (UMBException e) {
 			throw new RuntimeException(e);
