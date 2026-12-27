@@ -1,0 +1,3 @@
+-exportmodel parallel_rewards.prism.trew -ex
+-exportmodel parallel_rewards.prism.trew -m
+-exportmodel parallel_rewards.prism.trew -s

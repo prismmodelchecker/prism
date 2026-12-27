@@ -1,0 +1,14 @@
+// Several transitions between the same states, with different actions and rewards
+// (exported as their average, by all engines)
+
+dtmc
+module M
+	x : [0..1] init 0;
+	[a] x=0 -> (x'=1);
+	[b] x=0 -> (x'=1);
+	[c] x=1 -> true;
+endmodule
+rewards
+	[a] true : 8;
+	[c] true : 1;
+endrewards

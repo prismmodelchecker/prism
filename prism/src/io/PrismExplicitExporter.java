@@ -27,8 +27,6 @@
 package io;
 
 import common.IteratorTools;
-import explicit.DTMC;
-import explicit.IDTMC;
 import explicit.IMDP;
 import explicit.IPOMDP;
 import explicit.MDP;
@@ -276,8 +274,7 @@ public class PrismExplicitExporter<Value> extends ModelExporter<Value>
 					}
 				}
 			} else {
-				DTMC<?> mcModel = (model instanceof IDTMC) ? ((IDTMC<Value>) model).getIntervalModel() : (DTMC<Value>) model;
-				nonZeroRews += Math.toIntExact(IteratorTools.count(getSortedTransitionRewardsIterator(mcModel, rewards, s,true), t -> !t.isZero()));
+				nonZeroRews += Math.toIntExact(IteratorTools.count(getSortedTransitionRewardsIterator(model, rewards, s), t -> !t.isZero()));
 			}
 		}
 		// Output non-zero rewards
@@ -309,8 +306,7 @@ public class PrismExplicitExporter<Value> extends ModelExporter<Value>
 					}
 				}
 			} else {
-				DTMC<?> mcModel = (model instanceof IDTMC) ? ((IDTMC<Value>) model).getIntervalModel() : (DTMC<Value>) model;
-				for (Transition<Value> transition : getSortedTransitionRewardsIterator(mcModel, rewards, s, true)) {
+				for (Transition<Value> transition : getSortedTransitionRewardsIterator(model, rewards, s)) {
 					if (!transition.isZero()) {
 						out.println(s + " " + transition.target + " " + transition.toString(modelExportOptions));
 					}

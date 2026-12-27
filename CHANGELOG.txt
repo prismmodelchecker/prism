@@ -12,6 +12,11 @@ Latest changes (up to 3c733d68)
   - primed variables on right-hand sides, e.g. (x'=1) & (y'=x'+1)
   - conditional updates (c ? u1 : u2) and tuples, e.g. (x',y') = (1,2)
 
+* Transition rewards that depend on the successor state (state-action-state)
+  - primed variables in reward structures, e.g. [a] s=1 & s'=2 : r;
+  - import/export for MDP-like models (.trew and UMB files); missing rows in
+    .trew files are treated as zero rewards
+
 * Global variables can be modified by synchronising commands
 
 * Better, more consistent error reporting in model construction
@@ -38,6 +43,9 @@ Latest changes (up to 3c733d68)
     end components
   - MDPs with identical choices, differing only in action or reward
   - Markov chains with parallel transitions, differing only in action
+  - .trew files have one reward per pair of states for Markov chains; files
+    exported by the explicit engine for models with parallel transitions
+    with different rewards were wrong, and should be exported again
   - negative transition rewards in UMB import and UMB/DRN export
   - symbolic engines: infinite/NaN rewards and states with the same
     variable values are now errors in imported models

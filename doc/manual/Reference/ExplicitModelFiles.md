@@ -349,6 +349,13 @@ And for the [mdp.prism](#mdp) (4-state) MDP example, we get non-zero transition 
 1 1 1 5
 ```
 
+For Markov chains, each line gives the reward for all transitions between a pair of states,
+so there can be at most one line for each pair.
+If a state has several transitions to the same state (e.g. with different actions) and their rewards differ,
+PRISM exports the average, weighted by probability (or rate), which preserves expected rewards.
+[UMB files](../RunningPRISM/ImportingAndExportingModels.md) keep the rewards separate.
+For interval models, there is no such average, so exporting these rewards to a `.trew` file is an error.
+
 For models with nondeterministic choices between probability distributions (e.g. MDPs),
 each line gives the reward for taking a choice and moving to one of its successors,
 and a missing line means a reward of zero.

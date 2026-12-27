@@ -438,36 +438,24 @@ public abstract class ModelExporter<Value>
 	}
 
 	/**
-	 * Get access to a sorted list of transitions rewards for a state of a (Markov chain) model.
-	 * Transitions are sorted by successor state and then (if present) action string.
-	 * Note that this means duplicate transitions are removed too.
+	 * Get access to a list of transition rewards for a state of a (Markov chain) model, sorted by successor state.
+	 * There is one for each successor: if there are several transitions to it (e.g., with different actions),
+	 * this is the average of their rewards, weighted by probability/rate, which preserves expected rewards.
+	 * For interval models, it is an error if the rewards differ, since there is no such average.
 	 * @param model The model
+	 * @param rewards The rewards
 	 * @param s The state
-	 * @param includeActions Whether to include actions
 	 */
-	public <ValueM> Iterable<Transition<Value>> getSortedTransitionRewardsIterator(DTMC<ValueM> model, Rewards<Value> rewards, int s, boolean includeActions)
+	public Iterable<Transition<Value>> getSortedTransitionRewardsIterator(Model<Value> model, Rewards<Value> rewards, int s) throws PrismException
 	{
-		TreeSet<Transition<Value>> sorted = new TreeSet<>(Transition::compareTo);
-		Object action = null;
-		Iterator<Map.Entry<Integer, Pair<ValueM, Object>>> iter = model.getTransitionsAndActionsIterator(s);
-		int k = 0;
-		while (iter.hasNext()) {
-			Map.Entry<Integer, Pair<ValueM, Object>> e = iter.next();
-			if (includeActions) {
-				action = e.getValue().second;
-			}
-			sorted.add(new Transition<>(e.getKey(), rewards.getTransitionReward(s, k), action, rewards.getEvaluator()));
-			k++;
-		}
-		return sorted;
+		DTMC<?> mc = (DTMC<?>) (model instanceof IntervalModel ? ((IntervalModel<?>) model).getIntervalModel() : model);
+		return getSortedRewards(mc.getTransitionsIterator(s), k -> rewards.getTransitionReward(s, k), rewards.getEvaluator(), s);
 	}
 
 	/**
 	 * Get access to a list of transition successor rewards
 	 * for a choice of a state of an MDP-like model, sorted by successor state.
-	 * There is one for each successor: if there are several transitions to it (which is possible for some imported models),
-	 * this is the average of their rewards, weighted by probability, which preserves expected rewards.
-	 * For interval models, it is an error if the rewards differ, since there is no such average.
+	 * As for {@link #getSortedTransitionRewardsIterator(Model, Rewards, int)}, there is one for each successor.
 	 * <br>
 	 * The value given for each successor is its total transition reward: the reward
 	 * for the choice, if any, plus the transition successor reward.
