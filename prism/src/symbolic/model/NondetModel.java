@@ -72,6 +72,9 @@ public class NondetModel extends ModelSymbolic
 	/** MTBDDs (over row and nondet DD variables) used to store the action
 	 * for each choice, as a 1-indexed action index for each state-choice pair. */
 	protected JDDNode transActions;
+	/** MTBDDs (over row, nondet and col variables) for transition successor rewards, one per reward struct.
+	 * Independent of the rewards for choices in {@link ModelSymbolic#transRewards}: there may be either or both. */
+	protected JDDNode transSuccRewards[] = new JDDNode[0];
 
 	// Extra statistics
 
@@ -96,6 +99,36 @@ public class NondetModel extends ModelSymbolic
 	public void setTransActions(JDDNode transActions)
 	{
 		this.transActions = transActions;
+	}
+
+	/**
+	 * Set all transition successor reward DDs (one per reward struct).
+	 * There is no need to call this if there are none.
+	 *
+	 * <br>[ STORES: transSuccRewards, deref on later call to clear() ]
+	 */
+	public void setTransSuccRewards(JDDNode[] transSuccRewards)
+	{
+		this.transSuccRewards = transSuccRewards;
+	}
+
+	@Override
+	public void resetTransRewards(int i, JDDNode transRewards)
+	{
+		super.resetTransRewards(i, transRewards);
+		clearExpectedTransRewardsCache(i);
+	}
+
+	/**
+	 * Clear any cached expected transition rewards (see {@link #getExpectedTransRewards(int)})
+	 * for the reward with index i, since the rewards they were computed from have changed.
+	 */
+	private void clearExpectedTransRewardsCache(int i)
+	{
+		if (expectedTransRewardsCache != null && expectedTransRewardsCache[i] != null) {
+			JDD.Deref(expectedTransRewardsCache[i]);
+			expectedTransRewardsCache[i] = null;
+		}
 	}
 
 	/**
@@ -164,6 +197,18 @@ public class NondetModel extends ModelSymbolic
 		// (and build mask)
 
 		super.filterReachableStates();
+		// also filter transSuccRewards DDs (if present) - same treatment as the base class
+		// already gives transRewards, over both row and col vars
+		for (int i = 0; i < transSuccRewards.length; i++) {
+			if (transSuccRewards[i] == null) {
+				continue;
+			}
+			JDD.Ref(reach);
+			transSuccRewards[i] = JDD.Apply(JDD.TIMES, reach, transSuccRewards[i]);
+			JDD.Ref(reach);
+			JDDNode tmpReach = JDD.PermuteVariables(reach, allDDRowVars, allDDColVars);
+			transSuccRewards[i] = JDD.Apply(JDD.TIMES, tmpReach, transSuccRewards[i]);
+		}
 		// also filter transInd/tranSynch DDs (if necessary)
 		if (transInd != null) {
 			JDD.Ref(reach);
@@ -324,8 +369,19 @@ public class NondetModel extends ModelSymbolic
 	{
 		int exportType = Prism.convertExportTypeTrans(exportOptions);
 		int precision = exportOptions.getModelPrecision();
-		PrismSparse.ExportSubMDP(trans, transRewards[r], "C" + (r + 1), allDDRowVars, allDDColVars, allDDNondetVars, odd, exportType, (file == null) ? null : file.getPath(), exportOptions.getAppendToFile(), precision,
-				rewardHeaderText(rewardStructNames[r], false, exportOptions.getPrintHeaders()));
+		// A .trew file has only one value per successor, so write the total of the reward for
+		// the choice, which transRewards stores for each successor,
+		// and the transition successor reward, if any
+		JDDNode rewards = transRewards[r].copy();
+		if (r < transSuccRewards.length && transSuccRewards[r] != null) {
+			rewards = JDD.Plus(rewards, transSuccRewards[r].copy());
+		}
+		try {
+			PrismSparse.ExportSubMDP(trans, rewards, "C" + (r + 1), allDDRowVars, allDDColVars, allDDNondetVars, odd, exportType, (file == null) ? null : file.getPath(), exportOptions.getAppendToFile(), precision,
+					rewardHeaderText(rewardStructNames[r], false, exportOptions.getPrintHeaders()));
+		} finally {
+			JDD.Deref(rewards);
+		}
 	}
 
 	@Override
@@ -357,6 +413,18 @@ public class NondetModel extends ModelSymbolic
 		if (transActions != null) {
 			JDD.Deref(transActions);
 		}
+		for (JDDNode transSuccReward : transSuccRewards) {
+			if (transSuccReward != null) {
+				JDD.Deref(transSuccReward);
+			}
+		}
+		if (expectedTransRewardsCache != null) {
+			for (JDDNode cached : expectedTransRewardsCache) {
+				if (cached != null) {
+					JDD.Deref(cached);
+				}
+			}
+		}
 	}
 
 	// Accessors (for MDPs)
@@ -367,6 +435,75 @@ public class NondetModel extends ModelSymbolic
 	public long getNumChoices()
 	{
 		return (numChoices > Long.MAX_VALUE) ? -1 : Math.round(numChoices);
+	}
+
+	/**
+	 * Get the transition successor rewards MTBDD for reward struct
+	 * {@code i} (over row, nondet and col DD variables), or {@code null} if none is present
+	 * (either because {@code i} is out of range, or because {@link #setTransSuccRewards} was
+	 * never called for this model, e.g. because it has no transition successor rewards at all).
+	 */
+	public JDDNode getTransSuccRewards(int i)
+	{
+		return (i >= 0 && i < transSuccRewards.length) ? transSuccRewards[i] : null;
+	}
+
+	/**
+	 * Get the transition successor rewards MTBDD for the reward struct
+	 * named {@code name}, or {@code null} if there is no such reward struct, or none is
+	 * present for it (see {@link #getTransSuccRewards(int)}).
+	 */
+	public JDDNode getTransSuccRewards(String name)
+	{
+		for (int i = 0; i < numRewardStructs; i++) {
+			if (rewardStructNames[i].equals(name)) {
+				return getTransSuccRewards(i);
+			}
+		}
+		return null;
+	}
+
+	/** Cache of results from {@link #getExpectedTransRewards(int)} */
+	private JDDNode expectedTransRewardsCache[];
+
+	/**
+	 * Get the transition rewards MTBDD for reward struct {@code i}, with any transition successor
+	 * rewards collapsed to expected (per-choice) form (by a
+	 * probability-weighted sum over successors) and added in. If there are no
+	 * transition successor rewards for this reward struct, this is exactly
+	 * {@link ModelSymbolic#getTransRewards(int)} - no collapse or extra DD nodes are created.
+	 * Otherwise, unlike for {@link ModelSymbolic#getTransRewards(int)}, the result can also be
+	 * non-zero for successors of a choice that do not have a transition.
+	 */
+	public JDDNode getExpectedTransRewards(int i)
+	{
+		JDDNode succRewards = getTransSuccRewards(i);
+		if (succRewards == null || succRewards.equals(JDD.ZERO)) {
+			return getTransRewards(i);
+		}
+		if (expectedTransRewardsCache == null) {
+			expectedTransRewardsCache = new JDDNode[numRewardStructs];
+		}
+		if (expectedTransRewardsCache[i] == null) {
+			JDDNode collapsed = JDD.SumAbstract(JDD.Apply(JDD.TIMES, getTrans().copy(), succRewards.copy()), getAllDDColVars());
+			expectedTransRewardsCache[i] = JDD.Plus(getTransRewards(i).copy(), collapsed);
+		}
+		return expectedTransRewardsCache[i];
+	}
+
+	/**
+	 * Get the transition rewards MTBDD for the reward struct named {@code name}, with any
+	 * transition successor rewards collapsed to expected (per-choice)
+	 * form and added in (see {@link #getExpectedTransRewards(int)}).
+	 */
+	public JDDNode getExpectedTransRewards(String name)
+	{
+		for (int i = 0; i < numRewardStructs; i++) {
+			if (rewardStructNames[i].equals(name)) {
+				return getExpectedTransRewards(i);
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -471,7 +608,7 @@ public class NondetModel extends ModelSymbolic
 		JDDVars newVarDDRowVars[], newVarDDColVars[];
 		JDDVars newAllDDRowVars, newAllDDColVars;
 		JDDVars newAllDDNondetVars;
-		JDDNode newStateRewards[], newTransRewards[];
+		JDDNode newStateRewards[], newTransRewards[], newTransSuccRewards[];
 		ModelVariablesDD newModelVariables;
 		VarList newVarList;
 		String extraStateVar, extraActionVar;
@@ -595,6 +732,17 @@ public class NondetModel extends ModelSymbolic
 				SanityJDD.checkIsDDOverVars(newTransRewards[i], newAllDDRowVars, newAllDDColVars, newAllDDNondetVars);
 			}
 		}
+		newTransSuccRewards = new JDDNode[transSuccRewards.length];
+		for (i=0; i < transSuccRewards.length; i++) {
+			if (transSuccRewards[i] == null) {
+				continue;
+			}
+			newTransSuccRewards[i] = transformation.getTransformedTransSuccReward(transSuccRewards[i]);
+
+			if (SanityJDD.enabled) {
+				SanityJDD.checkIsDDOverVars(newTransSuccRewards[i], newAllDDRowVars, newAllDDColVars, newAllDDNondetVars);
+			}
+		}
 
 		// Create a new model model object to store the product model
 		NondetModel result = new NondetModel(
@@ -610,6 +758,7 @@ public class NondetModel extends ModelSymbolic
 				newVarList, newVarDDRowVars, newVarDDColVars);
 		// New reward information
 		result.setRewards(newStateRewards, newTransRewards, this.rewardStructNames.clone());
+		result.setTransSuccRewards(newTransSuccRewards);
 		// Constants (no change)
 		result.setConstantValues(this.getConstantValues());
 

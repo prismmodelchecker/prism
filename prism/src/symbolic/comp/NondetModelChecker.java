@@ -353,7 +353,7 @@ public class NondetModelChecker extends NonProbModelChecker
 			// rather than cumulating rewards, so negative rewards are not an issue there
 			if (!Expression.usesInstantaneousReward(expr.getExpression())) {
 				checkNegativeRewards(rs, stateRewards, false);
-				checkNegativeRewards(rs, transRewards, true);
+				checkNegativeTransRewards(rs);
 			}
 		} catch (PrismException e) {
 			JDD.Deref(statesOfInterest);
@@ -840,6 +840,29 @@ public class NondetModelChecker extends NonProbModelChecker
 	}
 
 	/**
+	 * Check the transition rewards for the reward structure identified by {@code rs}
+	 * for negative values (see {@link #checkNegativeRewards(Object, JDDNode, boolean)}).
+	 * The rewards for choices and the transition successor rewards are checked separately,
+	 * since negative values can be hidden when these are combined into an expected value.
+	 */
+	private void checkNegativeTransRewards(Object rs) throws PrismException
+	{
+		JDDNode transRewards, transSuccRewards;
+		if (rs == null || rs instanceof Expression) {
+			int i = rs == null ? 0 : ((Expression) rs).evaluateInt(constantValues) - 1;
+			transRewards = model.getTransRewards(i);
+			transSuccRewards = model.getTransSuccRewards(i);
+		} else {
+			transRewards = model.getTransRewards((String) rs);
+			transSuccRewards = model.getTransSuccRewards((String) rs);
+		}
+		checkNegativeRewards(rs, transRewards, true);
+		if (transSuccRewards != null) {
+			checkNegativeRewards(rs, transSuccRewards, true);
+		}
+	}
+
+	/**
 	 * Extract the information from the operator defining one objective of a multi-objective query,
 	 * store the info in the provided lists and do some checks.
 	 * The symbolic-specific part (retrieving JDD reward structures) is handled here;
@@ -863,7 +886,7 @@ public class NondetModelChecker extends NonProbModelChecker
 				throw new PrismNotSupportedException("Multi-objective model checking does not support state rewards; please convert to transition rewards");
 			}
 			JDDNode transRewards = getTransitionRewardsByIndexObject(rs, model, constantValues);
-			checkNegativeRewards(rs, transRewards, true);
+			checkNegativeTransRewards(rs);
 			transRewardsList.add(transRewards);
 		}
 
@@ -2392,6 +2415,13 @@ public class NondetModelChecker extends NonProbModelChecker
 	 * rewards (state and transition) are zero, i.e., states from which a
 	 * strategy exists to remain forever without accumulating any further
 	 * reward. Used to reduce Rmin[C] (total reward) to Rmin[F Z].
+	 * <br>
+	 * Note: {@code trr} is the expected per-choice reward, i.e. any transition successor
+	 * rewards have already been collapsed into it (see NondetModel.getExpectedTransRewards).
+	 * Testing it against zero is therefore still exactly a test for "this choice accumulates
+	 * no reward": rewards here are non-negative (negative ones are rejected for C/F
+	 * properties by checkNegativeRewards), so a zero expected value can only arise from
+	 * all of the choice's successor rewards being zero, never from cancellation.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 */
 	protected JDDNode computeZeroRewardMECStates(JDDNode tr, JDDNode tr01, JDDNode sr, JDDNode trr) throws PrismException

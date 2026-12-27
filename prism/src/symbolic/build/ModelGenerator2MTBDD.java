@@ -108,6 +108,11 @@ public class ModelGenerator2MTBDD extends PrismNativeComponent
 		numVars = varList.getNumVars();
 		modelVariables = new ModelVariablesDD();
 		numRewardStructs = rewardGen.getNumRewardStructs();
+		for (int r = 0; r < numRewardStructs; r++) {
+			if (rewardGen.rewardStructHasTransitionSuccRewards(r)) {
+				throw new PrismNotSupportedException("State-action-state rewards are not supported when building symbolic models from a model generator");
+			}
+		}
 		rewardStructNames = rewardGen.getRewardStructNames().toArray(new String[0]);
 		return buildModel();
 	}

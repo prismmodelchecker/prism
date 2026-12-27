@@ -172,6 +172,20 @@ public abstract class NondetModelTransformationOperator
 	}
 
 	/**
+	 * Get the transformed transition successor reward relation, given the old one.
+	 * <br>
+	 * Default implementation: Return the old reward relation, unchanged, which is correct for products
+	 * that just add variables to the model. (It is not for {@link MDPQuotient}, but the rewards of its
+	 * transformed model are not used: they are first converted to expected transition rewards,
+	 * which are then transformed with {@link #getTransformedTransReward}.)
+	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
+	 */
+	public JDDNode getTransformedTransSuccReward(JDDNode oldReward) throws PrismException
+	{
+		return oldReward.copy();
+	}
+
+	/**
 	 * Get the transformed trans actions relation,
 	 * mapping (state,action) to action index.
 	 * Action index 0 indicates unnamed action.

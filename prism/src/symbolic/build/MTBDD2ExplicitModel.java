@@ -166,7 +166,9 @@ public class MTBDD2ExplicitModel extends PrismComponent
 			traverseVectorDD(stateRewards, modelSymb.getAllDDRowVars(), modelSymb.getODD(), rewards::addToStateReward);
 		}
 		// Extract transition rewards (if present)
-		if (rewardInfo.rewardStructHasTransitionRewards(r)) {
+		// (for Markov chains, these include any specified as state-action-state rewards)
+		boolean nondet = modelSymb instanceof NondetModel;
+		if (rewardInfo.rewardStructHasTransitionRewards(r) || (!nondet && rewardInfo.rewardStructHasTransitionSuccRewards(r))) {
 			JDDNode transRewards = modelSymb.getTransRewards(r);
 			switch (modelSymb.getModelType()) {
 				case DTMC:
@@ -179,6 +181,11 @@ public class MTBDD2ExplicitModel extends PrismComponent
 				default:
 					throw new PrismException("Can't do symbolic-explicit reward conversion for " + modelSymb.getModelType() + "s");
 			}
+		}
+		// Extract transition successor rewards (if present)
+		if (nondet && rewardInfo.rewardStructHasTransitionSuccRewards(r)) {
+			JDDNode transSuccRewards = ((NondetModel) modelSymb).getTransSuccRewards(r);
+			convertMDPTransitionSuccRewards((NondetModel) modelSymb, (MDP<Double>) modelExpl, transSuccRewards, rewards);
 		}
 		return rewards;
 	}
@@ -304,6 +311,44 @@ public class MTBDD2ExplicitModel extends PrismComponent
 			});
 			JDD.Deref(ddChoices);
 			JDD.Deref(ddRewards);
+		}
+	}
+
+	/**
+	 * Convert transition successor rewards for a symbolically represented MDP.
+	 * Each successor's position within its choice is looked up in the explicit MDP.
+	 * @param mdpSymb The symbolic MDP
+	 * @param mdpExpl The explicit MDP (must already have its transitions built)
+	 * @param rewardsSymb symbolic rewards to convert
+	 * @param rewardsExpl The explicit-state reward storage to add to
+	 */
+	private void convertMDPTransitionSuccRewards(symbolic.model.NondetModel mdpSymb, MDP<Double> mdpExpl, JDDNode rewardsSymb, RewardsExplicit<Double> rewardsExpl) throws PrismException
+	{
+		int numStates = mdpSymb.getNumStates();
+		int[] choiceIndices = new int[numStates];
+		// Split the transition/reward DDs across nondeterministic choices
+		List<Pair<JDDNode,JDDNode>> mdpDDs = splitMDPDD(mdpSymb.getTrans01(), rewardsSymb, mdpSymb.getAllDDNondetVars());
+		// For each one
+		for (Pair<JDDNode,JDDNode> ddPair : mdpDDs) {
+			// Update counts of choices for each state
+			JDDNode ddChoices = JDD.ThereExists(ddPair.getKey(), mdpSymb.getAllDDColVars());
+			traverseStatesBDD(ddChoices, mdpSymb.getAllDDRowVars(), mdpSymb.getODD(), s -> choiceIndices[s]++);
+			// Store transition successor rewards for this choice, resolving each successor's raw
+			// target state to its position within the choice
+			traverseMatrixDD(ddPair.getValue(), mdpSymb.getAllDDRowVars(), mdpSymb.getAllDDColVars(), mdpSymb.getODD(), (s, s2, v, a) -> {
+				int i = choiceIndices[s] - 1;
+				SuccessorsIterator it = mdpExpl.getSuccessors(s, i);
+				int j = 0;
+				while (it.hasNext()) {
+					if (it.nextInt() == s2) {
+						rewardsExpl.setTransitionSuccReward(s, i, j, v);
+						return;
+					}
+					j++;
+				}
+			});
+			JDD.Deref(ddChoices);
+			JDD.Deref(ddPair.getValue());
 		}
 	}
 
