@@ -112,7 +112,12 @@ public interface RewardInfo
 	}
 
 	/**
-	 * Returns true if the {@code r}th reward structure defines transition rewards.
+	 * Returns true if the {@code r}th reward structure defines transition rewards,
+	 * not including any that need the successor state
+	 * (see {@link #rewardStructHasTransitionSuccRewards(int)}) - the two are independent and
+	 * either, neither or both may be present for a given reward structure.
+	 * If rewards are specified by action, these are state-action rewards. If they are stored
+	 * for a model, there is one for each choice (or, for Markov chains, for each transition).
 	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
 	 * If this returns false, the model checker is allowed to ignore them (which may be more efficient).
 	 * If using an algorithm or implementation that does not support transition rewards,
@@ -122,5 +127,35 @@ public interface RewardInfo
 	{
 		// By default, assume that any reward structures that do exist may have transition rewards
 		return true;
+	}
+
+	/**
+	 * Returns true if the {@code r}th reward structure defines transition rewards
+	 * that need the successor state. If rewards are specified by action, these are
+	 * state-action-state rewards (for any type of model). If they are stored for a model, they are
+	 * transition successor rewards, i.e., one for each successor of a choice (not for Markov chains).
+	 * Independent of {@link #rewardStructHasTransitionRewards(int)} -
+	 * a reward structure can have either kind, both, or neither.
+	 * <br>
+	 * For a {@link RewardGenerator}, this says how it needs to be queried. If it looks up transition
+	 * rewards by action (see {@link RewardGenerator.TransitionRewardLookup}), then
+	 * {@code getStateActionStateReward} should be used (as well as {@code getStateActionReward}
+	 * if {@link #rewardStructHasTransitionRewards(int)} is true). If it does so by index, then
+	 * {@code getTransitionSuccReward} should be used (as well as {@code getTransitionReward}).
+	 * The latter is never needed for Markov chains, where the index already identifies the successor.
+	 * For the same reason, this does not say how rewards are stored once built
+	 * (see {@link explicit.rewards.Rewards#hasTransitionSuccRewards()}), and info about rewards that
+	 * are already stored, e.g., in a file, may report those for the transitions of a Markov chain
+	 * as just transition rewards, even if they vary by successor.
+	 * <br>
+	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
+	 * If this returns false, the model checker is allowed to ignore them (which may be more efficient).
+	 * If using an algorithm or implementation that does not support these rewards,
+	 * you may need to return false here (as well as not defining such rewards).
+	 */
+	public default boolean rewardStructHasTransitionSuccRewards(int r)
+	{
+		// By default, assume there are none
+		return false;
 	}
 }

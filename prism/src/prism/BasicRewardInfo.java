@@ -42,6 +42,8 @@ public class BasicRewardInfo implements RewardInfo
 	private final BitSet hasStateRewards = new BitSet();
 	/** Which rewards have transition rewards */
 	private final BitSet hasTransitionRewards = new BitSet();
+	/** Which rewards have transition successor rewards */
+	private final BitSet hasTransitionSuccRewards = new BitSet();
 
 	/**
 	 * Add a reward structure to the list.
@@ -75,6 +77,18 @@ public class BasicRewardInfo implements RewardInfo
 		hasTransitionRewards.set(r, b);
 	}
 
+	/**
+	 * Specify whether reward structure r has transition successor (state-action-state) rewards
+	 * (see {@link RewardInfo#rewardStructHasTransitionSuccRewards(int)}).
+	 * By default (unlike for state/transition rewards), it is assumed that it does not.
+	 * @param r Index of reward structure (indexed from 0).
+	 * @param b Whether or not it has transition successor rewards
+	 */
+	public void setHasTransitionSuccRewards(int r, boolean b)
+	{
+		hasTransitionSuccRewards.set(r, b);
+	}
+
 	// Methods to implement RewardGenerator
 
 	@Override
@@ -99,5 +113,11 @@ public class BasicRewardInfo implements RewardInfo
 	public boolean rewardStructHasTransitionRewards(int r)
 	{
 		return hasTransitionRewards.get(r);
+	}
+
+	@Override
+	public boolean rewardStructHasTransitionSuccRewards(int r)
+	{
+		return hasTransitionSuccRewards.get(r);
 	}
 }

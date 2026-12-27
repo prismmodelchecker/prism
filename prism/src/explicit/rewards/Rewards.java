@@ -58,7 +58,11 @@ public interface Rewards<Value>
 	}
 
 	/**
-	 * Returns true if this reward structure has transition rewards.
+	 * Returns true if this reward structure has transition rewards, i.e., one for each choice
+	 * of a nondeterministic model, or one for each transition of a Markov chain
+	 * (see {@link #getTransitionReward(int, int)}). This does *not* include
+	 * transition successor rewards (see {@link #hasTransitionSuccRewards()}) - the two
+	 * are independent and either, neither, or both may be present for a given choice.
 	 * This method can sometimes return true even if there are none,
 	 * but a value of false always indicates that none are present.
 	 */
@@ -66,6 +70,24 @@ public interface Rewards<Value>
 	{
 		// Safe to assume true by default
 		return true;
+	}
+
+	/**
+	 * Returns true if this reward structure has transition successor rewards, i.e., rewards
+	 * that can vary per successor of a choice, rather than one reward per choice
+	 * (see {@link #getTransitionSuccReward(int, int, int)}). Only applicable to nondeterministic
+	 * (e.g. MDP-like) models: for Markov chains, rewards that vary per successor are just
+	 * transition rewards (see {@link #getTransitionReward(int, int)}), so this is false,
+	 * even if they came from a {@link prism.RewardGenerator} that needs the successor state.
+	 * Independent of {@link #hasTransitionRewards()}: a choice can have a transition reward,
+	 * transition successor rewards, both (the total reward is their sum) or neither.
+	 * This method can sometimes return true even if there are none,
+	 * but a value of false always indicates that none are present.
+	 */
+	default boolean hasTransitionSuccRewards()
+	{
+		// By default, there are none (see getTransitionSuccReward)
+		return false;
 	}
 
 	/**
@@ -83,6 +105,19 @@ public interface Rewards<Value>
 	 * for a Markov chain like model, it refers to the {@code i}th transition.
 	 */
 	default Value getTransitionReward(int s, int i)
+	{
+		// Default implementation assumes all zero rewards
+		return getEvaluator().zero();
+	}
+
+	/**
+	 * Get the transition successor reward for the {@code j}th successor of the {@code i}th
+	 * choice from state {@code s}, for a nondeterministic (e.g. MDP-like) model. This is
+	 * distinct from {@link #getTransitionReward(int, int)}, which stores one
+	 * reward per (state, choice) - this method allows a distinct reward per
+	 * (state, choice, successor). Not applicable to Markov-chain-like models.
+	 */
+	default Value getTransitionSuccReward(int s, int i, int j)
 	{
 		// Default implementation assumes all zero rewards
 		return getEvaluator().zero();

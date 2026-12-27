@@ -84,6 +84,24 @@ public abstract class RewardsExplicit<Value> implements Rewards<Value>, MCReward
 		setTransitionReward(s, i, getEvaluator().add(getTransitionReward(s, i), r));
 	}
 
+	/**
+	 * Set the transition successor reward for the {@code j}th successor of the {@code i}th
+	 * choice of state {@code s} to {@code r}.
+	 */
+	public void setTransitionSuccReward(int s, int i, int j, Value r)
+	{
+		throw new UnsupportedOperationException("Setting of transition successor rewards not supported");
+	}
+
+	/**
+	 * Add {@code r} to the transition successor reward for the {@code j}th successor of the
+	 * {@code i}th choice of state {@code s}.
+	 */
+	public void addToTransitionSuccReward(int s, int i, int j, Value r)
+	{
+		setTransitionSuccReward(s, i, j, getEvaluator().add(getTransitionSuccReward(s, i, j), r));
+	}
+
 	// Accessors
 
 	@Override

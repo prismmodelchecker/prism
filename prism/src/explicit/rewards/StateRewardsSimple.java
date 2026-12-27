@@ -95,7 +95,20 @@ public class StateRewardsSimple<Value> extends RewardsSimple<Value>
 	}
 
 	@Override
+	public void setTransitionSuccReward(int s, int i, int j, Value r)
+	{
+		throw new UnsupportedOperationException("StateRewardsSimple does not support transition successor rewards");
+	}
+
+	@Override
 	public boolean hasTransitionRewards()
+	{
+		// Only state rewards
+		return false;
+	}
+
+	@Override
+	public boolean hasTransitionSuccRewards()
 	{
 		// Only state rewards
 		return false;

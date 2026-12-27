@@ -26,6 +26,7 @@
 
 package explicit.rewards;
 
+import explicit.ListDoubleNestedSimple;
 import explicit.ListNestedSimple;
 import explicit.ListSimple;
 import explicit.Model;
@@ -47,6 +48,8 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 	protected ListSimple<Value> stateRewards;
 	/** Transition rewards */
 	protected ListNestedSimple<Value> transRewards;
+	/** Transition successor rewards */
+	protected ListDoubleNestedSimple<Value> transSuccRewards;
 
 	/**
 	 * Constructor: all zero rewards.
@@ -57,6 +60,7 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 		this.numStates = numStates;
 		stateRewards = new ListSimple<>(getEvaluator().zero(), getEvaluator()::isZero);
 		transRewards = new ListNestedSimple<>(getEvaluator().zero(), getEvaluator()::isZero);
+		transSuccRewards = new ListDoubleNestedSimple<>(getEvaluator().zero(), getEvaluator()::isZero);
 	}
 
 	/**
@@ -68,6 +72,7 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 		numStates = rews.numStates;
 		stateRewards = new ListSimple<>(rews.stateRewards);
 		transRewards = new ListNestedSimple<>(rews.transRewards);
+		transSuccRewards = new ListDoubleNestedSimple<>(rews.transSuccRewards);
 		setEvaluator(rews.getEvaluator());
 	}
 
@@ -102,6 +107,19 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 				}
 			}
 		}
+		transSuccRewards = new ListDoubleNestedSimple<>(eval.zero(), eval::isZero);
+		if (rews.hasTransitionSuccRewards() && model.getModelType().nondeterministic()) {
+			NondetModel<?> nondetModel = (NondetModel<?>) model;
+			for (int s = numStates - 1; s >= 0; s--) {
+				int numChoices = nondetModel.getNumChoices(s);
+				for (int i = numChoices - 1; i >= 0; i--) {
+					int numSuccs = nondetModel.getNumTransitions(s, i);
+					for (int j = numSuccs - 1; j >= 0; j--) {
+						transSuccRewards.setValue(s, i, j, rewMap.apply(rews.getTransitionSuccReward(s, i, j)));
+					}
+				}
+			}
+		}
 		setEvaluator(eval);
 	}
 
@@ -113,6 +131,7 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 		super.setEvaluator(eval);
 		stateRewards.setZero(getEvaluator().zero(), getEvaluator()::isZero);
 		transRewards.setZero(getEvaluator().zero(), getEvaluator()::isZero);
+		transSuccRewards.setZero(getEvaluator().zero(), getEvaluator()::isZero);
 	}
 
 	@Override
@@ -127,6 +146,12 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 		transRewards.setValue(s, i, r);
 	}
 
+	@Override
+	public void setTransitionSuccReward(int s, int i, int j, Value r)
+	{
+		transSuccRewards.setValue(s, i, j, r);
+	}
+
 	/**
 	 * Clear all rewards for state s.
 	 */
@@ -134,6 +159,7 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 	{
 		setStateReward(s, getEvaluator().zero());
 		transRewards.clear(s);
+		transSuccRewards.clear(s);
 	}
 
 	// Accessors
@@ -151,6 +177,12 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 	}
 
 	@Override
+	public boolean hasTransitionSuccRewards()
+	{
+		return !transSuccRewards.allZero();
+	}
+
+	@Override
 	public Value getStateReward(int s)
 	{
 		return stateRewards.getValue(s);
@@ -160,6 +192,12 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 	public Value getTransitionReward(int s, int i)
 	{
 		return transRewards.getValue(s, i);
+	}
+
+	@Override
+	public Value getTransitionSuccReward(int s, int i, int j)
+	{
+		return transSuccRewards.getValue(s, i, j);
 	}
 
 	@Override
@@ -179,12 +217,22 @@ public class RewardsSimple<Value> extends RewardsExplicit<Value>
 				rewardsProd.transRewards.copyFrom(s, transRewards, product.getModelState(s));
 			}
 		}
+		if (!transSuccRewards.allZero()) {
+			// Only remaps the state index (s -> product.getModelState(s)); choice/successor
+			// indices (i,j) are left untouched. This is only correct if the product
+			// construction preserves per-choice successor count/order for the model
+			// component of the product (true for the standard product constructions
+			// used elsewhere in this codebase, which replicate each choice unchanged).
+			for (int s = 0; s < numStatesProd; s++) {
+				rewardsProd.transSuccRewards.copyFrom(s, transSuccRewards, product.getModelState(s));
+			}
+		}
 		return rewardsProd;
 	}
 
 	@Override
 	public String toString()
 	{
-		return "st: " + this.stateRewards + "; tr: " + this.transRewards;
+		return "st: " + this.stateRewards + "; tr: " + this.transRewards + "; tsr: " + this.transSuccRewards;
 	}
 }
