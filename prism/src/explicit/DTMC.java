@@ -55,6 +55,10 @@ import prism.PrismException;
 
 /**
  * Interface for classes that provide (read) access to an explicit-state DTMC.
+ * <br>
+ * Methods that take rewards read only state rewards, so any transition rewards need to
+ * be converted to expected state rewards first
+ * (see {@link explicit.rewards.ConstructRewards#getExpectedRewards}).
  */
 public interface DTMC<Value> extends Model<Value>
 {

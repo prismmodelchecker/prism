@@ -44,6 +44,8 @@ import prism.PrismException;
 
 /**
  * Interface for classes that provide (read) access to an explicit-state uncertain DTMC.
+ * <br>
+ * Methods that take rewards read only state rewards, not transition rewards.
  */
 public interface UDTMC<Value> extends Model<Value>
 {

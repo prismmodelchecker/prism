@@ -39,6 +39,10 @@ import prism.*;
 
 /**
  * Explicit-state model checker for continuous-time Markov chains (CTMCs).
+ * <br>
+ * Methods that take rewards read only state rewards, so any transition rewards need to
+ * be converted to expected state rewards first, except for instantaneous rewards
+ * (see {@link explicit.rewards.ConstructRewards#getExpectedRewards}).
  */
 public class CTMCModelChecker extends ProbModelChecker
 {
