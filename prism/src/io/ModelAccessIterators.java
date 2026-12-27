@@ -30,6 +30,7 @@ import common.Interval;
 import it.unimi.dsi.fastutil.longs.LongConsumer;
 import param.BigRational;
 
+import java.math.BigInteger;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -519,11 +520,22 @@ public class ModelAccessIterators
 			if (first) {
 				next = iter.next();
 				first = false;
-				return next.getNum().longValueExact();
+				return toLong(next.getNum());
 			} else {
 				first = true;
-				return next.getDen().longValueExact();
+				return toLong(next.getDen());
 			}
+		}
+
+		/**
+		 * Convert the numerator or denominator of the current value to a long, if it fits.
+		 */
+		private long toLong(BigInteger i)
+		{
+			if (i.bitLength() > 63) {
+				throw new ArithmeticException("Cannot store " + next + " exactly: its numerator and denominator must fit in 64 bits");
+			}
+			return i.longValue();
 		}
 	}
 
