@@ -401,7 +401,8 @@ public class NondetModel extends ModelSymbolic
 	{
 		super.clear();
 		allDDNondetVars.derefAll();
-		JDD.Deref(nondetMask);
+		// (not yet created if there was an error during construction)
+		JDD.DerefNonNull(nondetMask);
 		if (transInd != null)
 			JDD.Deref(transInd);
 		if (transSynch != null)

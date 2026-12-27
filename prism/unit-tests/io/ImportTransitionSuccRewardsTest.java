@@ -164,6 +164,21 @@ public class ImportTransitionSuccRewardsTest
 
 	@ParameterizedTest
 	@MethodSource("engines")
+	public void testNonExistentChoice(String engine) throws PrismException
+	{
+		// State 0 has 2 choices, and the others have 1
+		String tra = "# Transitions (MDP)\n3 4 4\n0 0 1 1\n0 1 2 1\n1 0 2 1\n2 0 2 1\n";
+		for (int i = 1; i <= 2; i++) {
+			// Rows with value zero make no difference
+			ImportTestUtils.check(engine, ImportTestUtils.importerForText(dir, tra, "3 4 2\n0 0 1 4\n1 " + i + " 2 0\n"), "Rmax=? [ F x=2 ]", 4);
+			ExplicitModelImporter bad = ImportTestUtils.importerForText(dir, tra, "3 4 2\n0 0 1 4\n1 " + i + " 2 5\n");
+			PrismException e = ImportTestUtils.checkError(engine, bad, "Rmax=? [ F x=2 ]");
+			assertTrue(e.getMessage().matches("(?s).*(No matching transition|no choice with index).* at line 3 of.*"), e.getMessage());
+		}
+	}
+
+	@ParameterizedTest
+	@MethodSource("engines")
 	public void testBadTransitionsFile(String engine) throws PrismException
 	{
 		ExplicitModelImporter text = ImportTestUtils.importerForText(dir, "# Transitions (MDP)\n2 2 2\n0 0 1 1\n1\n", "2 2 1\n0 0 1 4\n");

@@ -321,9 +321,11 @@ For the [dtmc.prism](#dtmc) (6-state) DTMC example from above, we get rewards in
 ## Transition rewards (.trew) files
 
 Files containing transition rewards, like those for state rewards, start with a header.
-The rest of the file is formatted identically to transitions files (see [above](#tra)),
-except that probabilities/rates are replaced with reward values,
-and the number of transitions (the last number on the first line) is replaced with the number of non-zero transition rewards.
+The rest of the file is similar to a transitions file (see [above](#tra)), but without any actions or observations.
+The first line is of the form `n m` for Markov chains, or `n c m` for models with nondeterministic choices (e.g. MDPs),
+where `n` is the number of states, `c` is the number of choices and `m` is the number of non-zero transition rewards.
+The following `m` lines are of the form `i j r` or `i k j r`, respectively,
+denoting that the reward for the transition from state `i` to state `j` (in choice `k` of state `i`) is `r`.
 
 For the [dtmc.prism](#dtmc) (6-state) DTMC example from above, we get non-zero transition rewards on 4 transitions:
 
@@ -348,6 +350,9 @@ And for the [mdp.prism](#mdp) (4-state) MDP example, we get non-zero transition 
 1 1 0 5
 1 1 1 5
 ```
+
+Each line should match a transition of the model: a non-zero reward for one that does not exist is an error.
+Lines for transitions listed in the `.tra` file with probability or rate zero are ignored.
 
 For Markov chains, each line gives the reward for all transitions between a pair of states,
 so there can be at most one line for each pair.

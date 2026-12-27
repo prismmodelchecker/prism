@@ -50,6 +50,7 @@ import csv.CsvFormatException;
 import csv.CsvReader;
 import explicit.DTMCSimple;
 import explicit.IMDPSimple;
+import explicit.LTS;
 import explicit.MDPSimple;
 import explicit.ModelExplicit;
 import explicit.NondetModel;
@@ -123,7 +124,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 	}
 	private DeadlockInfo deadlockInfo;
 
-	// Were any transitions with probability zero found (and omitted) when extracting MDP transitions?
+	// Were any transitions with probability/rate zero found (and omitted) when extracting transitions?
 	private boolean zeroTransitionsOmitted;
 	// If so, the successors of the omitted transitions, for each state and choice (created when first needed)
 	private Map<Long, IntSet> omittedTransitions;
@@ -1361,6 +1362,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				}
 				// Add transition (unless zero)
 				if (eval.isZero(v)) {
+					zeroTransitionsOmitted = true;
 					continue;
 				}
 				storeTransition.accept(s, s2, v, a);
@@ -2038,8 +2040,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 	}
 
 	/**
-	 * Get the transitions that were omitted from the model since they have probability zero, as a map from
+	 * Get the transitions that were omitted from the model since they have probability/rate zero, as a map from
 	 * choices (state index in the upper 32 bits, choice index in the lower ones) to sets of successors.
+	 * For Markov chains, the choice index is always 0.
 	 * This excludes any for which there is also another transition, with non-zero probability.
 	 * This is only known after transitions have been extracted.
 	 */
@@ -2048,6 +2051,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		if (omittedTransitions == null) {
 			Map<Long, IntSet> omitted = new HashMap<>();
 			if (zeroTransitionsOmitted) {
+				boolean nondet = getModelInfo().getModelType().nondeterministic();
 				// Find all with probability zero, then remove those which are also present with non-zero probability
 				for (boolean findZero : new boolean[] { true, false }) {
 					try (BufferedReader in = transFile.openBuffered()) {
@@ -2059,11 +2063,11 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 							if ("".equals(record[0]) || record[0].startsWith("#") || "-".equals(record[0])) {
 								continue;
 							}
-							if (isZeroString(record[3]) != findZero) {
+							if (isZeroString(record[nondet ? 3 : 2]) != findZero) {
 								continue;
 							}
-							long key = ((long) Integer.parseInt(record[0]) << 32) | Integer.parseInt(record[1]);
-							int s2 = Integer.parseInt(record[2]);
+							long key = ((long) Integer.parseInt(record[0]) << 32) | (nondet ? Integer.parseInt(record[1]) : 0);
+							int s2 = Integer.parseInt(record[nondet ? 2 : 1]);
 							if (findZero) {
 								omitted.computeIfAbsent(key, k -> new IntOpenHashSet(2)).add(s2);
 							} else if (omitted.containsKey(key)) {
@@ -2080,6 +2084,15 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			omittedTransitions = omitted;
 		}
 		return omittedTransitions;
+	}
+
+	/**
+	 * Is a transition in the result of {@link #getOmittedTransitions()}?
+	 */
+	private static boolean isOmitted(Map<Long, IntSet> omitted, int s, int i, int s2)
+	{
+		IntSet successors = omitted.isEmpty() ? null : omitted.get(((long) s << 32) | i);
+		return successors != null && successors.contains(s2);
 	}
 
 	/**
@@ -2219,6 +2232,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 
 			// The pairs of states found so far
 			LongSet pairs = new LongOpenHashSet();
+			Map<Long, IntSet> omitted = getOmittedTransitions();
 			int lineNum = 0;
 			try (BufferedReader in = file.openBuffered()) {
 				lineNum += skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
@@ -2237,6 +2251,10 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 					// There is one reward for all transitions between a pair of states
 					if (!pairs.add(((long) s << 32) | s2)) {
 						throw new PrismException("multiple rewards for transitions from state " + s + " to state " + s2);
+					}
+					// Ignore rewards for transitions with probability/rate zero that were omitted from the model
+					if (isOmitted(omitted, s, 0, s2)) {
+						continue;
 					}
 
 					switch (transitionRewardIndexing) {
@@ -2262,6 +2280,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 									storeReward.accept(s, i, v);
 									found = true;
 								}
+							}
+							if (!found && !eval.isZero(v)) {
+								throw new PrismException("No matching transition for transition reward " + s + "->" + s2);
 							}
 							break;
 						default:
@@ -2320,6 +2341,17 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 						// Already stored the reward for this choice
 						// (and transRewardsVaryBySuccessor checked that they are all the same)
 						continue;
+					}
+					// For LTSs, check that the transition exists
+					// (for other models, this is done when extracting transition successor rewards)
+					if (modelLookup instanceof LTS) {
+						LTS<?> lts = (LTS<?>) modelLookup;
+						if (i >= lts.getNumChoices(s) || lts.getSuccessor(s, i) != s2) {
+							if (eval.isZero(v)) {
+								continue;
+							}
+							throw new PrismException("No matching transition for transition reward " + s + "," + i + "->" + s2);
+						}
 					}
 					// Check that transition rewards for the same state/choice are the same
 					// (otherwise, they are transition successor rewards, which are extracted separately)
@@ -2459,8 +2491,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 						continue;
 					}
 					// Ignore rewards for transitions with probability zero that were omitted from the model
-					IntSet omittedSuccessors = omitted.isEmpty() ? null : omitted.get(((long) s << 32) | i);
-					if (omittedSuccessors != null && omittedSuccessors.contains(s2)) {
+					if (isOmitted(omitted, s, i, s2)) {
 						continue;
 					}
 					storeReward.accept(s, i, s2, v);
