@@ -104,9 +104,14 @@ public interface IDTMC<Value> extends UDTMC<Value>, IntervalModel<Value>
 			totP -= did.lower[i];
 		}
 		// Then add remaining ones in descending order
-		for (int i = 0; i < did.size; i++) {
+		// (stopping when there is no probability left, and omitting singleton
+		// intervals, since successor values can be infinite and 0*inf=NaN)
+		for (int i = 0; i < did.size && totP > 0; i++) {
 			int j = indices.get(i);
 			double delta = did.upper[j] - did.lower[j];
+			if (delta == 0) {
+				continue;
+			}
 			if (delta < totP) {
 				res += delta * vect[did.index[j]];
 				totP -= delta;

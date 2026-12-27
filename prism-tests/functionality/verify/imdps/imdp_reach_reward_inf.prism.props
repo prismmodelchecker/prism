@@ -1,0 +1,11 @@
+// RESULT: 5/3
+R{"r"}minmin=? [ F s=1 ];
+
+// RESULT: 2
+R{"r"}minmax=? [ F s=1 ];
+
+// RESULT: Infinity
+R{"r"}maxmin=? [ F s=1 ];
+
+// RESULT: Infinity
+R{"r"}maxmax=? [ F s=1 ];

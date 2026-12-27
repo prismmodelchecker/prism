@@ -1,0 +1,29 @@
+// Expected reward to reach a target for an IMDP, where some choices can reach
+// a state (s=2) from which the target (s=1) is not reached, so with infinite reward.
+// The infinite values should not affect the choices that avoid s=2, and those that
+// can reach it should have value infinity (not NaN, from multiplying it by zero).
+
+mdp
+
+module m
+
+	s:[0..3] init 0;
+
+	// Singleton intervals
+	[a] s=0 -> [0.5,0.5]:(s'=1) + [0.5,0.5]:(s'=2);
+	// The same, but 1-0.3-0.4-0.3 is just below 0 in floating point
+	[b] s=0 -> [0.3,0.3]:(s'=1) + [0.4,0.4]:(s'=3) + [0.3,0.3]:(s'=2);
+	// Non-singleton intervals
+	[c] s=0 -> [0.4,0.6]:(s'=1) + [0.4,0.6]:(s'=2);
+	// Never reaches s=2: 1/p steps where p is in [0.5,0.6]
+	[d] s=0 -> [0.5,0.6]:(s'=1) + [0.4,0.5]:(s'=0);
+
+	[] s=1 -> true;
+	[] s=2 -> true;
+	[] s=3 -> (s'=1);
+
+endmodule
+
+rewards "r"
+	s=0 : 1;
+endrewards
