@@ -27,7 +27,7 @@
 package explicit;
 
 import java.util.BitSet;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -46,8 +46,11 @@ import simulator.RandomNumberGenerator;
  */
 public class Distribution<Value> implements FunctionalIterable<Entry<Integer, Value>>
 {
-	/** Mapping from indices to probability values */
-	protected final HashMap<Integer, Value> map;
+	/** Mapping from indices to probability values.
+	 * Uses a {@link LinkedHashMap} (rather than a plain {@code HashMap}) so that
+	 * iteration order matches insertion order - this is relied upon elsewhere
+	 * (e.g. matching transitions to transition successor rewards by position). */
+	protected final LinkedHashMap<Integer, Value> map;
 	
 	/** Evaluator for manipulating probability values in the distribution (of type {@code Value}) */
 	protected final Evaluator<Value> eval;
@@ -72,7 +75,7 @@ public class Distribution<Value> implements FunctionalIterable<Entry<Integer, Va
 	public Distribution(Evaluator<Value> eval)
 	{
 		this.eval = eval;
-		this.map = new HashMap<>();
+		this.map = new LinkedHashMap<>();
 	}
 
 	/**
@@ -310,7 +313,7 @@ public class Distribution<Value> implements FunctionalIterable<Entry<Integer, Va
 			return false;
 		}
 		// Check elements of distribution using evaluator equals method
-		HashMap<Integer,Value> oMap = ((Distribution<Value>) o).map;
+		Map<Integer,Value> oMap = ((Distribution<Value>) o).map;
 		if (map.size() != oMap.size()) {
 			return false;
 		}
