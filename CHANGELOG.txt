@@ -13,9 +13,9 @@ Latest changes (up to 3c733d68)
   - conditional updates (c ? u1 : u2) and tuples, e.g. (x',y') = (1,2)
 
 * Transition rewards that depend on the successor state (state-action-state)
-  - primed variables in reward structures, e.g. [a] s=1 & s'=2 : r;
-  - import/export for MDP-like models (.trew and UMB files); missing rows in
-    .trew files are treated as zero rewards
+  - via primed variables in reward structures, e.g. [a] s=1 & t'=t+1 : r;
+  - import/export for MDP-like models (.trew and UMB files)
+  - rewards converted to expected values for model checking
 
 * Global variables can be modified by synchronising commands
 
