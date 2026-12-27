@@ -48,6 +48,7 @@ import prism.ModelInfo;
 import prism.ModelType;
 import prism.Prism;
 import prism.PrismException;
+import prism.PrismNotSupportedException;
 import prism.RewardInfo;
 
 import java.io.File;
@@ -435,8 +436,20 @@ public class UMBImporter extends ExplicitModelImporter
 	private void buildRewardInfo() throws PrismException
 	{
 		ModelType modelType = getModelInfo().getModelType();
-		basicRewardInfo = new BasicRewardInfo();
 		int numRewards = umbIndex.getNumRewardAnnotations();
+		// Check for unsupported rewards (first, so that errors are reported every time)
+		for (int r = 0; r < numRewards; r++) {
+			if (umbIndex.getRewardAnnotation(r).getType().type.isInterval()) {
+				throw new PrismNotSupportedException("Import of interval rewards from UMB files is not supported");
+			}
+			if (!modelType.nondeterministic() && umbIndex.hasChoiceRewards(r)) {
+				throw new PrismNotSupportedException("Import of choice rewards from UMB files is not supported for " + modelType + "s");
+			}
+			if (modelType == ModelType.LTS && umbIndex.hasBranchRewards(r)) {
+				throw new PrismNotSupportedException("Import of branch rewards from UMB files is not supported for " + modelType + "s");
+			}
+		}
+		basicRewardInfo = new BasicRewardInfo();
 		// Get valid, unique reward structure names (usually just the reward annotation aliases)
 		// If there is no alias, and the ID is just an index, then it is unnamed (null here)
 		List<String> rewardNames = new ArrayList<>();
