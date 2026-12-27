@@ -1,0 +1,4 @@
+-importmodel mdp_sas_reward_mec.sta,tra,trew ../prism-tests/functionality/import/mdp_sas_reward_mec.props -ex
+-importmodel mdp_sas_reward_mec.sta,tra,trew ../prism-tests/functionality/import/mdp_sas_reward_mec.props -m
+-importmodel mdp_sas_reward_mec.sta,tra,trew ../prism-tests/functionality/import/mdp_sas_reward_mec.props -s
+-importmodel mdp_sas_reward_mec.sta,tra,trew ../prism-tests/functionality/import/mdp_sas_reward_mec.props -h

@@ -1,0 +1,7 @@
+// Transition rewards (.trew) for an IMDP that list every successor of a choice with the
+// same value are read as plain (state-action) rewards, not state-action-state ones, and so
+// can be used for model checking (state-action-state rewards are not supported for IMDPs;
+// see imdp_sas_reward). State 0's single choice has reward 7 on each of its 3 successors.
+
+// RESULT: 7
+Rmaxmax=? [ F x>0 ];

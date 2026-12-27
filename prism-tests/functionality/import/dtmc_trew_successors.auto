@@ -1,0 +1,3 @@
+-importmodel dtmc_trew_successors.tra,trew -dtmc ../prism-tests/functionality/import/dtmc_trew_successors.props -ex
+-importmodel dtmc_trew_successors.tra,trew -dtmc ../prism-tests/functionality/import/dtmc_trew_successors.props -m
+-importmodel dtmc_trew_successors.tra,trew -dtmc ../prism-tests/functionality/import/dtmc_trew_successors.props -ex -sim -simsamples 1000 -simconf 1e-6

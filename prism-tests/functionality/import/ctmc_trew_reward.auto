@@ -1,0 +1,4 @@
+-importmodel ctmc_trew_reward.sta,tra,trew -ctmc ../prism-tests/functionality/import/ctmc_trew_reward.props -ex
+-importmodel ctmc_trew_reward.sta,tra,trew -ctmc ../prism-tests/functionality/import/ctmc_trew_reward.props -m
+-importmodel ctmc_trew_reward.sta,tra,trew -ctmc ../prism-tests/functionality/import/ctmc_trew_reward.props -s
+-importmodel ctmc_trew_reward.sta,tra,trew -ctmc ../prism-tests/functionality/import/ctmc_trew_reward.props -h

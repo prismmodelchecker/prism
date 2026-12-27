@@ -100,6 +100,7 @@ public class ImportTestUtils
 		double[] probs;
 		double[] exitRates;
 		double[] rewards;
+		double[] succRewards;
 
 		/** A Markov chain */
 		UMBModel(int numStates, long[] choiceBranches, long[] targets, double[] probs)
@@ -140,6 +141,13 @@ public class ImportTestUtils
 			return this;
 		}
 
+		/** Add rewards for branches of an MDP, i.e., state-action-state ones (as well as any for choices) */
+		UMBModel succRewards(double... succRewards)
+		{
+			this.succRewards = succRewards;
+			return this;
+		}
+
 		/** Write to a file and return it. */
 		File write(File dir) throws PrismException
 		{
@@ -169,11 +177,17 @@ public class ImportTestUtils
 				writer.addChoiceBranchOffsets(Arrays.stream(choiceBranches).iterator());
 				writer.addBranchTargets(Arrays.stream(targets).iterator());
 				writer.addBranchProbabilities(new DoubleArrayList(probs).iterator());
-				if (rewards != null) {
-					if (nondet) {
-						writer.addChoiceRewards("r", false, new DoubleArrayList(rewards).iterator());
-					} else {
-						writer.addBranchRewards("r", false, new DoubleArrayList(rewards).iterator());
+				if (rewards != null || succRewards != null) {
+					String r = writer.addRewards("r", false);
+					if (rewards != null) {
+						if (nondet) {
+							writer.addChoiceRewardsByID(r, new DoubleArrayList(rewards).iterator());
+						} else {
+							writer.addBranchRewardsByID(r, new DoubleArrayList(rewards).iterator());
+						}
+					}
+					if (succRewards != null) {
+						writer.addBranchRewardsByID(r, new DoubleArrayList(succRewards).iterator());
 					}
 				}
 				File file = new File(dir, "model.umb");
@@ -218,6 +232,24 @@ public class ImportTestUtils
 			for (int i = 0; i < propertiesAndResults.length; i += 2) {
 				check(prism, (String) propertiesAndResults[i], propertiesAndResults[i + 1]);
 			}
+		} finally {
+			prism.closeDown(false);
+		}
+	}
+
+	/**
+	 * Check that there is an error when importing a model with the specified engine and checking a property, and return it.
+	 * (The Prism object is created first, so that the test is skipped, not failed, if native code is not available.)
+	 */
+	public static PrismException checkError(String engine, ExplicitModelImporter importer, String property) throws PrismException
+	{
+		Prism prism = createPrism(engine);
+		try {
+			return assertThrows(PrismException.class, () -> {
+				prism.loadModelFromExplicitFiles(importer);
+				PropertiesFile propertiesFile = prism.parsePropertiesString(property);
+				prism.modelCheck(propertiesFile, propertiesFile.getPropertyObject(0));
+			}, engine + ": " + property);
 		} finally {
 			prism.closeDown(false);
 		}

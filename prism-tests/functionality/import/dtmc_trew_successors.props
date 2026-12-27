@@ -1,0 +1,5 @@
+// Transition rewards for a Markov chain that vary by successor (and there are no actions
+// to tell the transitions apart). In simulation, these need to be looked up by index.
+// Expected value: 0.25*6 + 0.75*2 = 3
+// RESULT: 3
+R{"r"}=? [ F x>0 ];

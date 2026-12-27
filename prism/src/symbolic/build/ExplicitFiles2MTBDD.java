@@ -77,6 +77,7 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 	private JDDNode start; // dd for start state
 	private JDDNode stateRewards[]; // array of dds for state rewards
 	private JDDNode transRewards[]; // array of dds for transition rewards
+	private JDDNode transSuccRewards[]; // array of dds for transition successor rewards (MDPs only)
 	private JDDVars allDDRowVars; // all dd vars (rows)
 	private JDDVars allDDColVars; // all dd vars (cols)
 	private JDDVars allDDNondetVars; // all dd vars (all non-det.)
@@ -244,6 +245,14 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 		buildStateRewards();
 		buildTransitionRewards();
 		model.setRewards(stateRewards, transRewards, rewardStructNames);
+		if (modelType == ModelType.MDP) {
+			((NondetModel) model).setTransSuccRewards(transSuccRewards);
+		} else {
+			// (all zero, since only used for MDPs)
+			for (JDDNode dd : transSuccRewards) {
+				JDD.Deref(dd);
+			}
+		}
 
 		// set action info
 		// TODO: disable if not required?
@@ -520,14 +529,57 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 	{
 		int numRewardStructs = rewardInfo.getNumRewardStructs();
 		transRewards = new JDDNode[numRewardStructs];
+		transSuccRewards = new JDDNode[numRewardStructs];
 		for (int r = 0; r < numRewardStructs; r++) {
 			transRewards[r] = JDD.Constant(0);
+			transSuccRewards[r] = JDD.Constant(0);
 			int finalR = r;
 			if (!modelType.nondeterministic()) {
 				importer.extractMCTransitionRewards(r, (s, s2, d) -> storeMCTransitionReward(finalR, s, s2, d), Evaluator.forDouble());
+			} else if (importer.supportsIndependentTransAndTransSuccRewards()) {
+				// There may be transition rewards (for choices), transition successor rewards, or both
+				importer.extractMDPTransitionRewards(r, (s, i, d) -> storeMDPTransitionReward(finalR, s, i, d));
+				importer.extractMDPTransitionSuccRewardsByTarget(r, (s, i, s2, d) -> storeMDPTransitionSuccReward(finalR, s, i, s2, d));
+			} else if (rewardInfo.rewardStructHasTransitionSuccRewards(r)) {
+				importer.extractMDPTransitionSuccRewardsByTarget(r, (s, i, s2, d) -> storeMDPTransitionSuccReward(finalR, s, i, s2, d));
 			} else {
 				importer.extractMDPTransitionRewards(r, (s, i, d) -> storeMDPTransitionReward(finalR, s, i, d));
 			}
+			// Check that all transition successor rewards are for transitions that exist
+			if (!transSuccRewards[r].equals(JDD.ZERO)) {
+				JDDNode noTrans = JDD.Times(transSuccRewards[r].copy(), JDD.Not(JDD.Or(model.getTrans01().copy(), getDeadlockSelfLoops())));
+				boolean allMatch = noTrans.equals(JDD.ZERO);
+				JDD.Deref(noTrans);
+				if (!allMatch) {
+					throw new PrismException("Some transition rewards do not match a transition of the model");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Get the self-loops for deadlock states, which will be added to the model later,
+	 * so are not yet in its transition relation (referencing the result).
+	 */
+	private JDDNode getDeadlockSelfLoops()
+	{
+		JDDNode hasTrans = JDD.ThereExists(model.getTrans01().copy(), allDDColVars);
+		JDDNode selfLoops = JDD.Identity(allDDRowVars, allDDColVars);
+		if (modelType.nondeterministic()) {
+			hasTrans = JDD.ThereExists(hasTrans, allDDNondetVars);
+			selfLoops = JDD.And(selfLoops, JDD.SetVectorElement(JDD.Constant(0), allDDNondetVars, 0, 1));
+		}
+		return JDD.And(selfLoops, JDD.Not(hasTrans));
+	}
+
+	/**
+	 * Check that a choice index is in the range used for the model
+	 * (larger ones would be encoded as the index of another choice).
+	 */
+	private void checkChoiceIndex(int s, int i) throws PrismException
+	{
+		if (i >= maxNumChoices) {
+			throw new PrismException("state " + s + " has no choice with index " + i);
 		}
 	}
 
@@ -570,8 +622,9 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 	 * @param i choice index
 	 * @param d reward value
 	 */
-	protected void storeMDPTransitionReward(int rewardStructIndex, int s, int i, double d)
+	protected void storeMDPTransitionReward(int rewardStructIndex, int s, int i, double d) throws PrismException
 	{
+		checkChoiceIndex(s, i);
 		// Construct element of matrix MTBDD
 		JDDNode tmp = encodeState(s);
 		tmp = JDD.Apply(JDD.TIMES, tmp, JDD.SetVectorElement(JDD.Constant(0), allDDNondetVars, i, 1));
@@ -581,7 +634,8 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 	}
 
 	/**
-	 * Stores transRewards in the required format for mtbdd.
+	 * Stores transSuccRewards (transition successor rewards) in the required format for mtbdd.
+	 * There is a separate value for each successor (and no need to mask with trans01).
 	 *
 	 * @param rewardStructIndex reward structure index
 	 * @param s source state index
@@ -589,13 +643,18 @@ public class ExplicitFiles2MTBDD extends PrismNativeComponent
 	 * @param s2 target state index
 	 * @param d reward value
 	 */
-	protected void storeMDPTransitionReward(int rewardStructIndex, int s, int i, int s2, double d)
+	protected void storeMDPTransitionSuccReward(int rewardStructIndex, int s, int i, int s2, double d) throws PrismException
 	{
+		// (zero rewards are allowed for transitions that do not exist)
+		if (d == 0) {
+			return;
+		}
+		checkChoiceIndex(s, i);
 		// Construct element of matrix MTBDD
 		JDDNode tmp = encodeStatePair(s, s2);
 		tmp = JDD.Apply(JDD.TIMES, tmp, JDD.SetVectorElement(JDD.Constant(0), allDDNondetVars, i, 1));
-		// Add it into MTBDD for transition rewards
-		transRewards[rewardStructIndex] = JDD.Plus(transRewards[rewardStructIndex], JDD.Times(JDD.Constant(d), tmp));
+		// Add it into MTBDD for transition successor rewards
+		transSuccRewards[rewardStructIndex] = JDD.Plus(transSuccRewards[rewardStructIndex], JDD.Times(JDD.Constant(d), tmp));
 	}
 
 	/**

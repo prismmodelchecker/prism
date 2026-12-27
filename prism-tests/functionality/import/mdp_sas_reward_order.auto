@@ -1,0 +1,5 @@
+-importmodel mdp_sas_reward_order.tra,trew -mdp ../prism-tests/functionality/import/mdp_sas_reward_order.props -ex
+-importmodel mdp_sas_reward_order.tra,trew -mdp ../prism-tests/functionality/import/mdp_sas_reward_order.props -exact
+-importmodel mdp_sas_reward_order.tra,trew -mdp ../prism-tests/functionality/import/mdp_sas_reward_order.props -m
+-importmodel mdp_sas_reward_order.tra,trew -mdp ../prism-tests/functionality/import/mdp_sas_reward_order.props -s
+-importmodel mdp_sas_reward_order.tra,trew -mdp ../prism-tests/functionality/import/mdp_sas_reward_order.props -h

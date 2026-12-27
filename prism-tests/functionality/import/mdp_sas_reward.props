@@ -1,0 +1,17 @@
+// Regression test for state-action-state (per-successor) MDP transition rewards.
+// State 0 has a single choice with successors 1 (prob 0.3, reward 20), 2 (prob 0.2,
+// reward 5) and 3 (prob 0.5, reward 10), deliberately listed out of (state-index) order
+// in both mdp_sas_reward.tra and mdp_sas_reward.trew, so raw file/iteration order does
+// not coincide with sorted-by-target-state order - this is the scenario that would have
+// caught the ordering bug fixed (for the simpler state-action case) in commit 4583dd52f,
+// had a state-action-state equivalent existed at the time.
+// Expected value, computed independently: 0.3*20 + 0.2*5 + 0.5*10 = 6 + 1 + 5 = 12.
+
+// RESULT: 12
+Rmax=? [ C<=1 ];
+
+// As above, but via a co-safe LTL ("until") property, to also exercise state-action-state
+// rewards surviving an LTL/DFA product construction (e.g. NondetModel.getTransformed for the
+// symbolic engine) rather than just plain reachability-reward computation.
+// RESULT: 12
+Rmax=? [ true U (x=1 | x=2 | x=3) ];

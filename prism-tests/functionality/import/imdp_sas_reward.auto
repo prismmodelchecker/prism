@@ -1,0 +1,2 @@
+-importmodel imdp_sas_reward.sta,tra,trew ../prism-tests/functionality/import/imdp_sas_reward.props -ex
+-importmodel imdp_sas_reward.umb ../prism-tests/functionality/import/imdp_sas_reward.props -ex

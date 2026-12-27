@@ -1,0 +1,1 @@
+-importmodel imdp_trew_uniform.sta,tra,trew ../prism-tests/functionality/import/imdp_trew_uniform.props -ex

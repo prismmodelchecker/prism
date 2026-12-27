@@ -1,0 +1,7 @@
+// Imported CTMC transition rewards (.trew): each one is earned when its transition fires,
+// so state 0 accumulates reward at rate 2*5 = 10 (transition rate times reward).
+// State 0 is left at rate 5, for 1 (rate 2) or the target 2 (rate 3), and 1 returns to 0,
+// so 0 is visited 5/3 times on average, for 1/5 time units each: 10*(5/3)*(1/5) = 10/3.
+
+// RESULT: 10/3
+R=? [ F x=2 ];

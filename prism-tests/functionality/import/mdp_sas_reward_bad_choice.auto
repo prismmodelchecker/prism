@@ -1,0 +1,3 @@
+-importmodel mdp_sas_reward_bad_choice.tra,trew -mdp ../prism-tests/functionality/import/mdp_sas_reward_bad_choice.props -ex
+-importmodel mdp_sas_reward_bad_choice.tra,trew -mdp ../prism-tests/functionality/import/mdp_sas_reward_bad_choice.props -m
+-importmodel mdp_sas_reward_bad_choice.tra,trew -mdp ../prism-tests/functionality/import/mdp_sas_reward_bad_choice.props -s

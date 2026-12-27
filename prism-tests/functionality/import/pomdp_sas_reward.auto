@@ -1,0 +1,1 @@
+-importmodel pomdp_sas_reward.tra,sta,obs,trew ../prism-tests/functionality/import/pomdp_sas_reward.props -ex

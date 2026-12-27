@@ -509,6 +509,67 @@ public abstract class ExplicitModelImporter
 	public abstract <Value> void extractMDPTransitionRewards(int rewardIndex, IOUtils.TransitionRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException;
 
 	/**
+	 * Extract the transition successor rewards for a given reward structure index,
+	 * i.e., those that can be different for each successor of a choice.
+	 * These are supplied as tuples (s,i,j,v) where s is the (source) state, i is the choice
+	 * index, j is the successor index within that choice, and v is the reward value.
+	 * The reward values are assumed to be of type double.
+	 * @param rewardIndex Index of reward structure to extract (0-indexed)
+	 * @param storeReward Function to be called for each reward
+	 */
+	public void extractMDPTransitionSuccRewards(int rewardIndex, IOUtils.TransitionSuccRewardConsumer<Double> storeReward) throws PrismException
+	{
+		extractMDPTransitionSuccRewards(rewardIndex, storeReward, Evaluator.forDouble());
+	}
+
+	/**
+	 * Extract the transition successor rewards for a given reward structure index,
+	 * i.e., those that can be different for each successor of a choice.
+	 * These are supplied as tuples (s,i,j,v) where s is the (source) state, i is the choice
+	 * index, j is the successor index within that choice, and v is the reward value.
+	 * The reward values are assumed to be of type Value.
+	 * @param rewardIndex Index of reward structure to extract (0-indexed)
+	 * @param storeReward Function to be called for each reward
+	 * @param eval Evaluator for Value objects
+	 */
+	public abstract <Value> void extractMDPTransitionSuccRewards(int rewardIndex, IOUtils.TransitionSuccRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException;
+
+	/**
+	 * Like {@link #extractMDPTransitionSuccRewards(int, IOUtils.TransitionSuccRewardConsumer)},
+	 * but identifies each successor by its target state, not its index within the choice.
+	 * Rewards are supplied as tuples (s,i,s2,v) where s is the (source) state, i is the choice
+	 * index, s2 is the target state of the successor, and v is the reward value.
+	 * @param rewardIndex Index of reward structure to extract (0-indexed)
+	 * @param storeReward Function to be called for each reward
+	 */
+	public void extractMDPTransitionSuccRewardsByTarget(int rewardIndex, IOUtils.TransitionStateSuccRewardConsumer<Double> storeReward) throws PrismException
+	{
+		extractMDPTransitionSuccRewardsByTarget(rewardIndex, storeReward, Evaluator.forDouble());
+	}
+
+	/**
+	 * Like {@link #extractMDPTransitionSuccRewards(int, IOUtils.TransitionSuccRewardConsumer, Evaluator)},
+	 * but identifies each successor by its target state, not its index within the choice.
+	 * Rewards are supplied as tuples (s,i,s2,v) where s is the (source) state, i is the choice
+	 * index, s2 is the target state of the successor, and v is the reward value.
+	 * @param rewardIndex Index of reward structure to extract (0-indexed)
+	 * @param storeReward Function to be called for each reward
+	 * @param eval Evaluator for Value objects
+	 */
+	public abstract <Value> void extractMDPTransitionSuccRewardsByTarget(int rewardIndex, IOUtils.TransitionStateSuccRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException;
+
+	/**
+	 * Can the same reward structure have both transition rewards (for choices) and transition successor rewards, extracted via
+	 * {@link #extractMDPTransitionRewards} and {@link #extractMDPTransitionSuccRewards}, respectively?
+	 * If not (the default), {@link RewardInfo#rewardStructHasTransitionSuccRewards} says which one to use.
+	 */
+	public boolean supportsIndependentTransAndTransSuccRewards()
+	{
+		// By default, no
+		return false;
+	}
+
+	/**
 	 * Notify the importer that the caller has finished importing (e.g., a model has been built),
 	 * so that it can free any data it is holding to make extraction more efficient.
 	 * This does not affect the correctness of any data extracted afterwards:

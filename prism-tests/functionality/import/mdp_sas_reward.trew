@@ -1,0 +1,6 @@
+# Reward structure "r"
+# Transition rewards
+4 4 3
+0 0 3 10
+0 0 1 20
+0 0 2 5

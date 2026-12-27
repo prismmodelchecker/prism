@@ -1,0 +1,9 @@
+// Simulation of an imported model, where the choices in state 0 have different
+// rewards for each successor (state-action-state rewards) but the same action (none).
+// All paths have the same total reward.
+
+// RESULT: 6
+Rmax=? [ F x=5 ];
+
+// RESULT: 6
+Rmax=? [ C<=10 ];

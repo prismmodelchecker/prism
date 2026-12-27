@@ -1,0 +1,9 @@
+// State-action-state rewards listed in a different order from the transitions,
+// both for the successors of a choice and for the choices of a state.
+// Choice a: 0.3*20 + 0.2*5 + 0.5*10 = 12
+// RESULT: 12
+R{"r"}max=? [ F x>0 ];
+
+// Choice b: 0.4*6 + 0.6*1 = 3
+// RESULT: 3
+R{"r"}min=? [ F x>0 ];

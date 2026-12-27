@@ -1,0 +1,3 @@
+# State-action-state rewards for an IPOMDP: import from .trew and .umb, and re-export
+-importmodel ipomdp_sas_reward.tra,sta,obs,trew -exportmodel ipomdp_sas_reward.trew -ex
+-importmodel ipomdp_sas_reward.umb -exportmodel ipomdp_sas_reward.trew -ex

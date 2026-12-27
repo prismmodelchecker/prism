@@ -28,6 +28,7 @@ package io;
 
 import common.Interval;
 import common.SafeCast;
+import explicit.NondetModel;
 import io.github.pmctools.umbj.*;
 import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
 import it.unimi.dsi.fastutil.doubles.DoubleList;
@@ -463,7 +464,11 @@ public class UMBImporter extends ExplicitModelImporter
 			basicRewardInfo.addReward(rewardNames.get(r));
 			basicRewardInfo.setHasStateRewards(r, umbIndex.hasStateRewards(r));
 			if (modelType.nondeterministic()) {
+				// Choice rewards (transition rewards) and branch rewards (transition successor rewards): there may be either or both
 				basicRewardInfo.setHasTransitionRewards(r, umbIndex.hasChoiceRewards(r));
+				if (modelType.supportsTransitionSuccRewards()) {
+					basicRewardInfo.setHasTransitionSuccRewards(r, umbIndex.hasBranchRewards(r));
+				}
 			} else {
 				basicRewardInfo.setHasTransitionRewards(r, umbIndex.hasBranchRewards(r));
 			}
@@ -990,7 +995,7 @@ public class UMBImporter extends ExplicitModelImporter
 				IntList successors = new IntArrayList(numTransitions);
 				umbReader.extractBranchTargets(l -> successors.add((int) l));
 				transitionSuccessors = successors;
-				mergeParallelTransitionRewards(transRewards, stateTransitionOffsets, transitionSuccessors, eval);
+				mergeParallelTransitionRewards(transRewards, stateTransitionOffsets, transitionSuccessors, zeroTransitions, eval);
 			}
 
 			// Convert sparse storage to reward list and store
@@ -1022,25 +1027,30 @@ public class UMBImporter extends ExplicitModelImporter
 	}
 
 	/**
-	 * Merge the rewards for (Markov chain) transitions between the same pair of states, with different actions,
-	 * since they cannot be stored separately if rewards are indexed by state. The first one gets the average,
-	 * weighted by probability, which preserves expected rewards, and the others get zero.
-	 * Transitions with probability zero are ignored.
+	 * Merge the rewards for transitions with the same successor, from the same state (Markov chains, where
+	 * they may have different actions) or choice (MDPs), for when they are not stored separately.
+	 * The first one gets the average, weighted by probability, which preserves expected rewards,
+	 * and the others get zero. Transitions with probability zero are ignored.
+	 * For interval models, this is only possible if the rewards are the same.
 	 * @param transRewards The rewards for all transitions (modified)
-	 * @param stateTransitionOffsets The index of the first transition for each state (plus the total number)
+	 * @param transitionOffsets The index of the first transition for each state/choice (plus the total number)
 	 * @param transitionSuccessors The successor states for all transitions
+	 * @param zeroTransitions The transitions with probability zero
 	 * @param eval Evaluator for Value objects
+	 * @return The transitions that have been merged into an earlier one
 	 */
-	private <Value> void mergeParallelTransitionRewards(List<Value> transRewards, int[] stateTransitionOffsets, IntList transitionSuccessors, Evaluator<Value> eval) throws UMBException
+	private <Value> BitSet mergeParallelTransitionRewards(List<Value> transRewards, int[] transitionOffsets, IntList transitionSuccessors, BitSet zeroTransitions, Evaluator<Value> eval) throws PrismException, UMBException
 	{
+		BitSet merged = new BitSet();
+		boolean intervals = getModelInfo().getModelType().intervals();
 		// Probabilities are only needed (so extracted) if there are any such transitions
 		List<Value> probs = null;
 		// Index of the last transition found that was the first one to each state
 		int[] first = new int[numStates];
 		Arrays.fill(first, -1);
-		for (int s = 0; s < numStates; s++) {
-			int iLo = stateTransitionOffsets[s];
-			int iHi = stateTransitionOffsets[s + 1];
+		for (int c = 0; c < transitionOffsets.length - 1; c++) {
+			int iLo = transitionOffsets[c];
+			int iHi = transitionOffsets[c + 1];
 			for (int i = iLo; i < iHi; i++) {
 				if (zeroTransitions.get(i)) {
 					continue;
@@ -1049,6 +1059,14 @@ public class UMBImporter extends ExplicitModelImporter
 				int j = first[s2];
 				if (j < iLo) {
 					first[s2] = i;
+					continue;
+				}
+				merged.set(i);
+				if (intervals) {
+					if (!eval.equals(transRewards.get(j), transRewards.get(i))) {
+						throw new PrismNotSupportedException("Import of repeated transitions to state " + s2 + " with different rewards is not supported for " + getModelInfo().getModelType() + "s");
+					}
+					transRewards.set(i, eval.zero());
 					continue;
 				}
 				if (probs == null) {
@@ -1063,6 +1081,7 @@ public class UMBImporter extends ExplicitModelImporter
 				probs.set(j, prob);
 			}
 		}
+		return merged;
 	}
 
 	@Override
@@ -1091,6 +1110,119 @@ public class UMBImporter extends ExplicitModelImporter
 		} catch (UMBException e) {
 			throw new PrismException("UMB import problem: " + e.getMessage());
 		}
+	}
+
+	@Override
+	public <Value> void extractMDPTransitionSuccRewards(int rewardIndex, IOUtils.TransitionSuccRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException
+	{
+		// Rewards are stored by position within the choice, amongst the transitions of the model
+		extractMDPTransitionSuccRewards(rewardIndex, storeReward, null, eval);
+	}
+
+	@Override
+	public <Value> void extractMDPTransitionSuccRewardsByTarget(int rewardIndex, IOUtils.TransitionStateSuccRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException
+	{
+		extractMDPTransitionSuccRewards(rewardIndex, null, storeReward, eval);
+	}
+
+	/**
+	 * Extract transition successor rewards (from the branch rewards in the UMB file),
+	 * either by position within the choice or by target state, depending on which of
+	 * {@code storeByPosition} and {@code storeByTarget} is non-null.
+	 * Transitions with probability zero are omitted from the model, so their rewards are ignored.
+	 * Transitions in a choice with the same successor are always merged if rewards are by target state.
+	 * Otherwise, whether they are depends on how the model is stored.
+	 */
+	private <Value> void extractMDPTransitionSuccRewards(int rewardIndex, IOUtils.TransitionSuccRewardConsumer<Value> storeByPosition, IOUtils.TransitionStateSuccRewardConsumer<Value> storeByTarget, Evaluator<Value> eval) throws PrismException
+	{
+		if (!basicRewardInfo.rewardStructHasTransitionSuccRewards(rewardIndex)) {
+			return;
+		}
+
+		try {
+			// Extract (branch) rewards, and info about choices and transitions, from UMB
+			ValueListFromPrimitives<Value> valueListFromPrimitives = new ValueListFromPrimitives<>(eval, numTransitions, umbIndex.getRewardAnnotation(rewardIndex).getType());
+			List<Value> transRewards = valueListFromPrimitives.valueList;
+			umbReader.extractBranchRewards(rewardIndex, valueListFromPrimitives.primitiveConsumer);
+			int[] stateChoiceOffsets = getStateOffsets();
+			int[] choiceTransitionOffsets = extractIntArray(numChoices + 1, umbReader::extractChoiceBranchOffsets);
+			BitSet omitted = findZeroMDPTransitions();
+
+			// Merge rewards if needed
+			IntList transitionSuccessors = new IntArrayList(numTransitions);
+			if (storeByTarget != null || transitionsAreMerged(stateChoiceOffsets, choiceTransitionOffsets, omitted)) {
+				umbReader.extractBranchTargets(l -> transitionSuccessors.add((int) l));
+				omitted.or(mergeParallelTransitionRewards(transRewards, choiceTransitionOffsets, transitionSuccessors, omitted, eval));
+			}
+
+			// Convert sparse storage to reward list and store
+			for (int s = 0; s < numStates; s++) {
+				for (int i = stateChoiceOffsets[s]; i < stateChoiceOffsets[s + 1]; i++) {
+					int j = 0;
+					for (int k = choiceTransitionOffsets[i]; k < choiceTransitionOffsets[i + 1]; k++) {
+						if (omitted.get(k)) {
+							continue;
+						}
+						Value v = transRewards.get(k);
+						if (!eval.isZero(v)) {
+							if (storeByTarget != null) {
+								storeByTarget.accept(s, i - stateChoiceOffsets[s], transitionSuccessors.getInt(k), v);
+							} else {
+								storeByPosition.accept(s, i - stateChoiceOffsets[s], j, v);
+							}
+						}
+						j++;
+					}
+				}
+			}
+		} catch (UMBException e) {
+			throw new PrismException("UMB import problem: " + e.getMessage());
+		}
+	}
+
+	/**
+	 * Find any transitions with probability zero, for an MDP-like model.
+	 */
+	private BitSet findZeroMDPTransitions() throws PrismException, UMBException
+	{
+		BitSet zeros = new BitSet();
+		umbReader.extractBranchProbabilities(zeroFinder(umbIndex.getBranchProbabilityType(), zeros));
+		return zeros;
+	}
+
+	/**
+	 * Does the model that has been built (if any) store transitions from the same choice to the same state
+	 * as a single one, i.e., are there choices with fewer transitions than in the UMB file
+	 * (not counting those with probability zero)?
+	 */
+	private boolean transitionsAreMerged(int[] stateChoiceOffsets, int[] choiceTransitionOffsets, BitSet zeros)
+	{
+		if (modelLookup == null) {
+			return false;
+		}
+		NondetModel<?> model = (NondetModel<?>) modelLookup;
+		for (int s = 0; s < numStates; s++) {
+			for (int i = stateChoiceOffsets[s]; i < stateChoiceOffsets[s + 1]; i++) {
+				int numNonZero = 0;
+				for (int k = choiceTransitionOffsets[i]; k < choiceTransitionOffsets[i + 1]; k++) {
+					if (!zeros.get(k)) {
+						numNonZero++;
+					}
+				}
+				if (model.getNumTransitions(s, i - stateChoiceOffsets[s]) < numNonZero) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	@Override
+	public boolean supportsIndependentTransAndTransSuccRewards()
+	{
+		// UMB stores choice and branch rewards independently, so both can genuinely be
+		// present at once for the same reward structure
+		return true;
 	}
 
 	@Override

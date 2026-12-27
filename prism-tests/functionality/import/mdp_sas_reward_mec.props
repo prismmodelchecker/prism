@@ -1,0 +1,8 @@
+// State-action-state rewards and Rmin through a zero-reward end component (states 0 and 1),
+// which the symbolic engines solve via an MEC quotient. The exit choice of state 1 goes back
+// to 0 (prob 0.5, reward 0) or to 2 (prob 0.5, reward 10), so its expected reward is 5.
+// The quotient used to count this once for each state of the end component (giving 15).
+// Expected: the exit choice is taken twice on average, so 2*5 = 10.
+
+// RESULT: 10
+Rmin=? [ F x=2 ];

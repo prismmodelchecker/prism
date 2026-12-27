@@ -1,0 +1,6 @@
+// State-action-state rewards for a POMDP, from ../language/rewards-primed-pomdp.prism
+// RESULT: 6.9
+R{"r"}max=? [ F s=2 ];
+
+// RESULT: 3.7
+R{"r"}min=? [ F s=2 ];

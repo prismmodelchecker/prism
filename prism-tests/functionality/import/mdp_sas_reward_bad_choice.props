@@ -1,0 +1,4 @@
+// Transition rewards for a choice (index 2) that does not exist
+
+// RESULT: Error:choice
+R{"r"}max=? [ C<=1 ];

@@ -107,6 +107,12 @@ public class ExplicitFiles2Rewards<Value> extends PrismComponent
 				importer.extractStateRewards(r, (i, v) -> storeStateReward(r, i, v), eval);
 				if (!model.getModelType().nondeterministic()) {
 					importer.extractMCTransitionRewards(r, (s, s2, v) -> storeMCTransitionReward(r, s, s2, v), eval);
+				} else if (importer.supportsIndependentTransAndTransSuccRewards()) {
+					// There may be transition rewards (for choices), transition successor rewards, or both
+					importer.extractMDPTransitionRewards(r, (s, i, v) -> storeMDPTransitionReward(r, s, i, v), eval);
+					importer.extractMDPTransitionSuccRewards(r, (s, i, j, v) -> storeMDPTransitionSuccReward(r, s, i, j, v), eval);
+				} else if (importer.getRewardInfo().rewardStructHasTransitionSuccRewards(r)) {
+					importer.extractMDPTransitionSuccRewards(r, (s, i, j, v) -> storeMDPTransitionSuccReward(r, s, i, j, v), eval);
 				} else {
 					importer.extractMDPTransitionRewards(r, (s, i, v) -> storeMDPTransitionReward(r, s, i, v), eval);
 				}
@@ -154,5 +160,18 @@ public class ExplicitFiles2Rewards<Value> extends PrismComponent
 	protected void storeMDPTransitionReward(int r, int s, int i, Value v)
 	{
 		rewards[r].setTransitionReward(s, i, v);
+	}
+
+	/**
+	 * Store a transition successor reward.
+	 * @param r Reward structure index
+	 * @param s State index (source)
+	 * @param i Choice index
+	 * @param j Successor index (within choice i)
+	 * @param v Reward value
+	 */
+	protected void storeMDPTransitionSuccReward(int r, int s, int i, int j, Value v)
+	{
+		rewards[r].setTransitionSuccReward(s, i, j, v);
 	}
 }

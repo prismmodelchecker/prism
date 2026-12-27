@@ -349,6 +349,19 @@ And for the [mdp.prism](#mdp) (4-state) MDP example, we get non-zero transition 
 1 1 1 5
 ```
 
+For models with nondeterministic choices between probability distributions (e.g. MDPs),
+each line gives the reward for taking a choice and moving to one of its successors,
+and a missing line means a reward of zero.
+In the example above, every successor of each rewarded choice has the same reward,
+so these are simply rewards for the choices (state-action rewards).
+If the values for a choice differ, or some of its successors are not listed,
+the rewards depend on the successor too (state-action-state rewards):
+for example, a file containing just the line `1 0 2 6` would give a reward of 6
+only when choice 0 in state 1 moves to state 2.
+If a model has both kinds of reward for a choice, PRISM exports their total for each successor.
+When the file is imported again, these are all state-action-state rewards, but the total for each transition is the same.
+[UMB files](../RunningPRISM/ImportingAndExportingModels.md) keep the two kinds separate.
+
 <a id="sta"></a>
 ## States (.sta) files
 

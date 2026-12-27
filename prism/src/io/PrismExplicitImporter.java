@@ -51,10 +51,18 @@ import csv.CsvFormatException;
 import csv.CsvReader;
 import explicit.DTMC;
 import explicit.DTMCSimple;
+import explicit.IMDPSimple;
 import explicit.IntervalModel;
+import explicit.MDPSimple;
 import explicit.ModelExplicit;
 import explicit.NondetModel;
 import explicit.SuccessorsIterator;
+import it.unimi.dsi.fastutil.ints.Int2BooleanMap;
+import it.unimi.dsi.fastutil.ints.Int2BooleanOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import param.BigRational;
 import parser.State;
 import parser.ast.DeclarationBool;
@@ -120,6 +128,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 
 	// Were any transitions with probability zero found (and omitted) when extracting MDP transitions?
 	private boolean zeroTransitionsOmitted;
+	// If so, the successors of the omitted transitions, for each state and choice (created when first needed)
+	private Map<Long, IntSet> omittedTransitions;
 
 	// Mapping from label indices in file to (non-built-in) label indices (also: -1=init, -2=deadlock)
 	private List<Integer> labelMap;
@@ -1762,7 +1772,226 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			}
 			basicRewardInfo.addReward(stateRewardName != null ? stateRewardName : transRewardName);
 			basicRewardInfo.setHasStateRewards(r, r < stateRewardsReaders.size());
-			basicRewardInfo.setHasTransitionRewards(r, r < transRewardsReaders.size());
+			// For MDP-like models, a .trew file may contain transition successor rewards. A missing row
+			// means a zero reward. If, for every choice with rows, all successors are listed with the
+			// same value, the file is read as transition rewards for choices; otherwise,
+			// all rewards are read as transition successor rewards (see transRewardsVaryBySuccessor).
+			boolean hasFile = r < transRewardsReaders.size();
+			boolean hasSucc = hasFile && getModelInfo().getModelType().supportsTransitionSuccRewards() && transRewardsVaryBySuccessor(transRewardsReaders.get(r));
+			basicRewardInfo.setHasTransitionRewards(r, hasFile && !hasSucc);
+			if (hasSucc) {
+				basicRewardInfo.setHasTransitionSuccRewards(r, true);
+			}
+		}
+	}
+
+	/**
+	 * Does a (nondeterministic model's) transition rewards file need to be read as
+	 * transition successor rewards, i.e., is there a choice whose rows have differing values,
+	 * or which does not list all of the choice's successors (a missing row means zero)?
+	 * Rows for transitions with probability zero do not matter.
+	 * Choices with no rows at all have zero reward and are fine either way.
+	 * The transitions file is only read if all choices with rows have a single value.
+	 */
+	private boolean transRewardsVaryBySuccessor(RewardFile rewardFile) throws PrismException
+	{
+		// Usually, both files list choices in order, so they can just be read alongside each other
+		Optional<Boolean> varies = orderedTransRewardsVaryBySuccessor(rewardFile);
+		if (varies.isPresent()) {
+			return varies.get();
+		}
+		// Otherwise (or to report an error), store the details of all choices that have rows
+
+		// For each choice (s,i) with rows: the value of the (first) row, and the successors
+		// that there are rows for, mapped to whether there is a transition to that successor
+		Map<Long, BigRational> values = new HashMap<>();
+		Map<Long, Int2BooleanMap> rowSuccessors = new HashMap<>();
+		boolean valuesVary = false;
+		long keyLast = -1;
+		Evaluator<BigRational> eval = Evaluator.forBigRational();
+		int numStates = getNumStates();
+		FileSection file = rewardFile.file;
+		int lineNum = 0;
+		try (BufferedReader in = file.openBuffered()) {
+			lineNum += skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
+			BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
+			CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
+			for (String[] record : csv) {
+				lineNum++;
+				if ("".equals(record[0]) || record[0].startsWith("#")) {
+					// Skip blank/commented lines
+					continue;
+				}
+				checkLineSize(record, 4, 4);
+				int s = checkStateIndex(Integer.parseInt(record[0]), numStates);
+				int i = checkChoiceIndex(Integer.parseInt(record[1]));
+				int s2 = checkStateIndex(Integer.parseInt(record[2]), numStates);
+				BigRational v = checkValue(record[3], eval);
+				long key = ((long) s << 32) | i;
+				BigRational vOld = values.putIfAbsent(key, v);
+				if (vOld != null) {
+					rewardFile.choicesSplit |= key != keyLast;
+					valuesVary |= !vOld.equals(v);
+				}
+				keyLast = key;
+				rowSuccessors.computeIfAbsent(key, k -> new Int2BooleanOpenHashMap(2)).put(s2, false);
+			}
+		} catch (IOException e) {
+			throw new PrismException("File I/O error reading from \"" + file + "\"");
+		} catch (PrismException | NumberFormatException | CsvFormatException e) {
+			String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
+			throw new PrismException("Error detected" + expl + " at line " + file.toAbsoluteLine(lineNum) + " of transition rewards file \"" + file + "\"");
+		}
+		if (valuesVary) {
+			return true;
+		}
+		if (rowSuccessors.isEmpty()) {
+			return false;
+		}
+		// Compare to the successors of these choices in the transitions file
+		lineNum = 0;
+		try (BufferedReader in = transFile.openBuffered()) {
+			lineNum += skipAndValidateHeader(in, "# Transitions", "transitions file");
+			BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
+			CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
+			for (String[] record : csv) {
+				lineNum++;
+				// Skip blank/commented lines or initial states lines
+				if ("".equals(record[0]) || record[0].startsWith("#") || "-".equals(record[0])) {
+					continue;
+				}
+				checkLineSize(record, 4);
+				long key = ((long) Integer.parseInt(record[0]) << 32) | Integer.parseInt(record[1]);
+				Int2BooleanMap successors = rowSuccessors.get(key);
+				if (successors != null) {
+					int s2 = Integer.parseInt(record[2]);
+					if (successors.containsKey(s2)) {
+						successors.put(s2, true);
+					} else if (!isZeroString(record[3])) {
+						// No row for this successor
+						return true;
+					}
+				}
+			}
+		} catch (IOException e) {
+			throw new PrismException("File I/O error reading from \"" + transFile + "\"");
+		} catch (PrismException | NumberFormatException | CsvFormatException e) {
+			String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
+			throw new PrismException("Error detected" + expl + " at line " + transFile.toAbsoluteLine(lineNum) + " of transitions file \"" + transFile + "\"");
+		}
+		// Rows for non-existent transitions are reported when extracting transition successor rewards
+		return rowSuccessors.values().stream().anyMatch(successors -> successors.containsValue(false));
+	}
+
+	/**
+	 * Version of {@link #transRewardsVaryBySuccessor(RewardFile)} for the case where the transition rewards
+	 * and transitions files both list choices (s,i) in order. Needs memory for just one choice at a time.
+	 * If the choices are not in order, or if there is any error in the files, this returns an empty result.
+	 */
+	private Optional<Boolean> orderedTransRewardsVaryBySuccessor(RewardFile rewardFile)
+	{
+		Evaluator<BigRational> eval = Evaluator.forBigRational();
+		try (BufferedReader inRewards = rewardFile.file.openBuffered(); BufferedReader inTrans = transFile.openBuffered()) {
+			int numStates = getNumStates();
+			skipAndValidateRewardKindHeader(inRewards, "# Transition rewards", "transition rewards file");
+			skipAndValidateHeader(inTrans, "# Transitions", "transitions file");
+			ChoiceRowReader rewards = new ChoiceRowReader(inRewards);
+			ChoiceRowReader trans = new ChoiceRowReader(inTrans);
+			boolean valuesVary = false;
+			boolean successorsVary = false;
+			String valueString = null;
+			BigRational value = null;
+			rewards.next();
+			trans.next();
+			while (rewards.record != null) {
+				// Read all rows for the next choice with rewards: check they have the same value and store the successors
+				long key = rewards.key;
+				BigRational valueChoice = null;
+				Int2BooleanMap successors = new Int2BooleanOpenHashMap(2);
+				do {
+					checkLineSize(rewards.record, 4, 4);
+					checkStateIndex(Integer.parseInt(rewards.record[0]), numStates);
+					checkChoiceIndex(Integer.parseInt(rewards.record[1]));
+					int s2 = checkStateIndex(Integer.parseInt(rewards.record[2]), numStates);
+					// (values are often repeated, so avoid parsing them again)
+					if (!rewards.record[3].equals(valueString)) {
+						valueString = rewards.record[3];
+						value = checkValue(valueString, eval);
+					}
+					if (valueChoice == null) {
+						valueChoice = value;
+					}
+					valuesVary |= !valueChoice.equals(value);
+					successors.put(s2, false);
+					rewards.next();
+				} while (rewards.record != null && rewards.key == key);
+				// Compare to the successors of the choice in the transitions file
+				// (no need if values vary, but still check the rest of the rewards)
+				if (!valuesVary) {
+					while (trans.record != null && trans.key < key) {
+						trans.next();
+					}
+					while (trans.record != null && trans.key == key) {
+						checkLineSize(trans.record, 4);
+						int s2 = Integer.parseInt(trans.record[2]);
+						if (successors.containsKey(s2)) {
+							successors.put(s2, true);
+						} else if (!isZeroString(trans.record[3])) {
+							successorsVary = true;
+						}
+						trans.next();
+					}
+					successorsVary |= successors.containsValue(false);
+				}
+			}
+			// The comparison to the transitions is only correct if all of them are in order
+			while (!valuesVary && trans.record != null) {
+				trans.next();
+			}
+			if (!rewards.ordered || (!valuesVary && !trans.ordered)) {
+				return Optional.empty();
+			}
+			return Optional.of(valuesVary || successorsVary);
+		} catch (IOException | PrismException | NumberFormatException | CsvFormatException e) {
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Reader for the rows of a transitions or transition rewards file (after its header) for a nondeterministic
+	 * model, which checks whether these are ordered by choice, i.e., by the first two columns.
+	 */
+	private static class ChoiceRowReader
+	{
+		private final CsvReader rows;
+		/** Current row (null if there are no more) */
+		private String[] record;
+		/** Choice for the current row (state index in the upper 32 bits, choice index in the lower ones) */
+		private long key = -1;
+		/** Have all rows so far been in order? */
+		private boolean ordered = true;
+
+		private ChoiceRowReader(BufferedReader in) throws CsvFormatException, IOException
+		{
+			rows = new CsvReader(BasicReader.wrap(in).normalizeLineEndings(), false, false, false, ' ', LF);
+		}
+
+		/** Move to the next row, skipping blank/commented lines and initial states lines. Stops if rows are not in order. */
+		private void next() throws CsvFormatException, IOException
+		{
+			do {
+				record = ordered && rows.hasNextRecord() ? rows.nextRecord() : null;
+			} while (record != null && ("".equals(record[0]) || record[0].startsWith("#") || "-".equals(record[0])));
+			if (record != null) {
+				long keyLast = key;
+				if (record.length > 1) {
+					key = ((long) Integer.parseInt(record[0]) << 32) | Integer.parseInt(record[1]);
+				}
+				if (record.length <= 1 || key < keyLast) {
+					ordered = false;
+					record = null;
+				}
+			}
 		}
 	}
 
@@ -1793,9 +2022,106 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		}
 	}
 
+	@Override
+	public <Value> void extractMDPTransitionSuccRewards(int rewardIndex, IOUtils.TransitionSuccRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException
+	{
+		if (rewardIndex < transRewardsReaders.size()) {
+			RewardFile file = transRewardsReaders.get(rewardIndex);
+			file.extractMDPTransitionSuccRewards(storeReward, eval);
+		}
+	}
+
+	@Override
+	public <Value> void extractMDPTransitionSuccRewardsByTarget(int rewardIndex, IOUtils.TransitionStateSuccRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException
+	{
+		if (rewardIndex < transRewardsReaders.size()) {
+			RewardFile file = transRewardsReaders.get(rewardIndex);
+			file.extractMDPTransitionSuccRewardsByTarget(storeReward, eval);
+		}
+	}
+
+	/**
+	 * Get the transitions that were omitted from the model since they have probability zero, as a map from
+	 * choices (state index in the upper 32 bits, choice index in the lower ones) to sets of successors.
+	 * This excludes any for which there is also another transition, with non-zero probability.
+	 * This is only known after transitions have been extracted.
+	 */
+	private Map<Long, IntSet> getOmittedTransitions() throws PrismException
+	{
+		if (omittedTransitions == null) {
+			Map<Long, IntSet> omitted = new HashMap<>();
+			if (zeroTransitionsOmitted) {
+				// Find all with probability zero, then remove those which are also present with non-zero probability
+				for (boolean findZero : new boolean[] { true, false }) {
+					try (BufferedReader in = transFile.openBuffered()) {
+						skipAndValidateHeader(in, "# Transitions", "transitions file");
+						BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
+						CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
+						for (String[] record : csv) {
+							// Skip blank/commented lines or initial states lines
+							if ("".equals(record[0]) || record[0].startsWith("#") || "-".equals(record[0])) {
+								continue;
+							}
+							if (isZeroString(record[3]) != findZero) {
+								continue;
+							}
+							long key = ((long) Integer.parseInt(record[0]) << 32) | Integer.parseInt(record[1]);
+							int s2 = Integer.parseInt(record[2]);
+							if (findZero) {
+								omitted.computeIfAbsent(key, k -> new IntOpenHashSet(2)).add(s2);
+							} else if (omitted.containsKey(key)) {
+								omitted.get(key).remove(s2);
+							}
+						}
+					} catch (IOException e) {
+						throw new PrismException("File I/O error reading from \"" + transFile + "\"");
+					} catch (CsvFormatException e) {
+						throw new PrismException("Error detected (" + e.getMessage() + ") in transitions file \"" + transFile + "\"");
+					}
+				}
+			}
+			omittedTransitions = omitted;
+		}
+		return omittedTransitions;
+	}
+
+	/**
+	 * Checks for repeated rows of a transition rewards file, i.e., for the same transition of a choice.
+	 * This can be because the transition is itself repeated.
+	 */
+	private static class RepeatedRewards<Value>
+	{
+		/** Rewards found so far, for each choice (just the last one, if rows for each choice are all together) */
+		private final Map<Long, Map<Integer, Value>> rewards = new HashMap<>();
+		private final boolean choicesSplit;
+
+		private RepeatedRewards(boolean choicesSplit)
+		{
+			this.choicesSplit = choicesSplit;
+		}
+
+		/**
+		 * Is this a repeat of an earlier row? Throws an exception if so, but the reward is different.
+		 */
+		private boolean isRepeat(int s, int i, int s2, Value v, Evaluator<Value> eval) throws PrismException
+		{
+			long key = ((long) s << 32) | i;
+			if (!choicesSplit && !rewards.containsKey(key)) {
+				rewards.clear();
+			}
+			Value vOld = rewards.computeIfAbsent(key, k -> new HashMap<>()).putIfAbsent(s2, v);
+			if (vOld != null && !eval.equals(vOld, v)) {
+				throw new PrismException("different rewards " + vOld + " and " + v + " for transition " + s + "," + i + "->" + s2);
+			}
+			return vOld != null;
+		}
+	}
+
 	public class RewardFile
 	{
 		protected final FileSection file;
+		/** Is there a choice whose rows (for transition rewards) are not all together? */
+		private boolean choicesSplit = false;
 		protected final Optional<String> name;
 
 		public RewardFile(FileSection file) throws PrismException
@@ -1988,6 +2314,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				int sLast = -1;
 				int iLast = -1;
 				Value vLast = null;
+				// Choices found so far (only needed if the rows for each choice are not all together)
+				LongSet choicesFound = new LongOpenHashSet();
 				for (String[] record : csv) {
 					lineNum++;
 					if ("".equals(record[0]) || record[0].startsWith("#")) {
@@ -1999,20 +2327,25 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 					int i = checkChoiceIndex(Integer.parseInt(record[1]));
 					int s2 = checkStateIndex(Integer.parseInt(record[2]), modelStats.numStates);
 					Value v = checkValue(record[3], eval);
+					if (choicesSplit && !choicesFound.add(((long) s << 32) | i)) {
+						// Already stored the reward for this choice
+						// (and transRewardsVaryBySuccessor checked that they are all the same)
+						continue;
+					}
 					// Check that transition rewards for the same state/choice are the same
-					// (currently no support for state-choice-state rewards)
+					// (otherwise, they are transition successor rewards, which are extracted separately)
 					if (s == sLast && i == iLast) {
 						if (!eval.equals(vLast, v)) {
 							throw new PrismException("mismatching transition rewards " + vLast + " and " + v + " in choice " + i + " of state " + s);
 						}
 					}
 					// If possible, check that were rewards on all successors for each choice
-					// (for speed, we just check that the right number were present,
-					// and not if transitions with probability zero were omitted from the model)
+					// (for speed, we just check that the right number were present, and only for models
+					// where this was not already done, i.e., by transRewardsVaryBySuccessor)
 					// For now, don't bother to check that the reward is the same for all s2
 					// for a given state s and index i (so the first one in the file will define it)
 					else {
-						if (modelLookup != null && modelLookup instanceof NondetModel && sLast != -1 && !zeroTransitionsOmitted && count != ((NondetModel<?>) modelLookup).getNumTransitions(sLast, iLast)) {
+						if (modelLookup != null && modelLookup instanceof NondetModel && sLast != -1 && !getModelInfo().getModelType().supportsTransitionSuccRewards() && !zeroTransitionsOmitted && count != ((NondetModel<?>) modelLookup).getNumTransitions(sLast, iLast)) {
 							throw new PrismException("wrong number of transition rewards in choice " + iLast + " of state " + sLast);
 						}
 						sLast = s;
@@ -2025,6 +2358,123 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 						storeReward.accept(s, i, v);
 					}
 					count++;
+				}
+			} catch (IOException e) {
+				throw new PrismException("File I/O error reading from \"" + file + "\"");
+			} catch (PrismException | NumberFormatException | CsvFormatException e) {
+				String expl = (e.getMessage() == null || e.getMessage().isEmpty()) ? "" : (" (" + e.getMessage() + ")");
+				throw new PrismException("Error detected" + expl + " at line " + file.toAbsoluteLine(lineNum) + " of transition rewards file \"" + file + "\"");
+			}
+		}
+
+		/**
+		 * Extract the (Markov decision process) transition successor
+		 * rewards from a .trew file, i.e., a reward that can vary per successor of a choice.
+		 * The rewards are assumed to be of type double.
+		 * @param storeReward Function to be called for each reward
+		 */
+		protected void extractMDPTransitionSuccRewards(IOUtils.TransitionSuccRewardConsumer<Double> storeReward) throws PrismException
+		{
+			extractMDPTransitionSuccRewards(storeReward, Evaluator.forDouble());
+		}
+
+		/**
+		 * Extract the (Markov decision process) transition successor
+		 * rewards from a .trew file, i.e., a reward that can vary per successor of a choice.
+		 * The rewards are assumed to be of type Value.
+		 * @param storeReward Function to be called for each reward
+		 * @param eval Evaluator for Value objects
+		 */
+		protected <Value> void extractMDPTransitionSuccRewards(IOUtils.TransitionSuccRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException
+		{
+			// Rewards are stored by the position of each successor within its choice, so we need a model
+			// to look this up. If none is available, build one via this importer.
+			if (modelLookup == null) {
+				if (getModelInfo().getModelType().intervals()) {
+					IMDPSimple<Value> imdpLookup = new IMDPSimple<>();
+					imdpLookup.setEvaluator(eval);
+					imdpLookup.setIntervalEvaluator(eval.createIntervalEvaluator());
+					modelLookup = imdpLookup;
+				} else {
+					modelLookup = new MDPSimple<>();
+					((ModelExplicit) modelLookup).setEvaluator(eval);
+				}
+				((ModelExplicit) modelLookup).buildFromExplicitImport(PrismExplicitImporter.this);
+			}
+			NondetModel<?> nondetModelLookup = (NondetModel<?>) modelLookup;
+
+			extractMDPTransitionSuccRewardsByTarget((s, i, s2, v) -> {
+				if (i >= nondetModelLookup.getNumChoices(s)) {
+					if (eval.isZero(v)) {
+						return;
+					}
+					throw new PrismException("state " + s + " has no choice with index " + i);
+				}
+				// Find the position of the successor within the choice
+				// (store for any repeats of the transition too, in case the model keeps these separate)
+				SuccessorsIterator it = nondetModelLookup.getSuccessors(s, i);
+				boolean found = false;
+				for (int j = 0; it.hasNext(); j++) {
+					if (it.nextInt() == s2) {
+						storeReward.accept(s, i, j, v);
+						found = true;
+					}
+				}
+				if (!found && !eval.isZero(v)) {
+					throw new PrismException("No matching transition for transition reward " + s + "," + i + "->" + s2);
+				}
+			}, eval);
+		}
+
+		/**
+		 * Extract the (Markov decision process) transition successor
+		 * rewards from a .trew file, i.e., a reward that can vary per successor of a choice,
+		 * identified by its target state rather than its position within the choice.
+		 * The rewards are assumed to be of type double.
+		 * @param storeReward Function to be called for each reward
+		 */
+		protected void extractMDPTransitionSuccRewardsByTarget(IOUtils.TransitionStateSuccRewardConsumer<Double> storeReward) throws PrismException
+		{
+			extractMDPTransitionSuccRewardsByTarget(storeReward, Evaluator.forDouble());
+		}
+
+		/**
+		 * Extract the (Markov decision process) transition successor
+		 * rewards from a .trew file, i.e., a reward that can vary per successor of a choice,
+		 * identified by its target state rather than its position within the choice.
+		 * The rewards are assumed to be of type Value.
+		 * @param storeReward Function to be called for each reward
+		 * @param eval Evaluator for Value objects
+		 */
+		protected <Value> void extractMDPTransitionSuccRewardsByTarget(IOUtils.TransitionStateSuccRewardConsumer<Value> storeReward, Evaluator<Value> eval) throws PrismException
+		{
+			RepeatedRewards<Value> repeats = new RepeatedRewards<>(choicesSplit);
+			Map<Long, IntSet> omitted = getOmittedTransitions();
+			int lineNum = 0;
+			try (BufferedReader in = file.openBuffered()) {
+				lineNum += skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
+				BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
+				CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
+				for (String[] record : csv) {
+					lineNum++;
+					if ("".equals(record[0]) || record[0].startsWith("#")) {
+						// Skip blank/commented lines
+						continue;
+					}
+					checkLineSize(record, 4, 4);
+					int s = checkStateIndex(Integer.parseInt(record[0]), modelStats.numStates);
+					int i = checkChoiceIndex(Integer.parseInt(record[1]));
+					int s2 = checkStateIndex(Integer.parseInt(record[2]), modelStats.numStates);
+					Value v = checkValue(record[3], eval);
+					if (repeats.isRepeat(s, i, s2, v, eval)) {
+						continue;
+					}
+					// Ignore rewards for transitions with probability zero that were omitted from the model
+					IntSet omittedSuccessors = omitted.isEmpty() ? null : omitted.get(((long) s << 32) | i);
+					if (omittedSuccessors != null && omittedSuccessors.contains(s2)) {
+						continue;
+					}
+					storeReward.accept(s, i, s2, v);
 				}
 			} catch (IOException e) {
 				throw new PrismException("File I/O error reading from \"" + file + "\"");
@@ -2250,7 +2700,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 	{
 		try {
 			return eval.fromString(v);
-		} catch (NumberFormatException e) {
+		} catch (ArithmeticException | NumberFormatException e) {
+			// (an ArithmeticException can occur for very large exponents)
 			throw new PrismException("invalid value \"" + v + "\"");
 		}
 	}

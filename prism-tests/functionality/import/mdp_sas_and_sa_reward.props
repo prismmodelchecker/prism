@@ -1,0 +1,19 @@
+// Regression test for a reward structure with BOTH a genuine choice-level (S-A) reward and
+// state-action-state (S-A-S') rewards on the SAME choice - independent, coexisting shapes,
+// only representable via .umb (not .tra/.trew, which can only be interpreted as one shape or
+// the other for a given reward structure). State 0 has a single choice with successors 1
+// (prob 0.3, S-A-S' reward 20), 2 (prob 0.2, S-A-S' reward 5) and 3 (prob 0.5, S-A-S' reward
+// 10), plus a genuine per-choice (S-A) reward of 100 on that same choice.
+// Expected value, computed independently: 100 + 0.3*20 + 0.2*5 + 0.5*10 = 100+6+1+5 = 112.
+
+// RESULT: 112
+Rmax=? [ C<=1 ];
+
+// Used for -exportstrat testing (Rmax=?[C<=1] above does not support strategy generation
+// via the explicit engine); the strategy trivially picks state 0's only choice.
+// RESULT: 0.3
+Pmax=? [ F x=1 ];
+
+// Multi-objective query: the reward objective must include both kinds of reward
+// RESULT: 112
+multi(R{"r"}max=? [ C ], P>=1 [ F x>0 ]);

@@ -1,3 +1,4 @@
 -importmodel sim_shared_actions_dtmc.tra,trew -dtmc sim_shared_actions_dtmc.props -ex -sim
 -importmodel sim_shared_actions_dtmc.tra,trew -ctmc sim_shared_actions_ctmc.props -ex -sim
 -importmodel sim_shared_actions_mdp.tra,trew -mdp sim_shared_actions_mdp.props -ex -sim
+-importmodel sim_shared_actions_mdp_succ.tra,trew -mdp sim_shared_actions_mdp_succ.props -ex -sim
