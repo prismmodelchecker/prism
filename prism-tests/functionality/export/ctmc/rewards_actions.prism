@@ -1,0 +1,19 @@
+// Transition rewards that differ between the transitions of a state.
+// The .drn format has a single reward per action, so, there, the average is used
+// (weighted by the probability of each transition, not its rate).
+
+ctmc
+
+module M
+	x : [0..2] init 0;
+
+	[a] x=0 -> 1:(x'=1);
+	[b] x=0 -> 3:(x'=2);
+	[] x=1 -> 2:(x'=0);
+endmodule
+
+rewards "r"
+	x=0 : 5;
+	[a] true : 2;
+	[b] true : 10;
+endrewards

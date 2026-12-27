@@ -1,0 +1,22 @@
+// Exported by prism
+// Original model type: CTMC
+@type: CTMC
+@parameters
+
+@reward_models
+r
+@nr_states
+3
+@nr_choices
+3
+@model
+state 0 !4.0 [5] init
+	action 0 [8]
+		1 : 1
+		2 : 3
+state 1 !2.0 [0]
+	action 0 [0]
+		0 : 2
+state 2 !1.0 [0] deadlock
+	action 0 [0]
+		2 : 1
