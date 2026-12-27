@@ -1073,21 +1073,30 @@ public class SimulatorEngine extends PrismComponent
 	}
 	
 	/**
-	 * Utility method for computing transition rewards for all reward structs.
-	 * The transition is specified by the index of its choice, its offset within it and its action.
+	 * Utility method for computing transition rewards for all reward structs, for a transition from {@code state}
+	 * to {@code nextState}, specified by the index of its choice, its offset within it and its action.
 	 */
-	private void calculateTransitionRewards(State state, int i, int offset, Object action, double[] transitionRewards) throws PrismException
+	private void calculateTransitionRewards(State state, int i, int offset, Object action, State nextState, double[] transitionRewards) throws PrismException
 	{
 		int numRewardStructs = rewardGen.getNumRewardStructs();
 		for (int r = 0; r < numRewardStructs; r++) {
-			if (!rewardGen.rewardStructHasTransitionRewards(r)) {
-				transitionRewards[r] = 0.0;
-			} else if (rewardGen.isTransitionRewardLookupSupported(r, RewardGenerator.TransitionRewardLookup.BY_INDEX)) {
-				// Index is for choices (nondeterministic models) or transitions (Markov chains)
-				int index = modelType.nondeterministic() ? i : modelGen.getTotalIndexOfTransition(i, offset);
-				transitionRewards[r] = rewardGen.getTransitionReward(r, state, index, true);
-			} else {
-				transitionRewards[r] = rewardGen.getStateActionReward(r, state, action, true);
+			transitionRewards[r] = 0.0;
+			boolean byIndex = rewardGen.isTransitionRewardLookupSupported(r, RewardGenerator.TransitionRewardLookup.BY_INDEX);
+			if (rewardGen.rewardStructHasTransitionRewards(r)) {
+				if (byIndex) {
+					// Index is for choices (nondeterministic models) or transitions (Markov chains)
+					int index = modelType.nondeterministic() ? i : modelGen.getTotalIndexOfTransition(i, offset);
+					transitionRewards[r] += rewardGen.getTransitionReward(r, state, index, true);
+				} else {
+					transitionRewards[r] += rewardGen.getStateActionReward(r, state, action, true);
+				}
+			}
+			if (rewardGen.rewardStructHasTransitionSuccRewards(r)) {
+				if (byIndex) {
+					transitionRewards[r] += rewardGen.getTransitionSuccReward(r, state, i, offset, true);
+				} else {
+					transitionRewards[r] += rewardGen.getStateActionStateReward(r, state, action, nextState, true);
+				}
 			}
 		}
 	}
@@ -1111,10 +1120,11 @@ public class SimulatorEngine extends PrismComponent
 		Object p = modelGen.getTransitionProbabilityObject(i, offset);
 		Object action = modelGen.getTransitionAction(i, offset);
 		String actionString = modelGen.getTransitionActionDescription(i, offset);
-		// Compute its transition rewards
-		calculateTransitionRewards(path.getCurrentState(), i, offset, action, tmpTransitionRewards);
 		// Compute next state
-		currentState.copy(modelGen.computeTransitionTarget(i, offset));
+		State nextState = modelGen.computeTransitionTarget(i, offset);
+		// Compute its transition rewards
+		calculateTransitionRewards(path.getCurrentState(), i, offset, action, nextState, tmpTransitionRewards);
+		currentState.copy(nextState);
 		// Compute observation for new state
 		State currentObs = modelGen.getObservation(currentState);
 		// Compute state rewards for new state
@@ -1151,10 +1161,11 @@ public class SimulatorEngine extends PrismComponent
 		Object p = modelGen.getTransitionProbabilityObject(i, offset);
 		Object action = modelGen.getTransitionAction(i, offset);
 		String actionString = modelGen.getTransitionActionDescription(i, offset);
-		// Compute its transition rewards
-		calculateTransitionRewards(path.getCurrentState(), i, offset, action, tmpTransitionRewards);
 		// Compute next state
-		currentState.copy(modelGen.computeTransitionTarget(i, offset));
+		State nextState = modelGen.computeTransitionTarget(i, offset);
+		// Compute its transition rewards
+		calculateTransitionRewards(path.getCurrentState(), i, offset, action, nextState, tmpTransitionRewards);
+		currentState.copy(nextState);
 		// Compute observation for new state
 		State currentObs = modelGen.getObservation(currentState);
 		// Compute state rewards for new state
