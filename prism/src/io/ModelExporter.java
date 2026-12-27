@@ -40,10 +40,13 @@ import prism.PrismLog;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.IntFunction;
 
 /**
  * Base class for model exporter classes.
@@ -457,6 +460,70 @@ public abstract class ModelExporter<Value>
 			k++;
 		}
 		return sorted;
+	}
+
+	/**
+	 * Get access to a list of transition successor rewards
+	 * for a choice of a state of an MDP-like model, sorted by successor state.
+	 * There is one for each successor: if there are several transitions to it (which is possible for some imported models),
+	 * this is the average of their rewards, weighted by probability, which preserves expected rewards.
+	 * For interval models, it is an error if the rewards differ, since there is no such average.
+	 * <br>
+	 * The value given for each successor is its total transition reward: the reward
+	 * for the choice, if any, plus the transition successor reward.
+	 * Formats using this have only one value per successor, so would otherwise lose the former.
+	 * @param model The model
+	 * @param rewards The rewards
+	 * @param s The state
+	 * @param j The choice
+	 */
+	public Iterable<Transition<Value>> getSortedTransitionSuccRewardsIterator(Model<Value> model, Rewards<Value> rewards, int s, int j) throws PrismException
+	{
+		MDP<?> mdp = (MDP<?>) (model instanceof IntervalModel ? ((IntervalModel<?>) model).getIntervalModel() : model);
+		Value choiceReward = rewards.getTransitionReward(s, j);
+		return getSortedRewards(mdp.getTransitionsIterator(s, j), k -> rewards.getEvaluator().add(choiceReward, rewards.getTransitionSuccReward(s, j, k)), rewards.getEvaluator(), s);
+	}
+
+	/**
+	 * Get the rewards for some transitions of a state, sorted by successor and
+	 * merging (by taking the weighted average) those for the same one.
+	 * @param transitions The transitions (successors and probabilities/rates, which may be intervals)
+	 * @param transitionRewards The reward for each transition, by its position in {@code transitions}
+	 * @param eval Evaluator for rewards (and probabilities/rates, if not intervals)
+	 * @param s The state
+	 */
+	@SuppressWarnings("unchecked")
+	private <P> Iterable<Transition<Value>> getSortedRewards(Iterator<Map.Entry<Integer, P>> transitions, IntFunction<Value> transitionRewards, Evaluator<Value> eval, int s) throws PrismException
+	{
+		TreeMap<Integer, Transition<Value>> sorted = new TreeMap<>();
+		// Total probability/rate so far for each successor
+		Map<Integer, P> probs = new HashMap<>();
+		for (int k = 0; transitions.hasNext(); k++) {
+			Map.Entry<Integer, P> e = transitions.next();
+			int succ = e.getKey();
+			Value reward = transitionRewards.apply(k);
+			Transition<Value> existing = sorted.putIfAbsent(succ, new Transition<>(succ, reward, null, eval));
+			P prob = e.getValue();
+			P probOld = probs.putIfAbsent(succ, prob);
+			if (existing == null) {
+				continue;
+			}
+			boolean same = eval.equals(existing.value, reward);
+			if (prob instanceof Interval) {
+				if (!same) {
+					throw new PrismException("Cannot export different rewards for transitions of an interval model from state " + s + " to the same state " + succ);
+				}
+				continue;
+			}
+			Value p1 = (Value) probOld;
+			Value p2 = (Value) prob;
+			Value total = eval.add(p1, p2);
+			if (!same && !eval.isZero(total)) {
+				existing.value = eval.divide(eval.add(eval.multiply(p1, existing.value), eval.multiply(p2, reward)), total);
+			}
+			probs.put(succ, (P) total);
+		}
+		return sorted.values();
 	}
 
 	/**

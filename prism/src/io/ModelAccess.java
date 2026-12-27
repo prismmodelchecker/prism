@@ -720,7 +720,8 @@ public interface ModelAccess<Value>
 	}
 
 	/**
-	 * Get all transition rewards from a {@link Rewards} object, as an iterator.
+	 * Get all transition rewards from a {@link Rewards} object, as an iterator over one value
+	 * per choice, for nondeterministic models, or one value per transition, for Markov chains.
 	 * @param rewards The rewards
 	 */
 	default <E> Iterator<E> getTransitionRewards(Rewards<E> rewards)
@@ -744,5 +745,24 @@ public interface ModelAccess<Value>
 				}
 			};
 		}
+	}
+
+	/**
+	 * Get all transition successor rewards from a {@link Rewards} object, as an iterator over
+	 * one value per transition (in the same order as {@link ModelAccessIterators.GetTransitionValues}).
+	 * These are only for nondeterministic models. For Markov chains, they are all zero:
+	 * use {@link #getTransitionRewards(Rewards)}, which already has one value per transition.
+	 * @param rewards The rewards
+	 */
+	default <E> Iterator<E> getTransitionSuccRewards(Rewards<E> rewards)
+	{
+		return new ModelAccessIterators.GetTransitionValues<>(this)
+		{
+			@Override
+			public E getValue()
+			{
+				return rewards.getTransitionSuccReward(s, i, j);
+			}
+		};
 	}
 }

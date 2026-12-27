@@ -29,6 +29,9 @@ package io;
 import common.IteratorTools;
 import explicit.DTMC;
 import explicit.IDTMC;
+import explicit.IMDP;
+import explicit.IPOMDP;
+import explicit.MDP;
 import explicit.Model;
 import explicit.NondetModel;
 import explicit.PartiallyObservableModel;
@@ -253,10 +256,18 @@ public class PrismExplicitExporter<Value> extends ModelExporter<Value>
 		if (modelExportOptions.getPrintHeaders()) {
 			printTransRewardsHeader(out, rewardStructName);
 		}
+		// Are there transition successor rewards?
+		boolean nondetSucc = nondet && rewards.hasTransitionSuccRewards() && model.getModelType().supportsTransitionSuccRewards() && (model instanceof MDP || model instanceof IMDP || model instanceof IPOMDP);
 		// Count non-zero rewards
 		int nonZeroRews = 0;
 		for (int s = 0; s < numStates; s++) {
-			if (nondet) {
+			if (nondetSucc) {
+				int numChoices = ((NondetModel<Value>) model).getNumChoices(s);
+				for (int j = 0; j < numChoices; j++) {
+					nonZeroRews += Math.toIntExact(IteratorTools.count(
+							getSortedTransitionSuccRewardsIterator(model, rewards, s, j), t -> !t.isZero()));
+				}
+			} else if (nondet) {
 				int numChoices = ((NondetModel<Value>) model).getNumChoices(s);
 				for (int j = 0; j < numChoices; j++) {
 					Value d = rewards.getTransitionReward(s, j);
@@ -276,7 +287,16 @@ public class PrismExplicitExporter<Value> extends ModelExporter<Value>
 		}
 		out.println(" " + nonZeroRews);
 		for (int s = 0; s < numStates; s++) {
-			if (nondet) {
+			if (nondetSucc) {
+				int numChoices = ((NondetModel<Value>) model).getNumChoices(s);
+				for (int j = 0; j < numChoices; j++) {
+					for (Transition<Value> transition : getSortedTransitionSuccRewardsIterator(model, rewards, s, j)) {
+						if (!transition.isZero()) {
+							out.println(s + " " + j + " " + transition.target + " " + transition.toString(modelExportOptions));
+						}
+					}
+				}
+			} else if (nondet) {
 				int numChoices = ((NondetModel<Value>) model).getNumChoices(s);
 				for (int j = 0; j < numChoices; j++) {
 					Value d = rewards.getTransitionReward(s, j);

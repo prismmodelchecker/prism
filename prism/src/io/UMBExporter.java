@@ -26,6 +26,9 @@
 
 package io;
 
+import explicit.IMDP;
+import explicit.IPOMDP;
+import explicit.MDP;
 import explicit.Model;
 
 import explicit.PartiallyObservableModel;
@@ -218,15 +221,19 @@ public class UMBExporter<Value> extends ModelExporter<Value>
 					if (reward.hasStateRewards()) {
 						umbWriter.addStateRewardsByID(id, valuesToPrimitives(modelAccess.getStateRewards(getReward(r)), evalRewards));
 					}
-					if (reward.hasTransitionRewards()) {
-						if (modelType.nondeterministic()) {
-							umbWriter.addChoiceRewardsByID(id, valuesToPrimitives(modelAccess.getTransitionRewards(getReward(r)), evalRewards));
-						} else {
-							umbWriter.addBranchRewardsByID(id, valuesToPrimitives(modelAccess.getTransitionRewards(getReward(r)), evalRewards));
+					if (modelType.nondeterministic()) {
+						// Choice rewards (transition rewards) and branch rewards (transition successor rewards): there may be either or both
+						if (reward.hasTransitionSuccRewards() && modelType.supportsTransitionSuccRewards() && (model instanceof MDP || model instanceof IMDP || model instanceof IPOMDP)) {
+							umbWriter.addBranchRewardsByID(id, valuesToPrimitives(modelAccess.getTransitionSuccRewards(getReward(r)), evalRewards));
 						}
+						if (reward.hasTransitionRewards()) {
+							umbWriter.addChoiceRewardsByID(id, valuesToPrimitives(modelAccess.getTransitionRewards(getReward(r)), evalRewards));
+						}
+					} else if (reward.hasTransitionRewards()) {
+						umbWriter.addBranchRewardsByID(id, valuesToPrimitives(modelAccess.getTransitionRewards(getReward(r)), evalRewards));
 					}
 					// If there are no rewards, add some dummy zero state rewards
-					if (!(reward.hasStateRewards() || reward.hasTransitionRewards())) {
+					if (!(reward.hasStateRewards() || reward.hasTransitionRewards() || reward.hasTransitionSuccRewards())) {
 						umbWriter.addStateRewardsByID(id, valuesToPrimitives(Collections.nCopies(numStates, evalRewards.zero()).iterator(), evalRewards));
 					}
 				}
