@@ -149,6 +149,23 @@ public class UMBReaderTest
 	}
 
 	@Test
+	public void testStatePlayers() throws UMBException
+	{
+		Extractor extractor = (r, l) -> r.extractStatePlayers(l::add);
+		for (int player : new int[] { 1, 2, -1 }) {
+			UMBWriter writer = createWriter();
+			writer.getUmbIndex().setNumPlayers(2);
+			writer.getUmbIndex().setPlayerNames(List.of("p1", "p2"));
+			writer.addStatePlayers(IntStream.of(0, player, 0).iterator());
+			if (player == 1) {
+				assertArrayEquals(new long[] { 0, 1, 0 }, extract(writer, extractor));
+			} else {
+				checkFails("Invalid state player", writer, extractor);
+			}
+		}
+	}
+
+	@Test
 	public void testRationals() throws UMBException
 	{
 		Extractor extractor = (r, l) -> r.extractBranchProbabilities((LongConsumer) l::add);

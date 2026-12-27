@@ -188,7 +188,7 @@ public class UMBReader
 			// Players default to 0 if requested when absent
 			extractDefaultIntArray(umbIndex.getNumStates(), UMBFormat.BinFileDefaultValue.ZERO, intConsumer);
 		} else {
-			extractIntArray(UMBFormat.STATE_PLAYERS, umbIndex.getNumStates(), intConsumer);
+			extractIntArray(UMBFormat.STATE_PLAYERS, umbIndex.getNumStates(), checkIndices(intConsumer, umbIndex.getNumPlayers(), "state player"));
 		}
 	}
 
