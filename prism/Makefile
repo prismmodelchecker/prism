@@ -482,9 +482,11 @@ $(PRISM_LIB_DIR)/$(LIBPREFIX)prism$(LIBSUFFIX): RPATH_SETTING = \
 # Compile the main native shared library
 prism_lib: prism_java $(PRISM_LIB_DIR)/$(LIBPREFIX)prism$(LIBSUFFIX)
 
-$(PRISM_LIB_DIR)/$(LIBPREFIX)prism$(LIBSUFFIX): $(PRISM_LIB_OBJ_FILES)
+# (also relink if CUDD has been recompiled; the copy of its library in $(CUDD_DIR)/lib
+# is no use for checking this, since it is reinstalled by every call to make)
+$(PRISM_LIB_DIR)/$(LIBPREFIX)prism$(LIBSUFFIX): $(PRISM_LIB_OBJ_FILES) $(wildcard $(CUDD_DIR)/cudd/.libs/libcudd.a)
 	@echo "Linking shared library $@..."
-	$(LD) $(SHARED) $(LDFLAGS) $(RPATH_SETTING) -o $@ $^ $(LIBRARIES)
+	$(LD) $(SHARED) $(LDFLAGS) $(RPATH_SETTING) -o $@ $(PRISM_LIB_OBJ_FILES) $(LIBRARIES)
 
 $(PRISM_OBJ_DIR)/%.o: $(PRISM_SRC_DIR)/%.cc
 	@mkdir -p $(dir $@)
