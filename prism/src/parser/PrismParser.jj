@@ -432,6 +432,7 @@ public class PrismParser
 	 * Check that there are no primed variables (x') or distributions (e.g. 0.5:1+0.5:2 or unif([a..b]))
 	 * in an AST after parsing, except in updates. They are parsed anywhere,
 	 * but (for now) are only allowed within updates, which have already been checked at this point.
+	 * Primed variables are also allowed in transition reward items (state-action-state rewards).
 	 */
 	private static void checkUpdateOnly(ASTElement ast) throws PrismLangException
 	{
@@ -440,12 +441,24 @@ public class PrismParser
 		{
 			// Are we inside formula definitions? (for a more helpful error message)
 			boolean inFormula = false;
+			// Are we inside a transition reward item? (where primes are allowed)
+			boolean inTransReward = false;
 
 			// Updates (in commands) are allowed to contain primes, so only check guards
 			public Object visit(Command e) throws PrismLangException
 			{
 				e.getGuard().accept(this);
 				return null;
+			}
+
+			public void visitPre(RewardStructItem e) throws PrismLangException
+			{
+				inTransReward = e.isTransitionReward();
+			}
+
+			public void visitPost(RewardStructItem e) throws PrismLangException
+			{
+				inTransReward = false;
 			}
 
 			public void visitPre(FormulaList e) throws PrismLangException
@@ -460,8 +473,8 @@ public class PrismParser
 
 			public void visitPost(ExpressionIdent e) throws PrismLangException
 			{
-				if (e.getPrime()) {
-					throw new PrismLangException("Primed variables are only allowed in updates" + (inFormula ? ", not (yet) in formulas" : ""), e);
+				if (e.getPrime() && !inTransReward) {
+					throw new PrismLangException("Primed variables are only allowed in updates and transition rewards" + (inFormula ? ", not (yet) in formulas" : ""), e);
 				}
 			}
 

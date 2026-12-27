@@ -1,0 +1,25 @@
+// RESULT: 81/5
+Rmax=? [ F x=3 ];
+
+// RESULT: 886/125
+Rmin=? [ F x=3 ];
+
+// RESULT: 10.35
+Rmax=? [ C<=3 ];
+
+// RESULT: 7.088
+Rmin=? [ C<=3 ];
+
+// RESULT: 1
+R{"s"}max=? [ F x=3 ];
+
+// RESULT: 0
+R{"s"}min=? [ F x=3 ];
+
+// Co-safe LTL (product construction)
+// RESULT: 81/5
+Rmax=? [ F (x>=1 & X x=3) ];
+
+// Multi-objective
+// RESULT: 10.2
+multi(R{"t"}max=? [ C ], R{"s"}<=0.5 [ C ]);

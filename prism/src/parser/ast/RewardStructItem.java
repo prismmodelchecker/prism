@@ -117,6 +117,16 @@ public class RewardStructItem extends ASTElement
 		return (synch!=null);
 	}
 
+	/**
+	 * Returns whether this is a transition reward that depends on the successor state,
+	 * i.e., whose guard or reward expression contains primed variables (x').
+	 * This makes it a state-action-state reward (rather than a state-action reward).
+	 */
+	public boolean isTransitionSuccReward()
+	{
+		return isTransitionReward() && (Expression.containsPrimedVar(states) || Expression.containsPrimedVar(reward));
+	}
+
 	// Methods required for ASTElement:
 	
 	/**

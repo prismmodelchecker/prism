@@ -1,0 +1,26 @@
+// Negative transition rewards that depend on the successor state (using primed variables)
+// are reported for each successor, even if the expected reward is not negative,
+// but not for successors that do not occur.
+// CASE=1: negative for one successor, but positive expected reward (error)
+// CASE=2: negative only for a state that is not a successor
+// CASE=3: negative only for a successor of an unreachable state
+
+mdp
+
+const int CASE;
+
+module M
+	x : [0..3] init 0;
+	z : [0..1] init 0; // always 0
+
+	[a] x=0 -> 0.25:(x'=1) + 0.75:(x'=2);
+	[b] x=1 | x=2 -> (x'=3);
+	[b] z=1 -> 0.5:(x'=1) + 0.5:(x'=2);
+endmodule
+
+rewards
+	[a] CASE=1 : x'=1 ? -1 : 4;
+	[a] CASE>1 : x'=1 ? 0 : 4;
+	[a] CASE=2 & x'=3 : -1;
+	[b] CASE=3 & x'=1 : -1;
+endrewards

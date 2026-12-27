@@ -9,6 +9,7 @@ import param.Function;
 import param.FunctionFactory;
 import parser.EvaluateContext;
 import parser.EvaluateContextState;
+import parser.EvaluateContextStateAndNextState;
 import parser.State;
 import parser.Values;
 import parser.VarList;
@@ -45,6 +46,8 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 	
 	// Evaluation context for expressions
 	protected EvaluateContextState ec;
+	// Evaluation context for expressions with primed variables (in state-action-state rewards)
+	protected EvaluateContextStateAndNextState ecNext;
 	
 	// PRISM model info
 	/** The original modules file (might have unresolved constants) */
@@ -56,6 +59,11 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 	protected VarList varList;
 	protected LabelList labelList;
 	protected List<String> labelNames;
+	/** For each reward struct item (indexed by reward struct, then item), is it a state-action-state reward? */
+	protected boolean[][] succRewardItems;
+	/** For each reward struct, does it have transition rewards / state-action-state rewards? (stored since needed often) */
+	protected boolean[] hasTransRewards;
+	protected boolean[] hasTransSuccRewards;
 	
 	// Model exploration info
 	
@@ -261,6 +269,8 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 		// Create evaluate context for re-use
 		ec = new EvaluateContextState(mfConstants, new State(modulesFile.getNumVars()));
 		ec.setEvaluationMode(eval.evalMode());
+		ecNext = new EvaluateContextStateAndNextState(mfConstants, new State(modulesFile.getNumVars()), new State(modulesFile.getNumVars()));
+		ecNext.setEvaluationMode(eval.evalMode());
 	}
 	
 	/**
@@ -306,6 +316,21 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 		varList = modulesFile.createVarList();
 		labelList = modulesFile.getLabelList();
 		labelNames = labelList.getLabelNames();
+		// Find which reward struct items are state-action-state rewards
+		int numRewardStructs = modulesFile.getNumRewardStructs();
+		succRewardItems = new boolean[numRewardStructs][];
+		hasTransRewards = new boolean[numRewardStructs];
+		hasTransSuccRewards = new boolean[numRewardStructs];
+		for (int r = 0; r < numRewardStructs; r++) {
+			RewardStruct rewStr = modulesFile.getRewardStruct(r);
+			int n = rewStr.getNumItems();
+			succRewardItems[r] = new boolean[n];
+			for (int i = 0; i < n; i++) {
+				succRewardItems[r][i] = rewStr.getRewardStructItem(i).isTransitionSuccReward();
+			}
+			hasTransRewards[r] = modulesFile.rewardStructHasTransitionRewards(r);
+			hasTransSuccRewards[r] = modulesFile.rewardStructHasTransitionSuccRewards(r);
+		}
 		
 		// Create data structures for exploring model
 		if (!modelType.uncertain()) {
@@ -340,6 +365,7 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 		modulesFile.setSomeUndefinedConstants(ecUndefined);
 		mfConstants = modulesFile.getConstantValues();
 		ec.setConstantValues(mfConstants);
+		ecNext.setConstantValues(mfConstants);
 		initialise();
 	}
 	
@@ -760,7 +786,13 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 	@Override
 	public boolean rewardStructHasTransitionRewards(int i)
 	{
-		return modulesFile.rewardStructHasTransitionRewards(i);
+		return hasTransRewards[i];
+	}
+	
+	@Override
+	public boolean rewardStructHasTransitionSuccRewards(int i)
+	{
+		return hasTransSuccRewards[i];
 	}
 	
 	@Override
@@ -801,7 +833,8 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 		int n = rewStr.getNumItems();
 		Value d = eval.zero();
 		for (int i = 0; i < n; i++) {
-			if (rewStr.getRewardStructItem(i).isTransitionReward()) {
+			// Skip state-action-state rewards (see getStateActionStateReward)
+			if (rewStr.getRewardStructItem(i).isTransitionReward() && !succRewardItems[r][i]) {
 				Expression guard = rewStr.getStates(i);
 				String cmdAction = rewStr.getSynch(i);
 				if (action == null ? (cmdAction.isEmpty()) : action.equals(cmdAction)) {
@@ -818,6 +851,41 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 							}
 							if (!allowNegative && !eval.geq(rew, eval.zero())) {
 								throw new PrismLangException("Reward structure is negative (" + rew + ") in state " + state.toString(this), originalModulesFile.getRewardStruct(r).getReward(i));
+							}
+						}
+						d = eval.add(d, rew);
+					}
+				}
+			}
+		}
+		return d;
+	}
+
+	@Override
+	public Value getStateActionStateReward(int r, State state, Object action, State nextState, boolean allowNegative) throws PrismException
+	{
+		RewardStruct rewStr = modulesFile.getRewardStruct(r);
+		int n = rewStr.getNumItems();
+		Value d = eval.zero();
+		for (int i = 0; i < n; i++) {
+			// Only state-action-state rewards (others: see getStateActionReward)
+			if (succRewardItems[r][i]) {
+				Expression guard = rewStr.getStates(i);
+				String cmdAction = rewStr.getSynch(i);
+				if (action == null ? (cmdAction.isEmpty()) : action.equals(cmdAction)) {
+					boolean guardSat = guard.evaluateBoolean(ecNext.setStates(state, nextState));
+					if (guardSat) {
+						Value rew = eval.evaluate(rewStr.getReward(i), modulesFile.getConstantValues(), state, nextState);
+						// Check reward is finite/non-negative (would be checked at model construction time,
+						// but more fine grained error reporting can be done here)
+						// We omit the check in symbolic (parametric) cases - too expensive
+						// Note use of original model since modulesFile may have been simplified
+						if (!eval.isSymbolic()) {
+							if (!eval.isFinite(rew)) {
+								throw new PrismLangException("Reward structure is not finite for transition " + state + "->" + nextState, rewStr.getReward(i));
+							}
+							if (!allowNegative && !eval.geq(rew, eval.zero())) {
+								throw new PrismLangException("Reward structure is negative (" + rew + ") for transition " + state + "->" + nextState, originalModulesFile.getRewardStruct(r).getReward(i));
 							}
 						}
 						d = eval.add(d, rew);

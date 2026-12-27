@@ -84,6 +84,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	private JDDNode start;				// dd for start state
 	private JDDNode stateRewards[];		// dds for state rewards
 	private JDDNode transRewards[];		// dds for transition rewards
+	private JDDNode transSuccRewards[];	// dds for transition successor rewards (MDPs only; null if none)
 	private JDDNode transActions;	// dd for transition action labels (MDPs)
 	private JDDNode transPerAction[];	// dds for transitions for each action (D/CTMCs)
 	private JDDNode transInd;	// dds for independent bits of trans
@@ -533,6 +534,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 				                       varList, varDDRowVars, varDDColVars);
 			}
 			model.setRewards(stateRewards, transRewards, rewardStructNames);
+			if (transSuccRewards != null) {
+				((NondetModel) model).setTransSuccRewards(transSuccRewards);
+			}
 			model.setConstantValues(constantValues);
 			modelWasBuilt = true;
 
@@ -631,8 +635,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 			allDDChoiceVars.derefAll();
 
 		if (doSymmetry) {
-			JDD.Deref(symm);
-			JDD.DerefArray(nonSymms, numSymmModules - 1);
+			// (these are not yet created if there was an error before then)
+			JDD.DerefNonNull(symm);
+			JDD.DerefArrayNonNull(nonSymms);
 		}
 
 		if (!modelWasBuilt) {
@@ -641,6 +646,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 			JDD.DerefNonNull(start);
 			JDD.DerefArrayNonNull(stateRewards, numRewardStructs);
 			JDD.DerefArrayNonNull(transRewards, numRewardStructs);
+			JDD.DerefArrayNonNull(transSuccRewards, numRewardStructs);
 			JDD.DerefNonNull(transActions);
 			JDD.DerefArrayNonNull(transPerAction);
 			JDD.DerefNonNull(transInd);
@@ -1239,6 +1245,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 						modelGen.getStateReward(r, state, true);
 						for (int i = 0; i < numChoices; i++) {
 							modelGen.getStateActionReward(r, state, modelGen.getChoiceAction(i), true);
+							if (modelGen.rewardStructHasTransitionSuccRewards(r)) {
+								int numTransitions = modelGen.getNumTransitions(i);
+								for (int j = 0; j < numTransitions; j++) {
+									modelGen.getStateActionStateReward(r, state, modelGen.getChoiceAction(i), modelGen.computeTransitionTarget(i, j), true);
+								}
+							}
 						}
 					}
 					// no error found explicitly: ignore this state if it may not have one
@@ -3194,6 +3206,22 @@ public class Modules2MTBDD extends PrismNativeComponent
 			sysDDs.ind.rewards[j] = JDD.Constant(0);
 			for (i = 0; i < numSynchs; i++) sysDDs.synchs[i].rewards[j] = JDD.Constant(0);
 		}
+		// For MDPs, state-action-state rewards (transition reward items with primed variables)
+		// are stored separately, as transition successor rewards (for D/CTMCs, they can be stored with the other transition rewards)
+		transSuccRewards = null;
+		boolean anySuccRewards = false;
+		for (j = 0; j < numRewardStructs; j++) {
+			anySuccRewards |= modulesFile.rewardStructHasTransitionSuccRewards(j);
+		}
+		if (anySuccRewards && doSymmetry) {
+			throw new PrismNotSupportedException("Symmetry reduction is not supported for models with state-action-state rewards");
+		}
+		if (anySuccRewards && modelType == ModelType.MDP) {
+			transSuccRewards = new JDDNode[numRewardStructs];
+			for (j = 0; j < numRewardStructs; j++) {
+				transSuccRewards[j] = JDD.Constant(0);
+			}
+		}
 		
 		// for each reward structure...
 		for (j = 0; j < numRewardStructs; j++) {
@@ -3238,12 +3266,14 @@ public class Modules2MTBDD extends PrismNativeComponent
 						JDD.Deref(errs);
 						throw new PrismLangException("Invalid action name \"" + synch + "\" in reward structure item", rs.getRewardStructItem(i));
 					}
-					// (guards of transition rewards are only evaluated in states with a transition with the action)
-					JDDNode hasTrans = JDD.ThereExists(JDD.GreaterThan(compDDs.trans.copy(), 0), allDDColVars);
+					// (guards of transition rewards are only evaluated in states with a transition with the action,
+					// and, if there are primed variables, only for the successors of those transitions)
+					errs = JDD.And(errs, JDD.GreaterThan(compDDs.trans.copy(), 0));
+					errs = JDD.ThereExists(errs, allDDColVars);
 					if (modelType == ModelType.MDP) {
-						hasTrans = JDD.ThereExists(hasTrans, allDDNondetVars);
+						errs = JDD.ThereExists(errs, allDDNondetVars);
 					}
-					errorStates.add(JDD.And(errs, hasTrans), EXPRESSION_ERROR, rs.getRewardStructItem(i));
+					errorStates.add(errs, EXPRESSION_ERROR, rs.getRewardStructItem(i));
 					// identify corresponding transitions
 					// (for dtmcs/ctmcs, keep actual values - need to weight rewards; for mdps just store 0/1)
 					if (modelType == ModelType.MDP) {
@@ -3258,7 +3288,12 @@ public class Modules2MTBDD extends PrismNativeComponent
 					// record states with infinite/NaN rewards (an error only if reachable)
 					addNonFiniteRewardErrors(item, rs.getReward(i));
 					// add result to rewards
-					compDDs.rewards[j] = JDD.Plus(compDDs.rewards[j], item);
+					// (for MDPs, state-action-state rewards, which depend on the successor state, are kept separate)
+					if (transSuccRewards != null && rs.getRewardStructItem(i).isTransitionSuccReward()) {
+						transSuccRewards[j] = JDD.Plus(transSuccRewards[j], item);
+					} else {
+						compDDs.rewards[j] = JDD.Plus(compDDs.rewards[j], item);
+					}
 				}
 			}
 		}

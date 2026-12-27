@@ -1,0 +1,19 @@
+// State-action-state rewards for an LTS
+
+module M
+
+	s : [0..3] init 0;
+
+	[a] s<3 -> (s'=s+1);
+	[a] s=0 -> (s'=3);
+	[b] s=2 -> true;
+	[b] s=2 -> (s'=0);
+	[c] s=3 -> true;
+
+endmodule
+
+rewards "r"
+	[a] s<10 : s';
+	[b] s=s' : 1;
+	[b] true : 5;
+endrewards

@@ -1,0 +1,4 @@
+// RESULT (CASE=1): 3/2
+// RESULT (CASE=2): 3/2
+// RESULT (CASE=3): Error:Reward structure is not finite for transition (1)->(0)
+Rmax=? [ F x!=1 ];

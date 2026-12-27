@@ -1,0 +1,22 @@
+// Errors when evaluating transition rewards that depend on the successor state (using primed variables)
+// are only reported for states that are successors.
+// CASE=1: no error (but there would be one for x'=0 or x'=1)
+// CASE=2: no error in the guard (but there would be one for x'=0)
+// CASE=3: error (division by zero) for a successor
+
+mdp
+
+const int CASE;
+
+module M
+	x : [0..3] init 1;
+
+	[a] x=1 -> 0.5:(x'=2) + 0.5:(x'=CASE=3?0:3);
+	[] x!=1 -> true;
+endmodule
+
+rewards
+	[a] CASE=1 : pow(2,x'-2);
+	[a] CASE=2 & mod(5,x')=1 : 3;
+	[a] CASE=3 : 1/x';
+endrewards

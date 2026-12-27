@@ -1,0 +1,19 @@
+// Export of state-action-state rewards (transition reward items that refer to
+// primed variables): the reward of each transition is the total for the action
+// and its successor, so it differs between the successors of state 0.
+// The .drn format has a single reward per action, so, there, the expected value is used.
+
+dtmc
+
+module M
+	x : [0..3] init 0;
+
+	[a] x=0 -> 0.3:(x'=1) + 0.2:(x'=2) + 0.5:(x'=3);
+	[] x>0 -> true;
+endmodule
+
+rewards "r"
+	[a] true : x'=1 ? 20 : (x'=2 ? 5 : 10);
+	[a] true : 1;
+	x=0 : 100;
+endrewards

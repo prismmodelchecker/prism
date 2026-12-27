@@ -1,0 +1,19 @@
+// Export of state-action-state rewards (transition reward items that refer to
+// primed variables): the reward of each transition is the total for the choice
+// and its successor, so it differs between the successors of choice "a"
+
+mdp
+
+module M
+	x : [0..3] init 0;
+
+	[a] x=0 -> 0.3:(x'=1) + 0.2:(x'=2) + 0.5:(x'=3);
+	[b] x=0 -> (x'=2);
+	[] x>0 -> true;
+endmodule
+
+rewards "r"
+	[a] true : x'=1 ? 20 : (x'=2 ? 5 : 10);
+	[b] true : 1;
+	[b] x'=2 : 2;
+endrewards

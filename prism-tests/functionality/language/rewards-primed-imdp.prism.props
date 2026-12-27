@@ -1,0 +1,6 @@
+// RESULT: Error:State-action-state rewards not supported
+Rmaxmax=? [ F x>1 ];
+// RESULT: Error:State-action-state rewards not supported
+Rmaxmax=? [ C<=1 ];
+// RESULT: 1
+Pmaxmax=? [ F x>1 ];

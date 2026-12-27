@@ -529,13 +529,25 @@ public class ModulesFile extends ASTElement implements ModelInfo, RewardGenerato
 	}
 
 	/**
-	 * Returns true if the {@code r}th reward structure defines transition rewards.
+	 * Returns true if the {@code r}th reward structure defines transition rewards
+	 * that depend only on the state and action (i.e., do not use primed variables).
 	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
 	 */
 	public boolean rewardStructHasTransitionRewards(int r)
 	{
 		RewardStruct rewStr = getRewardStruct(r);
-		return rewStr.getNumTransItems() > 0;
+		return rewStr.getNumTransItems() > rewStr.getNumTransSuccItems();
+	}
+
+	/**
+	 * Returns true if the {@code r}th reward structure defines transition rewards
+	 * that depend on the successor state (i.e., use primed variables).
+	 * ({@code r} is indexed from 0, not from 1 like at the user (property language) level).
+	 */
+	public boolean rewardStructHasTransitionSuccRewards(int r)
+	{
+		RewardStruct rewStr = getRewardStruct(r);
+		return rewStr.getNumTransSuccItems() > 0;
 	}
 
 	/**

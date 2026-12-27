@@ -1,0 +1,8 @@
+# Export of state-action-state rewards
+# (the order of choices differs between the symbolic and explicit engines)
+
+-exportmodel rewards-primed.prism.trew
+-exportmodel rewards-primed.prism.trew -s
+-exportmodel rewards-primed.prism.trew -h
+-exportmodel rewards-primed.prism.ex.trew -ex
+-exportmodel rewards-primed.prism.drn -ex

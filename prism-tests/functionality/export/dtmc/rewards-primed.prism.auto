@@ -1,0 +1,7 @@
+# Export of state-action-state rewards
+
+-exportmodel rewards-primed.prism.trew
+-exportmodel rewards-primed.prism.trew -s
+-exportmodel rewards-primed.prism.trew -h
+-exportmodel rewards-primed.prism.trew -ex
+-exportmodel rewards-primed.prism.drn -ex

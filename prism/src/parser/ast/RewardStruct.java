@@ -96,6 +96,20 @@ public class RewardStruct extends ASTElement
 		return numTransItems;
 	}
 	
+	/**
+	 * Get the number of transition reward items that depend on the successor state
+	 * (state-action-state rewards, using primed variables). These are included in
+	 * the count returned by {@link #getNumTransItems()}.
+	 */
+	public int getNumTransSuccItems()
+	{
+		int num = 0;
+		for (RewardStructItem rsi : items) {
+			if (rsi.isTransitionSuccReward()) num++;
+		}
+		return num;
+	}
+	
 	public RewardStructItem getRewardStructItem(int i)
 	{
 		return items.get(i);

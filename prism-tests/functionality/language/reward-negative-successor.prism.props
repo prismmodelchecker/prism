@@ -1,0 +1,4 @@
+// RESULT (CASE=1): Error:Reward structure is negative (-1.0) for transition
+// RESULT (CASE=2): 3
+// RESULT (CASE=3): 3
+Rmax=? [ F x=3 ];

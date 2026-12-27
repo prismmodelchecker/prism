@@ -1,0 +1,22 @@
+// Negative rewards that are hidden if just looking at the expected reward for a choice (which is 0 or 1.5)
+
+mdp
+
+module M
+
+	x:[0..2] init 0;
+
+	[a] x=0 -> 0.5:(x'=1) + 0.5:(x'=2);
+	[] x>0 -> true;
+
+endmodule
+
+rewards "choice"
+	[a] true : -1;
+	[a] x'=1 : 2;
+endrewards
+
+rewards "succ"
+	[a] true : 2;
+	[a] x'=1 : -1;
+endrewards

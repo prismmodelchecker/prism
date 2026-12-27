@@ -1,0 +1,14 @@
+// State-action-state rewards are not supported with symmetry reduction
+
+mdp
+
+module M1
+	x1 : [0..2] init 0;
+	[] x1<2 -> 0.5:(x1'=x1+1) + 0.5:true;
+endmodule
+
+module M2 = M1 [ x1=x2 ] endmodule
+
+rewards
+	[] x1'=2 & x1<2 : 1;
+endrewards

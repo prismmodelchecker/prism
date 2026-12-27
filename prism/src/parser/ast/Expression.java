@@ -879,6 +879,35 @@ public abstract class Expression extends ASTElement
 		return false;
 	}
 
+	/**
+	 * Does an expression contain a primed variable (x'),
+	 * i.e., a reference to the value of a variable in the next state?
+	 */
+	public static boolean containsPrimedVar(Expression expr)
+	{
+		try {
+			expr.accept(new ASTTraverse()
+			{
+				public void visitPost(ExpressionIdent e) throws PrismLangException
+				{
+					if (e.getPrime()) {
+						throw new PrismLangException("Found one", e);
+					}
+				}
+
+				public void visitPost(ExpressionVar e) throws PrismLangException
+				{
+					if (e.getPrime()) {
+						throw new PrismLangException("Found one", e);
+					}
+				}
+			});
+		} catch (PrismLangException e) {
+			return true;
+		}
+		return false;
+	}
+
 	public static boolean isTrue(Expression expr)
 	{
 		return expr instanceof ExpressionLiteral && ((ExpressionLiteral) expr).getValue().equals(true);

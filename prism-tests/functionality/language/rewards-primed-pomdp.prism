@@ -1,0 +1,24 @@
+// Transition rewards that depend on the successor state (using primed variables) in a POMDP.
+// h is hidden and has to be guessed; the guess is only effective with probability 0.9
+// (otherwise, the opposite guess is made). A correct guess gives a reward of 10.
+
+pomdp
+
+observables s endobservables
+
+module M
+	s : [0..2] init 0;
+	h : [0..2] init 0;
+	ok : bool init false;
+
+	[toss] s=0 -> 0.3:(s'=1)&(h'=1) + 0.7:(s'=1)&(h'=2);
+	[guess1] s=1 -> 0.9:(s'=2)&(ok'=(h=1)) + 0.1:(s'=2)&(ok'=(h=2));
+	[guess2] s=1 -> 0.9:(s'=2)&(ok'=(h=2)) + 0.1:(s'=2)&(ok'=(h=1));
+	[done] s=2 -> true;
+endmodule
+
+rewards "r"
+	[toss] h'=1 : 1;
+	[guess1] ok' : 10;
+	[guess2] ok' : 10;
+endrewards

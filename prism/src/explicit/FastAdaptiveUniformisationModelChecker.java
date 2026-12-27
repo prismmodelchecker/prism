@@ -239,6 +239,9 @@ public class FastAdaptiveUniformisationModelChecker extends PrismComponent
 		}
 		double time = temporal.getUpperBound().evaluateDouble(constantValues);
 		RewardStruct rewStruct = modulesFile.getRewardStruct(expr.getRewardStructIndexByIndexObject(modulesFile.getRewardStructNames(), constantValues));
+		if (rewStruct.getNumTransSuccItems() > 0) {
+			throw new PrismNotSupportedException("Fast adaptive uniformisation does not support state-action-state rewards");
+		}
 		fau.setRewardStruct(rewStruct);
 		fau.setConstantValues(constantValues);
 		fau.computeTransientProbsAdaptive(time);

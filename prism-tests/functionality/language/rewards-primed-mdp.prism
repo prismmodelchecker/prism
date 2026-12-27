@@ -1,0 +1,34 @@
+// State-action-state rewards: transition reward items that refer to
+// primed variables (the values of variables in the successor state),
+// mixed with state-action and state rewards.
+// The results are the same as for the equivalent model
+// rewards-primed-mdp-expected.prism, in which the rewards of each
+// choice are replaced by their expected values.
+
+mdp
+
+module M
+	x : [0..3] init 0;
+	y : [0..1] init 0;
+
+	[a] x<3 -> 0.4:(x'=x+1) + 0.6:(x'=min(3,x+2))&(y'=1-y);
+	[b] x<3 -> 0.5:(x'=0) + 0.5:(x'=3);
+	[] x=3 -> true;
+endmodule
+
+rewards "r"
+	[a] true : x'-x;
+	[a] y'!=y : 3;
+	[b] x'=3 : 7;
+	[b] true : 1;
+	x=1 : 0.5;
+endrewards
+
+rewards "s"
+	[a] x'=3 : 1;
+endrewards
+
+rewards "t"
+	[a] true : x'-x;
+	[b] x'=3 : 7;
+endrewards

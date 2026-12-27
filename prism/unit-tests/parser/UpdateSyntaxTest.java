@@ -483,7 +483,7 @@ public class UpdateSyntaxTest
 	@CsvSource(delimiter = '|', value = {
 			"0.5:1 + 0.5:2           | Distributions are only allowed in updates, not (yet) in formulas",
 			"s>0 ? (0.5:1+0.5:2) : 0 | Distributions are only allowed in updates, not (yet) in formulas",
-			"x'+1                  | Primed variables are only allowed in updates, not (yet) in formulas",
+			"x'+1                  | Primed variables are only allowed in updates and transition rewards, not (yet) in formulas",
 			"unif([0..1])          | Distributions are only allowed in updates, not (yet) in formulas",
 	})
 	public void updateOnlySyntaxNotAllowedInFormulas(String def, String message)

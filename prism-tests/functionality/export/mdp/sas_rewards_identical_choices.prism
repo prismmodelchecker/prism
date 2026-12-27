@@ -1,0 +1,18 @@
+// Export of state-action-state rewards when a state has two identical choices
+
+mdp
+
+module M
+	s : [0..5] init 0;
+	[] s=0 -> (s'=1);
+	[] s=0 -> (s'=1);
+	[b] s=0 -> 0.5:(s'=1) + 0.5:(s'=2);
+	[c] s=0 -> (s'=2);
+	[] s>0 -> true;
+endmodule
+
+rewards "r"
+	[b] s'=1 : -4;
+	[b] s'=2 : 20;
+	[c] s'=2 : 5;
+endrewards

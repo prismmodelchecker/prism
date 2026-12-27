@@ -32,6 +32,7 @@ import param.Function;
 import param.FunctionFactory;
 import parser.EvaluateContext.EvalMode;
 import parser.EvaluateContextState;
+import parser.EvaluateContextStateAndNextState;
 import parser.State;
 import parser.Values;
 import parser.ast.Expression;
@@ -162,6 +163,21 @@ public interface Evaluator<Value>
 	public default Value evaluate(Expression expr, State state) throws PrismLangException
 	{
 		return evaluate(expr, null, state);
+	}
+
+	/**
+	 * Evaluate an expression, which may contain primed variables (x'),
+	 * for a pair of (current and next) states, to type {@code Value},
+	 * and with values for any constants (optionally) provided.
+	 * Values for constants need to be of appropriate type, e.g.,
+	 * using exact arithmetic if the Evaluator is doing likewise.
+	 */
+	public default Value evaluate(Expression expr, Values constantValues, State state, State nextState) throws PrismLangException
+	{
+		// Default implementation: substitute values for primed variables
+		// (and anything else known), then evaluate in the current state
+		Expression exprNext = (Expression) expr.deepCopy().evaluatePartially(new EvaluateContextStateAndNextState(constantValues, state, nextState));
+		return evaluate(exprNext, constantValues, state);
 	}
 
 	/**
@@ -369,6 +385,12 @@ public interface Evaluator<Value>
 		}
 
 		@Override
+		public Double evaluate(Expression expr, Values constantValues, State state, State nextState) throws PrismLangException
+		{
+			return expr.evaluateDouble(new EvaluateContextStateAndNextState(constantValues, state, nextState));
+		}
+
+		@Override
 		public double toDouble(Double x)
 		{
 			return x;
@@ -508,6 +530,13 @@ public interface Evaluator<Value>
 		public BigRational evaluate(Expression expr, Values constantValues, State state) throws PrismLangException
 		{
 			Object value = expr.evaluate(new EvaluateContextState(constantValues, state).setEvaluationMode(EvalMode.EXACT));
+			return (BigRational) TypeDouble.getInstance().castValueTo(value, EvalMode.EXACT);
+		}
+
+		@Override
+		public BigRational evaluate(Expression expr, Values constantValues, State state, State nextState) throws PrismLangException
+		{
+			Object value = expr.evaluate(new EvaluateContextStateAndNextState(constantValues, state, nextState).setEvaluationMode(EvalMode.EXACT));
 			return (BigRational) TypeDouble.getInstance().castValueTo(value, EvalMode.EXACT);
 		}
 
