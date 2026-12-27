@@ -4022,11 +4022,13 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		
 		// Digital clocks translation
 		if (settings.getString(PrismSettings.PRISM_PTA_METHOD).equals("Digital clocks") || getModelType() == ModelType.POPTA) {
+			DigitalClocks dc = new DigitalClocks(this);
+			dc.translate(getPRISMModel(), propertiesFile, expr);
+			// Load the translated model into new model details, keeping those for the PTA
+			ModelDetails ptaDetails = currentModelDetails;
+			currentModelDetails = new ModelDetails();
 			setModelSourceIsDigitalClocks(true);
-			ModulesFile oldModulesFile = getPRISMModel();
 			try {
-				DigitalClocks dc = new DigitalClocks(this);
-				dc.translate(oldModulesFile, propertiesFile, expr);
 				loadPRISMModel(dc.getNewModulesFile());
 				// If required, export generated PRISM model
 				if (exportDigital) {
@@ -4042,14 +4044,12 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				}
 				return modelCheck(dc.getNewPropertiesFile(), dc.getNewPropertyToCheck());
 			} finally {
-				setModelSourceIsDigitalClocks(false);
 				// Preserve strategy (setting to null stops it being cleared with model)
 				Strategy<?> strategyDigital = getStrategy();
 				setStrategy(null);
-				// Restore/clear model info
-				setPRISMModel(oldModulesFile);
-				setModelType(oldModulesFile.getModelType());
+				// Discard the translated model and go back to the PTA
 				clearBuiltModel();
+				currentModelDetails = ptaDetails;
 				// Restore strategy
 				setStrategy(strategyDigital);
 			}
