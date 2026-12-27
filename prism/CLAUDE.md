@@ -167,6 +167,7 @@ The user manual is in `../doc/manual/`, in Markdown, and `../doc/README.md` desc
 
 - When a change adds or alters something users see (the modelling or property languages, command-line switches, settings, the GUI, file formats), update the manual in the same change.
 - Describe PRISM as it is on master, without "Since PRISM x.y" notes or words like "now" and "currently": the website publishes the manual from master and says so, and each release ships its own copy.
+  The one exception is "Version history" in `Reference/PRISMLanguageSyntax.md`: add to it when changing the modelling language (including expressions).
 - Edit `doc/manual/`, never the generated top-level `manual/`.
 
 ## Bug Fix Workflow

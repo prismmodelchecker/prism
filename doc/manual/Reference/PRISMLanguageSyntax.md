@@ -18,6 +18,7 @@ x<a>            /* a rule with a parameter (see Expressions) */
 ```
 
 Older forms of syntax that are still accepted for compatibility are omitted and listed under [legacy syntax](#legacy).
+The main changes to the modelling language in each version of PRISM are listed under [version history](#changes).
 
 <a id="model-property-files"></a>
 ## Model and property files
@@ -641,3 +642,110 @@ New models and properties should use the current forms.
   with `{states}{min}`, `{states}{max}` and `{states}{min}{max}` for the `min`, `max` and `range` filters.
   For a Boolean property, such as `P>0.5 [ path {states} ]`, it means `filter(forall, P>0.5 [ path ], states)`,
   and the `min` and `max` forms cannot be used.
+
+<a id="changes"></a>
+## Version history
+
+This section lists the main changes to the modelling language, including [expressions](#expressions),
+in each version of PRISM, most recent first.
+Changes only to the property language are not included,
+and versions with no significant changes are omitted.
+Changes marked **(!)** can affect existing models.
+Older syntax that is still accepted is described under [legacy syntax](#legacy).
+
+### Current codebase
+
+- [Updates](#updates) can be written without brackets: `x'=1 & y'=2`
+- Updates can be nested, combining products (`&`), weighted sums and [conditional updates](../ThePRISMLanguage/ModulesAndCommands.md#conditional-updates): `c ? (x'=1) : (x'=2)`
+- [Distributions](../ThePRISMLanguage/ModulesAndCommands.md#distributions) as values, including uniform ones: `x' = 0.25:1 + 0.75:2`, `x' = unif([1..6])`
+- [Tuple assignments](../ThePRISMLanguage/ModulesAndCommands.md#tuples): `(x',y') = (1,2)`
+- [Primed variables](../ThePRISMLanguage/ModulesAndCommands.md#primed-variables) on the right-hand side of updates: `(x'=1) & (y'=x'+1)`
+- [Transition rewards](../ThePRISMLanguage/CostsAndRewards.md#successor-state) can depend on the successor state, using primed variables: `[a] s=1 & s'=2 : 5;`
+- [Global variables](../ThePRISMLanguage/CompositionAndSynchronisation.md#global-variables) can be assigned by synchronising commands
+- [Labels](#clocks) in PTAs can refer to clocks
+
+### Version 4.12
+
+- [Parallel composition](#system) operators `|||`, `||` and `|[...]|` can be mixed without brackets
+- `!` can be used without brackets as an operand of a more tightly binding operator: `a = !b`
+
+### Version 4.10
+
+- [Interval](../ModelTypes/UncertainModels.md#modelling) probabilities can be used in POMDPs
+
+### Version 4.9
+
+- Power operator `a^b`, equivalent to `pow(a,b)`
+- **(!)** Implication is right associative: `a => b => c` means `a => (b => c)`, not `(a => b) => c`
+
+### Version 4.8
+
+- [Interval](../ModelTypes/UncertainModels.md#modelling) probabilities in DTMCs and MDPs: `[0.1,0.2]:(x'=1) + [0.8,0.9]:(x'=2)`
+- **(!)** New keywords, which cannot be used as identifiers: `minmin`, `minmax`, `maxmin`, `maxmax`, and the same prefixed with `P` or `R`, e.g. `Pminmax`
+
+### Version 4.7
+
+- [Partially observable models](../ModelTypes/PartiallyObservableModels.md): model types `pomdp` and `popta`, and [observables](#observables) (`observables ... endobservables` and `observable "o" = ...;`)
+- **(!)** New keywords: `pomdp`, `popta`, `observable`, `observables`, `endobservables`
+- **(!)** The [model type](#model-types) is auto-detected if omitted, and so can be an LTS or a PTA; previously, it was always an MDP
+
+### Version 4.5
+
+- Function `round`
+- **(!)** Integer overflow in an expression is an error
+
+### Version 4.2.1
+
+- Multiple, named [`system ... endsystem`](#system) blocks, which can refer to each other
+
+### Version 4.2
+
+- Unbounded integer [variables](#variables): `x : int;`
+
+### Version 4.0.1
+
+- If-and-only-if operator `<=>`
+
+### Version 4.0
+
+- [Probabilistic timed automata](../ModelTypes/Real-timeModels.md): model type `pta`, `clock` variables and `invariant ... endinvariant`
+- **(!)** New keyword: `filter`
+
+### Version 3.3
+
+- Functions are written `mod(i,n)`, rather than `func(mod,i,n)`
+- Implication (`=>`) can be used in any expression
+- **(!)** Relational operators (`<`, `<=`, `>=`, `>`) bind more tightly than `=` and `!=`
+- **(!)** Assignments in updates must be bracketed: `(x'=1)`, not `x'=1` (no longer required after version 4.12)
+- **(!)** Ranges in expressions, such as `x=1..3,5`, are not supported
+- **(!)** New keywords: `A`, `E`, `W`, `pta`, `clock`, `invariant`, `endinvariant`
+
+### Version 3.2
+
+- [Labels](../ThePRISMLanguage/ConstantsLabelsAndFormulas.md) can be defined in model files, not just properties files
+- Function `log`
+
+### Version 3.1
+
+- Multiple, named [reward structures](#rewards): `rewards "time" ... endrewards`
+- The model type does not need to be the first item in the file
+- Unary minus, and numbers in exponential form: `-1`, `1.4e-9`
+
+### Version 3.0
+
+- Costs and rewards: `rewards ... endrewards`
+- [Multiple initial states](../ThePRISMLanguage/Variables.md#multiple-initial-states): `init ... endinit`
+- Updates can be `true` (no variables change)
+- Conditional operator `c ? a : b`
+- Functions `pow` and `mod`
+- **(!)** Synchronising commands cannot modify global variables (allowed again after version 4.12)
+
+### Version 2.0
+
+- Types (`int`, `double` and `bool`) and type checking
+- Probabilities, rates, variable ranges, initial values and constants can be expressions
+- `system ... endsystem` can be used for MDPs
+
+### Version 1.3
+
+- More flexible parallel composition for DTMCs and CTMCs
