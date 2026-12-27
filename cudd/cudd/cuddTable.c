@@ -1611,6 +1611,9 @@ cuddUniqueConst(
     // use truncated value for hash lookup
     split.value = truncateDoubleConstant(value);
 
+    // integers are never replaced by close values
+    int isInteger = (value == floor(value));
+
     pos = ddHash(split.bits[0], split.bits[1], unique->constants.shift);
     nodelist = unique->constants.nodelist;
     looking = nodelist[pos];
@@ -1624,7 +1627,7 @@ cuddUniqueConst(
     while (looking != NULL) {
         if (looking->type.value == value ||
             (isnan(value) && isnan(looking->type.value)) ||
-            ddEqualVal(looking->type.value,value,unique->epsilon)) {
+            (!isInteger && ddEqualVal(looking->type.value,value,unique->epsilon))) {
             if (looking->ref == 0) {
                 cuddReclaim(unique,looking);
             }
