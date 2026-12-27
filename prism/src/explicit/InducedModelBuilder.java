@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 
 import common.Interval;
+import explicit.rewards.ConstructRewards;
 import explicit.rewards.Rewards;
 import explicit.rewards.RewardsSimple;
 import parser.State;
@@ -179,6 +180,10 @@ class InducedModelBuilder<Value>
 			inducedRewardsList = new ArrayList<>(numRewardStructs);
 			for (int r = 0; r < numRewardStructs; r++) {
 				Rewards<Value> origRews = model.getRewards(r);
+				// Transition successor rewards are converted to expected values (see addTransitionRewards)
+				if (origRews.hasTransitionSuccRewards() && !ConstructRewards.supportsExpectedTransitionSuccRewards(model)) {
+					throw new PrismNotSupportedException("State-action-state rewards not supported for " + model.getModelType() + "s");
+				}
 				origRewardsList.add(origRews);
 				RewardsSimple<Value> inducedRews = new RewardsSimple<>(0);
 				inducedRews.setEvaluator(origRews.getEvaluator());
@@ -405,9 +410,17 @@ class InducedModelBuilder<Value>
 			if (transRewAcc != null) {
 				for (int r = 0; r < origRewardsList.size(); r++) {
 					Rewards<Value> origRews = origRewardsList.get(r);
+					Evaluator<Value> rewEval = origRews.getEvaluator();
 					if (origRews.hasTransitionRewards()) {
-						Evaluator<Value> rewEval = origRews.getEvaluator();
 						Value rew = origRews.getTransitionReward(s, j);
+						if (choiceProb != null) {
+							rew = rewEval.multiply(rew, choiceProb);
+						}
+						transRewAcc.set(r, rewEval.add(transRewAcc.get(r), rew));
+					}
+					if (origRews.hasTransitionSuccRewards()) {
+						// (only the expected value, since the induced choice can merge several original ones)
+						Value rew = ConstructRewards.getExpectedTransitionSuccReward(origRews, (MDP<Value>) model, s, j);
 						if (choiceProb != null) {
 							rew = rewEval.multiply(rew, choiceProb);
 						}

@@ -95,10 +95,25 @@ public class AppliedStrategyExplicit<Value> implements AppliedStrategy<Value>, M
 		this.strat = strat;
 		inducedModel = strat.constructInducedModel(options, map -> stateMap = map);
 		inducedModelInfo = new InducedModelInfo(origModelInfo, inducedModel.getModelType(), inducedModel.getVarList());
-		inducedRewardInfo = origRewardInfo != null ? origRewardInfo : new RewardInfo() {};
+		RewardInfo rewardInfo = origRewardInfo != null ? origRewardInfo : new RewardInfo() {};
 		// Rewards are those attached to the induced model (copied from the original one)
-		inducedRewardGen = new Rewards2RewardGenerator<Value>(inducedRewardInfo, inducedModel, inducedModel.getEvaluator())
+		inducedRewardGen = new Rewards2RewardGenerator<Value>(rewardInfo, inducedModel, inducedModel.getEvaluator())
 		{
+			// Any transition successor rewards were converted to expected transition rewards
+			// when constructing the induced model
+
+			@Override
+			public boolean rewardStructHasTransitionRewards(int r)
+			{
+				return rewardInfo.rewardStructHasTransitionRewards(r) || rewardInfo.rewardStructHasTransitionSuccRewards(r);
+			}
+
+			@Override
+			public boolean rewardStructHasTransitionSuccRewards(int r)
+			{
+				return false;
+			}
+
 			@Override
 			public Rewards<Value> getTheRewardObject(int r) throws PrismException
 			{
@@ -112,6 +127,7 @@ public class AppliedStrategyExplicit<Value> implements AppliedStrategy<Value>, M
 				return rews;
 			}
 		};
+		inducedRewardInfo = inducedRewardGen;
 	}
 
 	/**

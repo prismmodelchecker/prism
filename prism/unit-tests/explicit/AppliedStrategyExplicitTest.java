@@ -3,6 +3,7 @@ package explicit;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
@@ -11,20 +12,25 @@ import org.junit.jupiter.api.Test;
 
 import explicit.rewards.RewardsSimple;
 import parser.PrismParser;
+import parser.State;
 import parser.Values;
 import parser.VarList;
 import parser.ast.DeclarationInt;
 import parser.ast.Expression;
 import parser.type.TypeDouble;
 import prism.BasicModelInfo;
+import prism.BasicRewardInfo;
 import prism.ModelInfo;
 import prism.ModelType;
 import prism.Prism;
+import prism.PrismDevNullLog;
 import prism.PrismException;
 import prism.PrismNotSupportedException;
 import prism.RewardInfo;
+import simulator.SimulatorEngine;
 import strat.FMDStrategyStep;
 import strat.MDStrategyArray;
+import strat.StrategyExportOptions.InducedModelMode;
 
 /**
  * Tests for {@link AppliedStrategyExplicit}: the model induced by a strategy,
@@ -196,6 +202,68 @@ public class AppliedStrategyExplicitTest
 		};
 		AppliedStrategyExplicit<Double> applied2 = new AppliedStrategyExplicit<>(new MDStrategyArray<>(mdp, new int[] { 0, 0, 0, 0 }), modelInfo(mdp), stateRewardsOnly);
 		assertDoesNotThrow(() -> applied2.checkPropertySupported(parse("R{\"r\"}=? [ I=1 ]"), new Values()));
+		// State-action-state rewards are folded in too, so are also rejected on their own
+		RewardInfo transSuccRewardsOnly = new RewardInfo()
+		{
+			@Override
+			public List<String> getRewardStructNames()
+			{
+				return Arrays.asList("r");
+			}
+
+			@Override
+			public boolean rewardStructHasTransitionRewards(int r)
+			{
+				return false;
+			}
+
+			@Override
+			public boolean rewardStructHasTransitionSuccRewards(int r)
+			{
+				return true;
+			}
+		};
+		AppliedStrategyExplicit<Double> applied3 = new AppliedStrategyExplicit<>(new MDStrategyArray<>(mdp, new int[] { 0, 0, 0, 0 }), modelInfo(mdp), transSuccRewardsOnly);
+		assertThrows(PrismNotSupportedException.class, () -> applied3.checkPropertySupported(parse("R{\"r\"}=? [ I=1 ]"), new Values()));
+	}
+
+	@Test
+	public void simulateTransitionSuccRewards() throws PrismException
+	{
+		// State-action-state reward 6 or 2 for choice "a" in state 0: the info for the original MDP
+		// says that these need the successor state, but they are state rewards in the induced DTMC,
+		// or rewards for choices if the induced model is still an MDP
+		checkSimulateTransitionSuccRewards(InducedModelMode.REDUCE, ModelType.DTMC);
+		checkSimulateTransitionSuccRewards(InducedModelMode.RESTRICT, ModelType.MDP);
+	}
+
+	private void checkSimulateTransitionSuccRewards(InducedModelMode mode, ModelType inducedType) throws PrismException
+	{
+		MDPSimple<Double> mdp = buildMDP();
+		RewardsSimple<Double> rews = new RewardsSimple<>(4);
+		rews.setTransitionSuccReward(0, 0, 0, 6.0);
+		rews.setTransitionSuccReward(0, 0, 1, 2.0);
+		mdp.addRewards("succ", 1, rews);
+		List<State> statesList = new ArrayList<>();
+		for (int s = 0; s < 4; s++) {
+			statesList.add(new State(1).setValue(0, s));
+		}
+		mdp.setStatesList(statesList);
+		BasicRewardInfo rewardInfo = new BasicRewardInfo();
+		rewardInfo.addReward("r");
+		rewardInfo.addReward("succ");
+		rewardInfo.setHasTransitionRewards(1, false);
+		rewardInfo.setHasTransitionSuccRewards(1, true);
+		AppliedStrategyExplicit<Double> applied = new AppliedStrategyExplicit<>(new MDStrategyArray<>(mdp, new int[] { 0, 0, 0, 0 }), modelInfo(mdp), rewardInfo, AppliedStrategyExplicit.defaultOptions().setMode(mode));
+		Model<Double> induced = applied.getInducedModel();
+		assertEquals(inducedType, induced.getModelType());
+		SimulatorEngine sim = new SimulatorEngine(new Prism(new PrismDevNullLog()));
+		sim.loadModel(new ModelModelGenerator<>(induced, applied.getInducedModelInfo()), applied.getInducedRewardGenerator());
+		sim.createNewPath();
+		sim.initialisePath(null);
+		sim.automaticTransition();
+		// Expected reward in state 0: 0.5*6 + 0.5*2
+		assertEquals(4.0, sim.getTotalCumulativeRewardForPath(1), 1e-12);
 	}
 
 	/** Parse a single property (without semantic checks) */
