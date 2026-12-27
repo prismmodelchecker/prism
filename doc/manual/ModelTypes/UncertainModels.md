@@ -95,6 +95,8 @@ Model checking is supported for:
 
 - the `P` operator, including single temporal operators and LTL formulae
 - the `R` operator, for the expected reward to reach a target or satisfy a co-safe LTL formula, or total (possibly discounted) reward
+  (but not for reward structures with [state-action-state rewards](../ThePRISMLanguage/CostsAndRewards.md#successor-state) or,
+  for IDTMCs, any transition rewards)
 
 <a id="solution-methods"></a>
 ## Solution methods

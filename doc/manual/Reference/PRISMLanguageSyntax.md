@@ -255,6 +255,8 @@ reward-item ::= ( '[' ident? ']' )? plain-expr ':' expr ';'
 
 A `reward-item` with `[...]` gives transition rewards (for the action `ident`, or for unlabelled commands if `[]`), otherwise state rewards.
 The `plain-expr` is a Boolean guard, and the `expr` is a numeric reward.
+In transition rewards, both can refer to [primed variables](../ThePRISMLanguage/CostsAndRewards.md#successor-state) `x'`,
+which are the values in the state that the transition leads to.
 
 Constraints: the action in a transition reward is one used in the model, and rewards cannot refer to [clocks](#clocks).
 
@@ -423,8 +425,9 @@ A range `[a..b]` is the set of integers from `a` to `b` (inclusive), as in [vari
 In an expression, its type is a set of integers, not an integer, so it can only be used where such a set is expected.
 
 Constraints:
-- Primed variables, distributions (including `unif`) and tuples are only allowed in [updates](#updates),
-  not anywhere else (guards, invariants, constants, initial values, formulas, labels, rewards, observables, properties, etc.).
+- Distributions (including `unif`) and tuples are only allowed in [updates](#updates),
+  and primed variables only in updates and in [transition rewards](#rewards),
+  not anywhere else (guards, invariants, constants, initial values, formulas, labels, state rewards, observables, properties, etc.).
 - Within an update, a distribution is only allowed as the value of an assignment, a value `ei` of another distribution,
   an operand of a product `&` of distributions, or a branch of `? :` in one of these places.
   Other operators and functions cannot be applied to it, so `unif([1..2])+1` is not allowed.

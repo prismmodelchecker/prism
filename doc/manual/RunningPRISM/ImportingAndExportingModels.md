@@ -185,6 +185,15 @@ And you can use switches
 `-exportrows`
 to specify format options affecting all of them.
 
+### Transition rewards
+
+Transition rewards that [depend on the successor state](../ThePRISMLanguage/CostsAndRewards.md#successor-state)
+(state-action-state rewards) are included in UMB files, and are preserved when the model is imported again.
+They are also included in [`.trew` files](../Reference/ExplicitModelFiles.md#trew),
+but, for models such as MDPs, combined with any state-action rewards.
+For interval models with nondeterminism (e.g. IMDPs), PRISM can import and export state-action-state rewards
+(but not export them to DRN files), and does not support model checking of reward properties that use them.
+
 <a id="scc"></a>
 ### Exporting (B)SCCs and end components
 

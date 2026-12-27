@@ -468,7 +468,21 @@ The built-in `"init"` label denotes initial states, and the built-in `"deadlock"
 
 ## Rewards
 
-PRISM models can contain one or more **reward structures**, declared with
+PRISM models can define one or more **reward structures**,
+which annotate states and transitions with numeric values.
+In general, a reward structure $r$ comprises both **state rewards** and **transition rewards**.
+For all models, we write $r_S:S\to \mathbb{R}$ for the state rewards.
+Transition rewards vary between model types,
+and come in two types: **state-action rewards** $r_{SA}:S\times A\to \mathbb{R}$
+and **state-action-state rewards** $r_{SAS}:S\times A\times S\to \mathbb{R}$.
+For Markov chains, we just use the reward $r_{SAS}(s,a,s')$
+for taking an $a$-labelled transition from $s$ to $s'$.
+For models with nondeterminism, such as MDPs and their extensions (which we call *MDP-like* here),
+transition rewards can be defined in two parts:
+$r_{SA}(s,a)$ for the choice of action $a$ in state $s$, and
+$r_{SAS}(s,a,s')$ for the transition to state $s'$ after that choice.
+
+A reward structure definition is of the form:
 
 ```prism
 rewards "rew"
@@ -486,37 +500,57 @@ and zero or more **transition reward** items `[a_j] h_j : tr_j;`,
 in any order.
 The guards `g_i` and `h_j` are Boolean expressions, the rewards `sr_i` and `tr_j` are numeric expressions,
 and each `a_j` is an action label, or empty (written `[]`), which denotes $\tau$.
-All of these expressions are evaluated in the current state $s$, which, for transition rewards, is the source state.
+In state rewards, these expressions are evaluated in the current state $s$.
+In transition rewards, they are evaluated for a transition from a source state $s$ to a target state $s'$:
+as for [updates](#updates), $\llbracket e\rrbracket_{s,s'}$ is the value of an expression $e$
+in which unprimed variables refer to $s$ and [primed variables](../ThePRISMLanguage/CostsAndRewards.md#successor-state) to $s'$.
+If $e$ has no primed variables, this is just $\llbracket e\rrbracket_s$.
 
-The state reward of a state $s$ is the sum of the rewards of all the state items whose guards are true in $s$:
-
-$$
-r(s)=\sum_{i:\,s\models g_i}\llbracket sr_i\rrbracket_s
-$$
-
-Similarly, the transition reward of an $a$-labelled transition from $s$ is
+For all models, the state reward of a state $s$ is the sum of the rewards of all the state items whose guards are true in $s$:
 
 $$
-r(s,a)=\sum_{j:\,a_j=a,\ s\models h_j}\llbracket tr_j\rrbracket_s
+r_S(s)=\sum_{i:\,s\models g_i}\llbracket sr_i\rrbracket_s
 $$
 
-The action $a$ is that of the composed model, i.e., of an element $(a,u)$ of $\llbracket \mathcal{P} \rrbracket_s$.
+For Markov chains, the transition reward of an $a$-labelled transition from $s$ to $s'$
+is the sum of the rewards of all the matching transition items:
+
+$$
+r_{SAS}(s,a,s')=\sum_{j:\,a_j=a,\ \llbracket h_j\rrbracket_{s,s'}=\mathrm{true}}\llbracket tr_j\rrbracket_{s,s'}
+$$
+
+For MDP-like models, the transition items `[a_j] h_j : tr_j` are split into two sets:
+the state-action-state items, which contain primed variables (in `h_j` or `tr_j`),
+and the state-action items, which do not.
+Writing $J_{SAS}$ and $J_{SA}$ for the indices of these two sets,
+we define the corresponding rewards as:
+
+$$
+r_{SA}(s,a)=\sum_{j\in J_{SA}:\,a_j=a,\ s\models h_j}\llbracket tr_j\rrbracket_s
+$$
+
+$$
+r_{SAS}(s,a,s')=\sum_{j\in J_{SAS}:\,a_j=a,\ \llbracket h_j\rrbracket_{s,s'}=\mathrm{true}}\llbracket tr_j\rrbracket_{s,s'}
+$$
+
+In transition rewards, the action $a$ is that of the composed model, i.e., of an element $(a,u)$ of $\llbracket \mathcal{P} \rrbracket_s$.
 So, when modules synchronise on $a$, the reward is given once, for the combined transition, not once per module.
 With a [`system ... endsystem`](#system-composition) construct, $a$ is the action after any hiding and renaming:
 for example, a reward item `[]` applies to transitions whose action is hidden.
 
-In each reachable state $s$, the values $\llbracket sr_i\rrbracket_s$ and $\llbracket tr_j\rrbracket_s$ of the rewards
-whose guards are true must be finite.
+In each reachable state $s$, the values $\llbracket sr_i\rrbracket_s$ of the state rewards whose guards are true
+must be finite. So must the values $\llbracket tr_j\rrbracket_{s,s'}$
+of the transition rewards whose guards are true, for each transition from $s$ to $s'$ with action $a_j$.
 
 How rewards are accumulated depends on the model type:
 
-- In an MDP, each choice $(a,u)$ in state $s$ gets transition reward $r(s,a)$,
-  and state reward $r(s)$ is incurred at each step from $s$.
-- In a DTMC, state reward $r(s)$ is incurred at each step from $s$,
-  and transition rewards are weighted by the probability of the transitions with each action,
-  so the expected transition reward of a step from $s$ is $\sum_{a\in A} r(s,a)\sum_{s'\in S}P(s,a,s')$.
-- In a CTMC, $r(s)$ is a *rate*, accumulated for as long as the model stays in $s$,
-  and $r(s,a)$ is incurred each time an $a$-labelled transition from $s$ occurs.
+- In a DTMC, state reward $r_S(s)$ is incurred at each step from $s$,
+  and transition reward $r_{SAS}(s,a,s')$ is incurred each time an $a$-labelled transition from $s$ to $s'$ is taken.
+- In a CTMC, $r_S(s)$ is a *rate*, accumulated for as long as the model stays in $s$,
+  and $r_{SAS}(s,a,s')$ is incurred each time an $a$-labelled transition from $s$ to $s'$ occurs.
+- In an MDP (or MDP-like model), state reward $r_S(s)$ is incurred at each step from $s$,
+  and transition rewards $r_{SA}(s,a)$ and $r_{SAS}(s,a,s')$ are both incurred
+  each time a choice with action $a$ in state $s$ is taken and leads to $s'$.
 
 How these are used in particular properties, e.g., cumulative or reachability rewards,
 is described in "[Reward-based properties](../PropertySpecification/Reward-basedProperties.md)".

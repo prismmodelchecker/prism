@@ -287,7 +287,8 @@ and in the condition of a [conditional update](#conditional-updates):
 When a primed variable is used in one of these ways, i.e., to determine which distribution or update is used,
 it must be assigned a value in the same command,
 and so must any other primed variables that its new value depends on.
-Primed variables can only be used in updates, not in guards or elsewhere in a model.
+Primed variables can only be used in updates and in [transition rewards](CostsAndRewards.md#successor-state),
+not in guards or elsewhere in a model.
 
 <a id="brackets"></a>
 ### When brackets are needed

@@ -82,6 +82,22 @@ endrewards
 assigns a reward of 1 to all transitions in the model with no action label,
 and rewards of `x` and `2*x` to all transitions labelled with actions `a` and `b`, respectively.
 
+<a id="successor-state"></a>
+For transition rewards, both the `guard` and `reward` expressions
+can use primed variables (e.g., `x'`) to refer to the values of variables in the **successor** state of a transition.
+For example:
+
+```prism
+rewards "r4"
+    [a] x=0 : x'=1 ? 20 : 5;
+    [b] x'=x+1 : 1;
+endrewards
+```
+
+assigns a different reward to `a`-labelled transitions from `x=0` states
+depending on whether the transition leads to a state with `x=1` or not,
+and a reward of 1 to `b`-labelled transitions where `x` increases by 1.
+
 As is the case for states, multiple reward items can specify rewards for a single transition,
 in which case the resulting reward is the sum of all the individual rewards.
 A model description can specify rewards for both states and transitions.

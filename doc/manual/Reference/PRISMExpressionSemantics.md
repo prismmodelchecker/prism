@@ -144,11 +144,11 @@ only as much as they need, from left to right:
 So an operand that is not evaluated cannot cause an error, and `x>0 & mod(y,x)=0` is safe when `x` is 0.
 
 <a id="primed-variables"></a>
-In [updates](PRISMLanguageSyntax.md#updates), an expression can also refer to a
+In [updates](PRISMLanguageSyntax.md#updates) and [transition rewards](PRISMLanguageSyntax.md#rewards), an expression can also refer to a
 [primed variable](../ThePRISMLanguage/ModulesAndCommands.md#primed-variables) `x'`, which has the same type as `x`.
 Its value is the new value of `x`, i.e., its value in the state that the transition leads to,
 whereas an unprimed `x` is its value in the state that the transition leaves.
-If the update does not assign `x`, these are the same.
+If the transition does not change `x`, these are the same.
 The [model semantics reference](PRISMModelSemantics.md#updates) defines this precisely.
 
 <a id="operators"></a>
