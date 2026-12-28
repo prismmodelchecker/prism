@@ -1,2 +1,2 @@
-// RESULT: Error:do not sum to one
+// RESULT: Error:Probabilities sum to 0.5
 P=? [ F y=1 ];

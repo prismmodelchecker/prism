@@ -1,0 +1,8 @@
+// RESULT: Error:negative (-1.0) in state (x=2,y=1)
+R{"state"}max=? [ C<=5 ];
+
+// RESULT: Error:negative (-3.0) in state (x=0,y=0)
+R{"renamed"}max=? [ C<=5 ];
+
+// RESULT: Error:negative (-1.0) for transition (1,1)->(2,1)
+R{"hidden"}max=? [ C<=5 ];

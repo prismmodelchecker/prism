@@ -1,4 +1,4 @@
 // RESULT (CASE=1): 1
-// RESULT (CASE=2): Error:out of range
-// RESULT (CASE=3): Error:sum to
+// RESULT (CASE=2): Error:Value 4 of variable x is out of range
+// RESULT (CASE=3): Error:Probabilities sum to 0.8
 Pmax=? [ F x=3 ];

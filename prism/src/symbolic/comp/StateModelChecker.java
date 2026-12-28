@@ -1996,8 +1996,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			return;
 		}
 		ModulesFile modulesFile = prism.getPRISMModel();
-		// (not done for system...endsystem)
-		if (varList.getNumVars() != modulesFile.getNumVars() || modulesFile.getSystemDefn() != null) {
+		if (varList.getNumVars() != modulesFile.getNumVars()) {
 			return;
 		}
 		// Get the (0-indexed) reward structure index

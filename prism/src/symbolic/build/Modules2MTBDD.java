@@ -1204,8 +1204,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * (for updates that refer to primed variables). If this is known to be the case
 	 * (see {@link ErrorStates.Source#approximate}) and a state gives no error, then it does not have one.
 	 * For others, up to {@link #MAX_ERROR_STATES_CHECKED} states are tried;
-	 * if none gives an error, the error recorded during translation is reported
-	 * (as it is for system...endsystem, where explicit exploration is not used).
+	 * if none gives an error, the error recorded during translation is reported.
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
 	 * @param reach BDD of the reachable states
 	 */
@@ -1218,16 +1217,9 @@ public class Modules2MTBDD extends PrismNativeComponent
 		}
 		JDDNode first = null;
 		try {
-			// (explicit exploration is not used for system...endsystem: then just report the recorded error)
-			ModulesFileModelGenerator<Double> modelGen = null;
-			if (modulesFile.getSystemDefn() == null) {
-				modelGen = ModulesFileModelGenerator.createForDoubles((ModulesFile) modulesFile.deepCopy(), this);
-			}
-			if (modelGen == null) {
-				first = JDD.RestrictToFirst(candidates.copy(), allDDRowVars);
-			}
+			ModulesFileModelGenerator<Double> modelGen = ModulesFileModelGenerator.createForDoubles((ModulesFile) modulesFile.deepCopy(), this);
 			int numChecked = 0;
-			while (modelGen != null && numChecked < MAX_ERROR_STATES_CHECKED && !candidates.equals(JDD.ZERO)) {
+			while (numChecked < MAX_ERROR_STATES_CHECKED && !candidates.equals(JDD.ZERO)) {
 				JDDNode stateDD = JDD.RestrictToFirst(candidates.copy(), allDDRowVars);
 				// explore the state explicitly (which throws an exception for an error)
 				try {

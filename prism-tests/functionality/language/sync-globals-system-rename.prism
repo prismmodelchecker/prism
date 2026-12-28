@@ -1,0 +1,19 @@
+// Error for two modules that assign the same global variable and synchronise through renaming
+// (and the resulting action is then hidden): it gives the actions of both commands
+
+mdp
+
+global g : [0..1];
+
+module M1
+	x : [0..1] init 0;
+	[] x=0 -> (x'=1);
+	[a] x=1 -> (g'=1);
+endmodule
+
+module M2
+	y : [0..1] init 0;
+	[b] true -> (g'=0);
+endmodule
+
+system (M1{a<-c} || M2{b<-c})/{c} endsystem

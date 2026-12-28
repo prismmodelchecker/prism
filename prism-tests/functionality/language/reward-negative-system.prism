@@ -1,0 +1,33 @@
+// Errors for negative rewards say which state (or transition) and value, for models with system...endsystem too:
+// for a state reward, and for transition rewards of a renamed action (a, renamed to c)
+// and of a hidden action (b), the last depending on the successor state.
+
+mdp
+
+module M1
+	x : [0..2] init 0;
+
+	[a] x=0 -> (x'=1);
+	[b] x=1 -> 0.5:(x'=1) + 0.5:(x'=2);
+	[] x=2 -> true;
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[c] true -> (y'=1);
+endmodule
+
+system M1{a<-c}/{b} || M2 endsystem
+
+rewards "state"
+	true : 1-x;
+endrewards
+
+rewards "renamed"
+	[c] true : x-3;
+endrewards
+
+rewards "hidden"
+	[] x=1 : 5-3*x';
+endrewards
