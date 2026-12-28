@@ -2,7 +2,6 @@ package explicit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -10,13 +9,15 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import explicit.rewards.ConstructRewards;
+import explicit.rewards.MCRewards;
+import explicit.rewards.Rewards;
 import explicit.rewards.RewardsSimple;
-import parser.PrismParser;
 import parser.State;
-import parser.Values;
 import parser.VarList;
 import parser.ast.DeclarationInt;
 import parser.ast.Expression;
+import parser.ast.PropertiesFile;
 import parser.type.TypeDouble;
 import prism.BasicModelInfo;
 import prism.BasicRewardInfo;
@@ -25,11 +26,13 @@ import prism.ModelType;
 import prism.Prism;
 import prism.PrismDevNullLog;
 import prism.PrismException;
-import prism.PrismNotSupportedException;
+import prism.Result;
+import prism.RewardGenerator;
 import prism.RewardInfo;
 import simulator.SimulatorEngine;
 import strat.FMDStrategyStep;
 import strat.MDStrategyArray;
+import strat.Strategy;
 import strat.StrategyExportOptions.InducedModelMode;
 
 /**
@@ -177,62 +180,62 @@ public class AppliedStrategyExplicitTest
 	}
 
 	@Test
-	public void instantaneousRewardsWithTransitionRewards() throws Exception
+	public void instantaneousRewardsWithTransitionRewards() throws PrismException
 	{
-		// Transition rewards are folded into state rewards in the induced DTMC,
-		// so instantaneous rewards are rejected, but other rewards are fine
+		// Transition rewards stay on transitions of the induced DTMC, so do not affect
+		// instantaneous rewards, but are included in cumulative ones
 		MDPSimple<Double> mdp = buildMDP();
+		RewardsSimple<Double> rews = (RewardsSimple<Double>) mdp.getRewards(0);
+		rews.setTransitionReward(0, 0, 5.0);
+		rews.setTransitionReward(1, 0, 50.0);
+		rews.setTransitionSuccReward(0, 0, 1, 2.0);
 		AppliedStrategyExplicit<Double> applied = new AppliedStrategyExplicit<>(new MDStrategyArray<>(mdp, new int[] { 0, 0, 0, 0 }), modelInfo(mdp), rewardInfo());
-		assertThrows(PrismNotSupportedException.class, () -> applied.checkPropertySupported(parse("R{\"r\"}=? [ I=1 ]"), new Values()));
-		assertDoesNotThrow(() -> applied.checkPropertySupported(parse("R{\"r\"}=? [ C<=1 ]"), new Values()));
-		// No problem with only state rewards
-		RewardInfo stateRewardsOnly = new RewardInfo()
-		{
-			@Override
-			public List<String> getRewardStructNames()
-			{
-				return Arrays.asList("r");
-			}
+		DTMC<Double> induced = (DTMC<Double>) applied.getInducedModel();
+		RewardGenerator<Double> rewGen = applied.getInducedRewardGenerator();
+		DTMCModelChecker mc = new DTMCModelChecker(null);
+		Rewards<Double> rewsInst = new ConstructRewards(mc).buildRewardStructure(induced, rewGen, 0);
+		BitSet init = new BitSet();
+		init.set(0);
+		// 0.5*1 + 0.5*2
+		assertEquals(1.5, mc.computeInstantaneousRewards(induced, (MCRewards<Double>) rewsInst, 1, init).soln[0], 1e-12);
+		// 0 + 0.5*5 + 0.5*(5+2)
+		Rewards<Double> rewsCumul = new ConstructRewards(mc).setExpectedRewards(true).buildRewardStructure(induced, rewGen, 0);
+		assertEquals(6.0, mc.computeCumulativeRewards(induced, (MCRewards<Double>) rewsCumul, 1).soln[0], 1e-12);
+	}
 
-			@Override
-			public boolean rewardStructHasTransitionRewards(int r)
-			{
-				return false;
+	@Test
+	public void instantaneousRewardsUnderAppliedStrategy() throws PrismException
+	{
+		// As above, but checking properties through Prism (the strategy picks "a", with total reward 6, not 1)
+		Prism prism = new Prism(new PrismDevNullLog());
+		prism.initialise();
+		prism.setEngine(Prism.EXPLICIT);
+		prism.setGenStrat(true);
+		prism.loadPRISMModel(prism.parseModelString("mdp\nmodule m s:[0..3] init 0; [a] s=0 -> 0.5:(s'=1) + 0.5:(s'=2);"
+				+ " [b] s=0 -> (s'=3); [] s>0 -> true; endmodule\n"
+				+ "rewards \"r\" true : s; [a] true : 5; [a] s'=2 : 2; [b] true : 1; endrewards\n"));
+		PropertiesFile pf = prism.parsePropertiesString("R{\"r\"}max=? [ F s>0 ]");
+		Result res = prism.modelCheck(pf, pf.getPropertyObject(0));
+		assertEquals(6.0, (Double) res.getResult(), 1e-6);
+		Strategy<?> strat = (Strategy<?>) res.getStrategy();
+		prism.setGenStrat(false);
+		for (InducedModelMode mode : InducedModelMode.values()) {
+			prism.applyStrategy(strat, AppliedStrategyExplicit.defaultOptions().setMode(mode));
+			pf = prism.parsePropertiesString("R{\"r\"}max=? [ I=0 ]; R{\"r\"}max=? [ I=1 ]; R{\"r\"}max=? [ C<=1 ];");
+			double[] expected = { 0.0, 1.5, 6.0 };
+			for (int i = 0; i < expected.length; i++) {
+				res = prism.modelCheckUnderAppliedStrategy(pf, pf.getPropertyObject(i), false);
+				assertEquals(expected[i], (Double) res.getResult(), 1e-12);
 			}
-		};
-		AppliedStrategyExplicit<Double> applied2 = new AppliedStrategyExplicit<>(new MDStrategyArray<>(mdp, new int[] { 0, 0, 0, 0 }), modelInfo(mdp), stateRewardsOnly);
-		assertDoesNotThrow(() -> applied2.checkPropertySupported(parse("R{\"r\"}=? [ I=1 ]"), new Values()));
-		// State-action-state rewards are folded in too, so are also rejected on their own
-		RewardInfo transSuccRewardsOnly = new RewardInfo()
-		{
-			@Override
-			public List<String> getRewardStructNames()
-			{
-				return Arrays.asList("r");
-			}
-
-			@Override
-			public boolean rewardStructHasTransitionRewards(int r)
-			{
-				return false;
-			}
-
-			@Override
-			public boolean rewardStructHasTransitionSuccRewards(int r)
-			{
-				return true;
-			}
-		};
-		AppliedStrategyExplicit<Double> applied3 = new AppliedStrategyExplicit<>(new MDStrategyArray<>(mdp, new int[] { 0, 0, 0, 0 }), modelInfo(mdp), transSuccRewardsOnly);
-		assertThrows(PrismNotSupportedException.class, () -> applied3.checkPropertySupported(parse("R{\"r\"}=? [ I=1 ]"), new Values()));
+			prism.unapplyStrategy();
+		}
 	}
 
 	@Test
 	public void simulateTransitionSuccRewards() throws PrismException
 	{
-		// State-action-state reward 6 or 2 for choice "a" in state 0: the info for the original MDP
-		// says that these need the successor state, but they are state rewards in the induced DTMC,
-		// or rewards for choices if the induced model is still an MDP
+		// State-action-state reward 6 or 2 for choice "a" in state 0: these are transition rewards
+		// in the induced DTMC, or transition successor rewards if the induced model is still an MDP
 		checkSimulateTransitionSuccRewards(InducedModelMode.REDUCE, ModelType.DTMC);
 		checkSimulateTransitionSuccRewards(InducedModelMode.RESTRICT, ModelType.MDP);
 	}
@@ -257,23 +260,20 @@ public class AppliedStrategyExplicitTest
 		AppliedStrategyExplicit<Double> applied = new AppliedStrategyExplicit<>(new MDStrategyArray<>(mdp, new int[] { 0, 0, 0, 0 }), modelInfo(mdp), rewardInfo, AppliedStrategyExplicit.defaultOptions().setMode(mode));
 		Model<Double> induced = applied.getInducedModel();
 		assertEquals(inducedType, induced.getModelType());
+		boolean mc = !inducedType.nondeterministic();
+		assertEquals(mc, applied.getInducedRewardInfo().rewardStructHasTransitionRewards(1));
+		assertEquals(!mc, applied.getInducedRewardInfo().rewardStructHasTransitionSuccRewards(1));
 		SimulatorEngine sim = new SimulatorEngine(new Prism(new PrismDevNullLog()));
 		sim.loadModel(new ModelModelGenerator<>(induced, applied.getInducedModelInfo()), applied.getInducedRewardGenerator());
-		sim.createNewPath();
-		sim.initialisePath(null);
-		sim.automaticTransition();
-		// Expected reward in state 0: 0.5*6 + 0.5*2
-		assertEquals(4.0, sim.getTotalCumulativeRewardForPath(1), 1e-12);
-	}
-
-	/** Parse a single property (without semantic checks) */
-	private static Expression parse(String s) throws Exception
-	{
-		PrismParser parser = Prism.getPrismParser();
-		try {
-			return parser.parsePropertiesFile(null, new ByteArrayInputStream(s.getBytes())).getProperty(0);
-		} finally {
-			Prism.releasePrismParser();
+		// Try each transition of state 0 (to state 1 or 2)
+		for (int i = 0; i < 2; i++) {
+			sim.createNewPath();
+			sim.initialisePath(null);
+			assertEquals(2, sim.getNumTransitions());
+			sim.manualTransition(i);
+			int s = (Integer) sim.getCurrentState().varValues[0];
+			assertEquals(i + 1, s);
+			assertEquals(s == 1 ? 6.0 : 2.0, sim.getTotalCumulativeRewardForPath(1), 1e-12);
 		}
 	}
 }

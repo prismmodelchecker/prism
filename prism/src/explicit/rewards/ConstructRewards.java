@@ -697,7 +697,7 @@ public class ConstructRewards extends PrismComponent
 	 * Can transition successor rewards for a (nondeterministic) model be converted to expected transition rewards for choices?
 	 * This needs a probability distribution for each choice, so not, e.g., rates (CTMDPs) or intervals (IMDPs).
 	 */
-	public static boolean supportsExpectedTransitionSuccRewards(Model<?> model)
+	private static boolean supportsExpectedTransitionSuccRewards(Model<?> model)
 	{
 		ModelType modelType = model.getModelType();
 		return model instanceof MDP && modelType.isProbabilistic() && modelType.choicesSumToOne() && !modelType.uncertain();
@@ -708,7 +708,7 @@ public class ConstructRewards extends PrismComponent
 	 * i.e., their sum, weighted by probability. This does not include the transition reward for the choice itself.
 	 * See {@link #supportsExpectedTransitionSuccRewards(Model)} for when this is possible.
 	 */
-	public static <Value> Value getExpectedTransitionSuccReward(Rewards<Value> rewards, MDP<Value> model, int s, int i)
+	private static <Value> Value getExpectedTransitionSuccReward(Rewards<Value> rewards, MDP<Value> model, int s, int i)
 	{
 		Evaluator<Value> eval = rewards.getEvaluator();
 		Value sum = eval.zero();

@@ -25,6 +25,6 @@
 # Reward structure "r"
 # Transition rewards
 4 4 3
-0 0 1 112
-0 0 2 112
-0 0 3 112
+0 0 1 120
+0 0 2 105
+0 0 3 110

@@ -36,12 +36,12 @@ import java.util.List;
 import java.util.Map;
 
 import common.Interval;
-import explicit.rewards.ConstructRewards;
 import explicit.rewards.Rewards;
 import explicit.rewards.RewardsSimple;
 import parser.State;
 import prism.Evaluator;
 import prism.ModelType;
+import prism.Pair;
 import prism.PrismException;
 import prism.PrismNotSupportedException;
 import strat.Strategy;
@@ -83,6 +83,20 @@ class InducedModelBuilder<Value>
 	}
 
 	/**
+	 * Visits a transition as it is copied to the induced model.
+	 */
+	@FunctionalInterface
+	private interface TransitionVisitor<T>
+	{
+		/**
+		 * @param i Index of the transition within its choice of the original model
+		 * @param s2 Successor state in the induced model
+		 * @param prob Probability in the induced model (before any merging with other transitions)
+		 */
+		void visit(int i, int s2, T prob) throws PrismException;
+	}
+
+	/**
 	 * A choice of the induced model: one or more (merged) choices of the original model,
 	 * picked by the strategy, plus an action label.
 	 */
@@ -95,6 +109,23 @@ class InducedModelBuilder<Value>
 		{
 			this.choices = choices;
 			this.action = action;
+		}
+	}
+
+	/**
+	 * Rewards for a transition of the induced model, which can merge several of the original model.
+	 */
+	private static class MergedTransition<Value>
+	{
+		/** (Total) probability of the transition (null for intervals) */
+		Value prob;
+		/** Reward for each reward structure (null for those with no rewards stored per transition) */
+		final List<Value> rews;
+
+		MergedTransition(Value prob, List<Value> rews)
+		{
+			this.prob = prob;
+			this.rews = rews;
 		}
 	}
 
@@ -123,6 +154,8 @@ class InducedModelBuilder<Value>
 	// Rewards of the original/induced models (null if not copied)
 	private List<Rewards<Value>> origRewardsList = null;
 	private List<RewardsSimple<Value>> inducedRewardsList = null;
+	// For which reward structures are rewards stored for each transition of the induced model?
+	private final BitSet transitionRewardStructs = new BitSet();
 	// Map from induced states to original states and (for strategies with memory) memory,
 	// recorded as states are added, if required (null if not)
 	private int[] origStates = null;
@@ -180,16 +213,30 @@ class InducedModelBuilder<Value>
 			inducedRewardsList = new ArrayList<>(numRewardStructs);
 			for (int r = 0; r < numRewardStructs; r++) {
 				Rewards<Value> origRews = model.getRewards(r);
-				// Transition successor rewards are converted to expected values (see addTransitionRewards)
-				if (origRews.hasTransitionSuccRewards() && !ConstructRewards.supportsExpectedTransitionSuccRewards(model)) {
-					throw new PrismNotSupportedException("State-action-state rewards not supported for " + model.getModelType() + "s");
-				}
 				origRewardsList.add(origRews);
 				RewardsSimple<Value> inducedRews = new RewardsSimple<>(0);
 				inducedRews.setEvaluator(origRews.getEvaluator());
 				inducedRewardsList.add(inducedRews);
+				transitionRewardStructs.set(r, storeRewardsPerTransition(origRews));
 			}
 		}
+	}
+
+	/**
+	 * Are (some) rewards of a reward structure stored for each transition of the induced model?
+	 * If the induced model is nondeterministic, this is the case for transition successor rewards
+	 * (transition rewards are attached to choices). Otherwise, it is the case for all transition rewards,
+	 * except for IDTMCs. Solution methods for these only support state rewards so, if there are no
+	 * transition successor rewards, the reward for the choice picked is added to the state reward,
+	 * which gives the same expected values
+	 * (but not instantaneous rewards, which are not supported for IDTMCs).
+	 */
+	private boolean storeRewardsPerTransition(Rewards<Value> origRews)
+	{
+		if (nondet || interval) {
+			return origRews.hasTransitionSuccRewards();
+		}
+		return origRews.hasTransitionRewards() || origRews.hasTransitionSuccRewards();
 	}
 
 	/**
@@ -390,9 +437,8 @@ class InducedModelBuilder<Value>
 				distr = new Distribution<>(model.getEvaluator());
 			}
 		}
-		// Accumulators for transition rewards of chosen choices
-		// (transition rewards attach to a whole choice, so choices merged into a single induced
-		// choice/state by the strategy need their transition rewards combined too)
+		// Accumulators for transition rewards attached to the whole induced choice/state
+		// (choices merged into a single one by the strategy need their rewards combined too)
 		List<Value> transRewAcc = null;
 		if (origRewardsList != null) {
 			transRewAcc = new ArrayList<>(origRewardsList.size());
@@ -400,6 +446,9 @@ class InducedModelBuilder<Value>
 				transRewAcc.add(origRewardsList.get(r).getEvaluator().zero());
 			}
 		}
+		// Rewards attached to individual transitions, in the order they appear in the induced model:
+		// as there, transitions are merged if they have the same successor (and action, if the model is not nondeterministic)
+		Map<Object, MergedTransition<Value>> mergedTransitions = transitionRewardStructs.isEmpty() ? null : new LinkedHashMap<>();
 		// Go through the merged choices of the original model
 		for (int j = ic.choices.nextSetBit(0); j >= 0; j = ic.choices.nextSetBit(j + 1)) {
 			Object act = model.getAction(s, j);
@@ -411,16 +460,8 @@ class InducedModelBuilder<Value>
 				for (int r = 0; r < origRewardsList.size(); r++) {
 					Rewards<Value> origRews = origRewardsList.get(r);
 					Evaluator<Value> rewEval = origRews.getEvaluator();
-					if (origRews.hasTransitionRewards()) {
+					if (origRews.hasTransitionRewards() && (nondet || !transitionRewardStructs.get(r))) {
 						Value rew = origRews.getTransitionReward(s, j);
-						if (choiceProb != null) {
-							rew = rewEval.multiply(rew, choiceProb);
-						}
-						transRewAcc.set(r, rewEval.add(transRewAcc.get(r), rew));
-					}
-					if (origRews.hasTransitionSuccRewards()) {
-						// (only the expected value, since the induced choice can merge several original ones)
-						Value rew = ConstructRewards.getExpectedTransitionSuccReward(origRews, (MDP<Value>) model, s, j);
 						if (choiceProb != null) {
 							rew = rewEval.multiply(rew, choiceProb);
 						}
@@ -428,12 +469,15 @@ class InducedModelBuilder<Value>
 					}
 				}
 			}
-			// Copy the transitions of the original model
+			// Copy the transitions of the original model (and any rewards attached to them)
+			int choice = j;
 			if (interval) {
 				Interval<Value> choiceProbIntv = choiceProb == null ? null : new Interval<>(choiceProb, choiceProb);
-				copyTransitions(((IMDP<Value>) model).getIntervalTransitionsIterator(s, j), intervalEvaluator, choiceProbIntv, sInduced, act, succMap, distrIntv, transAdderIntv);
+				copyTransitions(((IMDP<Value>) model).getIntervalTransitionsIterator(s, j), intervalEvaluator, choiceProbIntv, sInduced, act, succMap, distrIntv, transAdderIntv,
+						mergedTransitions == null ? null : (i, s2, prob) -> addTransitionRewards(mergedTransitions, s, choice, i, s2, act, null));
 			} else if (model instanceof MDP) {
-				copyTransitions(((MDP<Value>) model).getTransitionsIterator(s, j), model.getEvaluator(), choiceProb, sInduced, act, succMap, distr, transAdder);
+				copyTransitions(((MDP<Value>) model).getTransitionsIterator(s, j), model.getEvaluator(), choiceProb, sInduced, act, succMap, distr, transAdder,
+						mergedTransitions == null ? null : (i, s2, prob) -> addTransitionRewards(mergedTransitions, s, choice, i, s2, act, prob));
 			} else {
 				throw new PrismNotSupportedException(description + " not implemented for " + model.getModelType() + "s");
 			}
@@ -448,9 +492,9 @@ class InducedModelBuilder<Value>
 				throw new PrismNotSupportedException(description + " not implemented for " + inducedModelType + "s");
 			}
 		}
-		// Store accumulated transition rewards:
+		// Store accumulated rewards for the whole choice/state:
 		// for a nondeterministic induced model, attach to the corresponding induced choice for this state;
-		// otherwise (induced model has no choices), fold into the induced state reward instead.
+		// otherwise (see storeRewardsPerTransition), add to the induced state reward instead.
 		if (transRewAcc != null) {
 			for (int r = 0; r < origRewardsList.size(); r++) {
 				Value rew = transRewAcc.get(r);
@@ -465,6 +509,79 @@ class InducedModelBuilder<Value>
 				}
 			}
 		}
+		// Store rewards for individual transitions
+		if (mergedTransitions != null) {
+			int i = 0;
+			for (MergedTransition<Value> tr : mergedTransitions.values()) {
+				for (int r = transitionRewardStructs.nextSetBit(0); r >= 0; r = transitionRewardStructs.nextSetBit(r + 1)) {
+					Value rew = tr.rews.get(r);
+					if (!origRewardsList.get(r).getEvaluator().isZero(rew)) {
+						if (nondet) {
+							inducedRewardsList.get(r).setTransitionSuccReward(sInduced, inducedChoice, i, rew);
+						} else {
+							inducedRewardsList.get(r).setTransitionReward(sInduced, i, rew);
+						}
+					}
+				}
+				i++;
+			}
+		}
+	}
+
+	/**
+	 * Add the rewards for a transition of the original model to those for the corresponding transition
+	 * of the induced model. If that merges several transitions, with different rewards,
+	 * it gets their average, weighted by probability.
+	 * @param mergedTransitions Rewards for the transitions of the induced choice/state
+	 * @param s State of the original model
+	 * @param j Choice of the original model
+	 * @param i Index of the transition within the choice
+	 * @param s2 Successor state in the induced model
+	 * @param act Action of the choice
+	 * @param prob Probability of the transition in the induced model (null for intervals)
+	 */
+	private void addTransitionRewards(Map<Object, MergedTransition<Value>> mergedTransitions, int s, int j, int i, int s2, Object act, Value prob) throws PrismException
+	{
+		// Get rewards for this transition
+		int numRewardStructs = origRewardsList.size();
+		List<Value> rews = new ArrayList<>(numRewardStructs);
+		for (int r = 0; r < numRewardStructs; r++) {
+			if (!transitionRewardStructs.get(r)) {
+				rews.add(null);
+				continue;
+			}
+			Rewards<Value> origRews = origRewardsList.get(r);
+			Value rew = origRews.getTransitionSuccReward(s, j, i);
+			// (for a nondeterministic induced model, transition rewards are attached to the choice instead)
+			if (!nondet) {
+				rew = origRews.getEvaluator().add(origRews.getTransitionReward(s, j), rew);
+			}
+			rews.add(rew);
+		}
+		// Store, or merge with existing transition
+		Object key = nondet ? s2 : new Pair<>(s2, act);
+		MergedTransition<Value> tr = mergedTransitions.get(key);
+		if (tr == null) {
+			mergedTransitions.put(key, new MergedTransition<>(prob, rews));
+			return;
+		}
+		Value probOld = tr.prob;
+		tr.prob = prob == null ? null : model.getEvaluator().add(probOld, prob);
+		for (int r = transitionRewardStructs.nextSetBit(0); r >= 0; r = transitionRewardStructs.nextSetBit(r + 1)) {
+			Value rewOld = tr.rews.get(r);
+			Value rew = rews.get(r);
+			// (if the rewards are the same, no need to take the average, which also avoids round-off)
+			if (rewOld.equals(rew)) {
+				continue;
+			}
+			if (prob == null) {
+				throw new PrismNotSupportedException(description + " not supported for " + model.getModelType()
+						+ "s when this merges transitions with different rewards");
+			}
+			Evaluator<Value> rewEval = origRewardsList.get(r).getEvaluator();
+			Value sum = rewEval.add(rewEval.multiply(rewOld, probOld), rewEval.multiply(rew, prob));
+			tr.rews.set(r, rewEval.divide(sum, tr.prob));
+		}
 	}
 
 	/**
@@ -472,14 +589,15 @@ class InducedModelBuilder<Value>
 	 * scaling their probabilities by {@code choiceProb}, if non-null:
 	 * either into the distribution {@code distr} (for a nondeterministic induced model)
 	 * or directly into the model, using {@code adder}.
+	 * Each one is also passed to {@code visitor}, if non-null.
 	 * This is generic in the type {@code T} of probabilities (e.g., for intervals).
 	 */
-	private <T> void copyTransitions(Iterator<Map.Entry<Integer, T>> iter, Evaluator<T> eval, T choiceProb, int sInduced, Object act, SuccessorMap succMap, Distribution<T> distr, TransitionAdder<T> adder) throws PrismException
+	private <T> void copyTransitions(Iterator<Map.Entry<Integer, T>> iter, Evaluator<T> eval, T choiceProb, int sInduced, Object act, SuccessorMap succMap, Distribution<T> distr, TransitionAdder<T> adder, TransitionVisitor<T> visitor) throws PrismException
 	{
 		if (distr == null && adder == null) {
 			throw new PrismNotSupportedException(description + " not implemented for " + inducedModelType + "s");
 		}
-		while (iter.hasNext()) {
+		for (int i = 0; iter.hasNext(); i++) {
 			Map.Entry<Integer, T> e = iter.next();
 			T prob = choiceProb == null ? e.getValue() : eval.multiply(e.getValue(), choiceProb);
 			int s2 = succMap.apply(act, e.getKey());
@@ -487,6 +605,10 @@ class InducedModelBuilder<Value>
 				distr.add(s2, prob);
 			} else {
 				adder.add(sInduced, s2, prob, act);
+			}
+			// (transitions with zero probability are not added to the model)
+			if (visitor != null && !eval.isZero(prob)) {
+				visitor.visit(i, s2, prob);
 			}
 		}
 	}

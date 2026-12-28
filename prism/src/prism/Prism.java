@@ -3719,10 +3719,6 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 
 		// Check that property is valid for the current model type
 		prop.getExpression().checkValid(getModelType());
-		// Check that the property can be checked on a model induced by a strategy
-		if (getAppliedStrategy() != null) {
-			getAppliedStrategy().checkPropertySupported(prop.getExpression(), new Values(getModelInfo().getConstantValues(), definedPFConstants));
-		}
 
 		// Remove old strategy if present
 		clearStrategy();

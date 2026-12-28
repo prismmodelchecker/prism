@@ -4,7 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
 
+import common.Interval;
+import explicit.rewards.RewardsSimple;
+import param.BigRational;
+import prism.Evaluator;
 import prism.PrismException;
+import prism.PrismNotSupportedException;
 import strat.FMDStrategyStep;
 import strat.MDStrategyArray;
 import strat.MRStrategy;
@@ -219,6 +224,314 @@ public class ConstructInducedModelTest
 		assertEquals(2.0, induced.getRewards(0).getTransitionReward(0, 0), 1e-12);
 		assertEquals(7.0, induced.getRewards(0).getTransitionReward(0, 1), 1e-12);
 		assertEquals(11.0, induced.getRewards(0).getTransitionReward(0, 2), 1e-12);
+	}
+
+	/**
+	 * MDP to test transition rewards: state 0 has choices "a" (to 1 or 2, with probability 0.5 each)
+	 * and {@code act2} (to 2 or 1, with probability 0.75 and 0.25). Reward structure "r" has reward 100 for "a",
+	 * plus 10 (to 1) or 20 (to 2); and reward 0 for {@code act2}, plus 4 (to 2) and 0 (to 1).
+	 * Reward structure "sa" just has the rewards for the choices, "s" just has state rewards.
+	 */
+	private MDPSimple<Double> buildRewardsMDP(String act2)
+	{
+		MDPSimple<Double> mdp = new MDPSimple<>(3);
+		mdp.addInitialState(0);
+		Distribution<Double> distr = new Distribution<>(Evaluator.forDouble());
+		distr.add(1, 0.5);
+		distr.add(2, 0.5);
+		mdp.addActionLabelledChoice(0, distr, "a");
+		distr = new Distribution<>(Evaluator.forDouble());
+		distr.add(2, 0.75);
+		distr.add(1, 0.25);
+		mdp.addActionLabelledChoice(0, distr, act2);
+		mdp.addActionLabelledChoice(1, dirac(1), "c");
+		mdp.addActionLabelledChoice(2, dirac(2), "c");
+		addTestRewards(mdp, true);
+		return mdp;
+	}
+
+	private void addTestRewards(ModelExplicit<Double> model, boolean succ)
+	{
+		RewardsSimple<Double> rews = new RewardsSimple<>(3);
+		rews.setStateReward(0, 1.0);
+		rews.setTransitionReward(0, 0, 100.0);
+		if (succ) {
+			rews.setTransitionSuccReward(0, 0, 0, 10.0);
+			rews.setTransitionSuccReward(0, 0, 1, 20.0);
+			rews.setTransitionSuccReward(0, 1, 0, 4.0);
+		}
+		model.addRewards("r", rews);
+		rews = new RewardsSimple<>(3);
+		rews.setTransitionReward(0, 0, 100.0);
+		model.addRewards("sa", rews);
+		rews = new RewardsSimple<>(3);
+		rews.setStateReward(0, 7.0);
+		model.addRewards("s", rews);
+	}
+
+	/** Randomised strategy picking the two choices of state 0 with probability 0.2 and 0.8 */
+	private MRStrategy<Double> randomised(MDPSimple<Double> mdp)
+	{
+		MRStrategy<Double> strat = new MRStrategy<>(mdp);
+		strat.setChoiceProbability(0, 0, 0.2);
+		strat.setChoiceProbability(0, 1, 0.8);
+		strat.setChoiceProbability(1, 0, 1.0);
+		strat.setChoiceProbability(2, 0, 1.0);
+		return strat;
+	}
+
+	private ConstructInducedModel construct(InducedModelMode mode)
+	{
+		return new ConstructInducedModel().setMode(mode).setReachOnly(false);
+	}
+
+	/** Check transition {@code i} of state 0 of a DTMC: its successor, probability, action and rewards ("r", "sa") */
+	private void checkTransition(DTMCSimple<Double> dtmc, int i, int s2, double prob, String act, double rew, double rewSA)
+	{
+		assertEquals(s2, dtmc.succ.get(0).get(i));
+		assertEquals(prob, dtmc.trans.get(0).get(i), 1e-12);
+		assertEquals(act, dtmc.actions.getAction(0, i));
+		assertEquals(rew, dtmc.getRewards(0).getTransitionReward(0, i), 1e-12);
+		assertEquals(rewSA, dtmc.getRewards(1).getTransitionReward(0, i), 1e-12);
+	}
+
+	private void checkStateRewards(Model<Double> induced)
+	{
+		assertEquals(1.0, induced.getRewards(0).getStateReward(0), 1e-12);
+		assertEquals(0.0, induced.getRewards(1).getStateReward(0), 1e-12);
+		assertEquals(7.0, induced.getRewards(2).getStateReward(0), 1e-12);
+		assertFalse(induced.getRewards(2).hasTransitionRewards());
+	}
+
+	@Test
+	public void rewardsDeterministic() throws PrismException
+	{
+		MDPSimple<Double> mdp = buildRewardsMDP("b");
+		MDStrategyArray<Double> strat = new MDStrategyArray<>(mdp, new int[] { 0, 0, 0 });
+		DTMCSimple<Double> dtmc = (DTMCSimple<Double>) construct(InducedModelMode.REDUCE).constructInducedModel(mdp, strat);
+		checkStateRewards(dtmc);
+		checkTransition(dtmc, 0, 1, 0.5, "a", 110.0, 100.0);
+		checkTransition(dtmc, 1, 2, 0.5, "a", 120.0, 100.0);
+		// Still an MDP: rewards for the choice and its successors are separate
+		MDPSimple<Double> induced = (MDPSimple<Double>) construct(InducedModelMode.RESTRICT).constructInducedModel(mdp, strat);
+		checkStateRewards(induced);
+		assertEquals(100.0, induced.getRewards(0).getTransitionReward(0, 0), 1e-12);
+		assertEquals(10.0, induced.getRewards(0).getTransitionSuccReward(0, 0, 0), 1e-12);
+		assertEquals(20.0, induced.getRewards(0).getTransitionSuccReward(0, 0, 1), 1e-12);
+		assertFalse(induced.getRewards(1).hasTransitionSuccRewards());
+	}
+
+	@Test
+	public void rewardsRandomised() throws PrismException
+	{
+		MDPSimple<Double> mdp = buildRewardsMDP("b");
+		// Transitions with different actions are not merged
+		DTMCSimple<Double> dtmc = (DTMCSimple<Double>) construct(InducedModelMode.REDUCE).constructInducedModel(mdp, randomised(mdp));
+		checkStateRewards(dtmc);
+		assertEquals(4, dtmc.getNumTransitions(0));
+		checkTransition(dtmc, 0, 1, 0.1, "a", 110.0, 100.0);
+		checkTransition(dtmc, 1, 2, 0.1, "a", 120.0, 100.0);
+		checkTransition(dtmc, 2, 2, 0.6, "b", 4.0, 0.0);
+		checkTransition(dtmc, 3, 1, 0.2, "b", 0.0, 0.0);
+		// The two choices are merged into one, with average rewards for the choice (0.2*100)
+		// and for each successor (including those with zero reward)
+		MDPSimple<Double> induced = (MDPSimple<Double>) construct(InducedModelMode.RESTRICT).constructInducedModel(mdp, randomised(mdp));
+		checkStateRewards(induced);
+		assertEquals(1, induced.getNumChoices(0));
+		assertEquals(0.3, induced.getChoice(0, 0).get(1), 1e-12);
+		assertEquals(0.7, induced.getChoice(0, 0).get(2), 1e-12);
+		assertEquals(20.0, induced.getRewards(0).getTransitionReward(0, 0), 1e-12);
+		assertEquals((0.1 * 10 + 0.2 * 0) / 0.3, induced.getRewards(0).getTransitionSuccReward(0, 0, 0), 1e-12);
+		assertEquals((0.1 * 20 + 0.6 * 4) / 0.7, induced.getRewards(0).getTransitionSuccReward(0, 0, 1), 1e-12);
+		assertEquals(20.0, induced.getRewards(1).getTransitionReward(0, 0), 1e-12);
+	}
+
+	@Test
+	public void rewardsMergedTransitions() throws PrismException
+	{
+		// All choices are picked, uniformly, and both have action "a", so transitions are merged
+		MDPSimple<Double> mdp = buildRewardsMDP("a");
+		int[] choices = new int[] { UndefinedReason.SATISFIED.getCode(), 0, 0 };
+		UndefinedChoicePolicy policy = new UndefinedChoicePolicy().set(UndefinedReason.SATISFIED, Resolution.ALL);
+		DTMCSimple<Double> dtmc = (DTMCSimple<Double>) construct(InducedModelMode.REDUCE).setUndefinedChoicePolicy(policy)
+				.constructInducedModel(mdp, new MDStrategyArray<>(mdp, choices));
+		checkStateRewards(dtmc);
+		assertEquals(2, dtmc.getNumTransitions(0));
+		checkTransition(dtmc, 0, 1, 0.375, "a", (0.25 * 110 + 0.125 * 0) / 0.375, 0.25 * 100 / 0.375);
+		checkTransition(dtmc, 1, 2, 0.625, "a", (0.25 * 120 + 0.375 * 4) / 0.625, 0.25 * 100 / 0.625);
+	}
+
+	/**
+	 * Exact MDP where state 0 has three choices, with probability 1/2, 1/4, 1/8 of going to 1 (and otherwise to 2),
+	 * reward 1, 2, 3 for the choice and, additionally, 10, 20, 30 if going to 1.
+	 */
+	private MDPSimple<BigRational> buildExactRewardsMDP(String... acts)
+	{
+		MDPSimple<BigRational> mdp = new MDPSimple<>(3);
+		mdp.setEvaluator(Evaluator.forBigRational());
+		mdp.addInitialState(0);
+		RewardsSimple<BigRational> rews = new RewardsSimple<>(3);
+		rews.setEvaluator(Evaluator.forBigRational());
+		for (int j = 0; j < 3; j++) {
+			Distribution<BigRational> distr = new Distribution<>(Evaluator.forBigRational());
+			BigRational p = new BigRational(1, 2 << j);
+			distr.add(1, p);
+			distr.add(2, BigRational.ONE.subtract(p));
+			mdp.addActionLabelledChoice(0, distr, acts[j]);
+			rews.setTransitionReward(0, j, new BigRational(j + 1));
+			rews.setTransitionSuccReward(0, j, 0, new BigRational(10 * (j + 1)));
+		}
+		for (int s = 1; s < 3; s++) {
+			Distribution<BigRational> distr = new Distribution<>(Evaluator.forBigRational());
+			distr.add(s, BigRational.ONE);
+			mdp.addActionLabelledChoice(s, distr, "c");
+		}
+		mdp.addRewards("r", rews);
+		return mdp;
+	}
+
+	@Test
+	public void rewardsThreeMergedTransitionsExact() throws PrismException
+	{
+		// DTMC: all choices are picked, uniformly, and have the same action
+		MDPSimple<BigRational> mdp = buildExactRewardsMDP("a", "a", "a");
+		int[] choices = new int[] { UndefinedReason.SATISFIED.getCode(), 0, 0 };
+		UndefinedChoicePolicy policy = new UndefinedChoicePolicy().set(UndefinedReason.SATISFIED, Resolution.ALL);
+		DTMCSimple<BigRational> dtmc = (DTMCSimple<BigRational>) construct(InducedModelMode.REDUCE).setUndefinedChoicePolicy(policy)
+				.constructInducedModel(mdp, new MDStrategyArray<>(mdp, choices));
+		assertEquals(2, dtmc.getNumTransitions(0));
+		assertEquals(new BigRational(7, 24), dtmc.trans.get(0).get(0));
+		// (1/2*11 + 1/4*22 + 1/8*33) / (7/8) and (1/2*1 + 3/4*2 + 7/8*3) / (17/8)
+		assertEquals(new BigRational(121, 7), dtmc.getRewards(0).getTransitionReward(0, 0));
+		assertEquals(new BigRational(37, 17), dtmc.getRewards(0).getTransitionReward(0, 1));
+		// MDP: a randomised strategy merges the choices
+		mdp = buildExactRewardsMDP("a", "b", "d");
+		MRStrategy<BigRational> strat = new MRStrategy<>(mdp);
+		for (int j = 0; j < 3; j++) {
+			strat.setChoiceProbability(0, j, new BigRational(1, 3));
+		}
+		strat.setChoiceProbability(1, 0, BigRational.ONE);
+		strat.setChoiceProbability(2, 0, BigRational.ONE);
+		Model<BigRational> induced = construct(InducedModelMode.RESTRICT).constructInducedModel(mdp, strat);
+		assertEquals(1, ((MDPSimple<BigRational>) induced).getNumChoices(0));
+		// (1+2+3)/3, then (1/2*10 + 1/4*20 + 1/8*30) / (7/8)
+		assertEquals(new BigRational(2), induced.getRewards(0).getTransitionReward(0, 0));
+		assertEquals(new BigRational(110, 7), induced.getRewards(0).getTransitionSuccReward(0, 0, 0));
+		assertEquals(BigRational.ZERO, induced.getRewards(0).getTransitionSuccReward(0, 0, 1));
+	}
+
+	@Test
+	public void rewardsZeroProbabilityTransition() throws PrismException
+	{
+		// The probability of the first transition of "a" becomes 0 (due to underflow) when multiplied by
+		// that of the choice, so the transition is omitted, and rewards for later ones need to match this
+		MDPSimple<Double> mdp = new MDPSimple<>(3);
+		mdp.addInitialState(0);
+		Distribution<Double> distr = new Distribution<>(Evaluator.forDouble());
+		distr.add(1, 1e-200);
+		distr.add(2, 1.0);
+		mdp.addActionLabelledChoice(0, distr, "a");
+		mdp.addActionLabelledChoice(0, dirac(1), "b");
+		mdp.addActionLabelledChoice(1, dirac(1), "c");
+		mdp.addActionLabelledChoice(2, dirac(2), "c");
+		RewardsSimple<Double> rews = new RewardsSimple<>(3);
+		rews.setTransitionSuccReward(0, 0, 0, 10.0);
+		rews.setTransitionSuccReward(0, 0, 1, 20.0);
+		rews.setTransitionSuccReward(0, 1, 0, 30.0);
+		mdp.addRewards("r", rews);
+		MRStrategy<Double> strat = new MRStrategy<>(mdp);
+		strat.setChoiceProbability(0, 0, 1e-200);
+		strat.setChoiceProbability(0, 1, 1.0);
+		strat.setChoiceProbability(1, 0, 1.0);
+		strat.setChoiceProbability(2, 0, 1.0);
+		DTMCSimple<Double> dtmc = (DTMCSimple<Double>) construct(InducedModelMode.REDUCE).constructInducedModel(mdp, strat);
+		assertEquals(2, dtmc.getNumTransitions(0));
+		assertEquals(2, dtmc.succ.get(0).get(0));
+		assertEquals(20.0, dtmc.getRewards(0).getTransitionReward(0, 0), 1e-12);
+		assertEquals(1, dtmc.succ.get(0).get(1));
+		assertEquals(30.0, dtmc.getRewards(0).getTransitionReward(0, 1), 1e-12);
+	}
+
+	@Test
+	public void rewardsWithMemory() throws PrismException
+	{
+		// "a" in the first step, then "c": successors are added to the product as they are found
+		MDPSimple<Double> mdp = buildRewardsMDP("b");
+		FMDStrategyStep<Double> strat = new FMDStrategyStep<>(mdp, 1);
+		strat.setStepChoices(0, new int[] { 0, 0, 0 });
+		strat.setTail(new MDStrategyArray<>(mdp, new int[] { 1, 0, 0 }));
+		DTMCSimple<Double> dtmc = (DTMCSimple<Double>) new ConstructStrategyProduct().setMode(InducedModelMode.REDUCE).constructProductModel(mdp, strat);
+		checkStateRewards(dtmc);
+		checkTransition(dtmc, 0, 1, 0.5, "a", 110.0, 100.0);
+		checkTransition(dtmc, 1, 2, 0.5, "a", 120.0, 100.0);
+	}
+
+	/** Interval version of {@link #buildRewardsMDP}, optionally without transition successor rewards */
+	private IMDPSimple<Double> buildRewardsIMDP(String act2, boolean succ)
+	{
+		IMDPSimple<Double> imdp = new IMDPSimple<>(3);
+		imdp.setAllowDupes(true);
+		imdp.addInitialState(0);
+		for (String act : new String[] { "a", act2 }) {
+			Distribution<Interval<Double>> distr = new Distribution<>(Evaluator.forDoubleInterval());
+			distr.add(1, new Interval<>(0.25, 0.75));
+			distr.add(2, new Interval<>(0.25, 0.75));
+			imdp.addActionLabelledChoice(0, distr, act);
+		}
+		for (int s = 1; s < 3; s++) {
+			Distribution<Interval<Double>> distr = new Distribution<>(Evaluator.forDoubleInterval());
+			distr.add(s, new Interval<>(1.0, 1.0));
+			imdp.addActionLabelledChoice(s, distr, "c");
+		}
+		addTestRewards(imdp, succ);
+		return imdp;
+	}
+
+	@Test
+	public void rewardsIntervals() throws PrismException
+	{
+		// Without successor rewards, transition rewards are added to state rewards for an IDTMC
+		// (as needed to solve it), whereas those for an IMDP stay with the choice
+		IMDPSimple<Double> imdp = buildRewardsIMDP("b", false);
+		MDStrategyArray<Double> strat = new MDStrategyArray<>(imdp, new int[] { 0, 0, 0 });
+		Model<Double> induced = construct(InducedModelMode.REDUCE).constructInducedModel(imdp, strat);
+		assertFalse(induced.getRewards(0).hasTransitionRewards());
+		assertEquals(101.0, induced.getRewards(0).getStateReward(0), 1e-12);
+		induced = construct(InducedModelMode.RESTRICT).constructInducedModel(imdp, strat);
+		assertEquals(1.0, induced.getRewards(0).getStateReward(0), 1e-12);
+		assertEquals(100.0, induced.getRewards(0).getTransitionReward(0, 0), 1e-12);
+		// With successor rewards, there is no expected value, so they stay with the transitions
+		imdp = buildRewardsIMDP("b", true);
+		strat = new MDStrategyArray<>(imdp, new int[] { 0, 0, 0 });
+		induced = construct(InducedModelMode.REDUCE).constructInducedModel(imdp, strat);
+		assertEquals(1.0, induced.getRewards(0).getStateReward(0), 1e-12);
+		assertEquals(110.0, induced.getRewards(0).getTransitionReward(0, 0), 1e-12);
+		assertEquals(120.0, induced.getRewards(0).getTransitionReward(0, 1), 1e-12);
+		assertEquals(100.0, induced.getRewards(1).getStateReward(0), 1e-12);
+		induced = construct(InducedModelMode.RESTRICT).constructInducedModel(imdp, strat);
+		assertEquals(100.0, induced.getRewards(0).getTransitionReward(0, 0), 1e-12);
+		assertEquals(10.0, induced.getRewards(0).getTransitionSuccReward(0, 0, 0), 1e-12);
+		assertEquals(20.0, induced.getRewards(0).getTransitionSuccReward(0, 0, 1), 1e-12);
+	}
+
+	@Test
+	public void rewardsIntervalsMerged() throws PrismException
+	{
+		// Transitions with different rewards are merged, but cannot be averaged for intervals
+		IMDPSimple<Double> imdp = buildRewardsIMDP("a", true);
+		int[] choices = new int[] { UndefinedReason.SATISFIED.getCode(), 0, 0 };
+		UndefinedChoicePolicy policy = new UndefinedChoicePolicy().set(UndefinedReason.SATISFIED, Resolution.ALL);
+		assertThrows(PrismNotSupportedException.class, () -> construct(InducedModelMode.REDUCE).setUndefinedChoicePolicy(policy)
+				.constructInducedModel(imdp, new MDStrategyArray<>(imdp, choices)));
+		// But this is fine if the rewards are the same
+		RewardsSimple<Double> rews = (RewardsSimple<Double>) imdp.getRewards(0);
+		rews.setTransitionReward(0, 1, 100.0);
+		rews.setTransitionSuccReward(0, 1, 0, 10.0);
+		rews.setTransitionSuccReward(0, 1, 1, 20.0);
+		Model<Double> induced = construct(InducedModelMode.REDUCE).setUndefinedChoicePolicy(policy)
+				.constructInducedModel(imdp, new MDStrategyArray<>(imdp, choices));
+		assertEquals(110.0, induced.getRewards(0).getTransitionReward(0, 0), 1e-12);
+		assertEquals(120.0, induced.getRewards(0).getTransitionReward(0, 1), 1e-12);
 	}
 
 	@Test

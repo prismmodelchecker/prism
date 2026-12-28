@@ -5,6 +5,7 @@
 -importmodel mdp_sas_and_sa_reward.umb ../prism-tests/functionality/import/mdp_sas_and_sa_reward.props -h
 
 -importmodel mdp_sas_and_sa_reward.umb ../prism-tests/functionality/import/mdp_sas_and_sa_reward.props -ex -prop 2 -exportstrat mdp_sas_and_sa_reward.restrict.pexp:type=induced,mode=restrict
+-importmodel mdp_sas_and_sa_reward.umb ../prism-tests/functionality/import/mdp_sas_and_sa_reward.props -ex -prop 2 -exportstrat mdp_sas_and_sa_reward.reduce.pexp:type=induced,mode=reduce
 
 -importmodel mdp_sas_and_sa_reward.umb -ex -exporttransrewards mdp_sas_and_sa_reward.sum.trew
 -importmodel mdp_sas_and_sa_reward.umb -m -exporttransrewards mdp_sas_and_sa_reward.sum.trew

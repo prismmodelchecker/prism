@@ -67,6 +67,15 @@ as for regular [model export](ImportingAndExportingModels.md#exporting),
 including UMB or explicit format,
 the latter either a combined (`.pexp`) file or just the transitions (`.tra`).
 
+Rewards are copied to the induced model. If this is a Markov chain, the rewards for the choices made by the strategy
+become transition rewards. If the strategy merges several choices or transitions of the original model into one,
+its reward is their average, weighted by probability.
+
+For models with interval probabilities (IDTMCs), transition rewards are not supported when checking properties,
+so rewards for choices are instead added to state rewards.
+This is not possible for reward structures with rewards that depend on the successor state:
+these are kept as transition rewards, which can be exported but not used in `R` properties.
+
 ### Dot file
 
 A Dot file is, like an induced model, a view of the model induced by the strategy, but in [Dot](https://www.graphviz.org/) format, which allows it to be visualised.
