@@ -1,0 +1,9 @@
+// An IDTMC with only state rewards, as exported to a .pexp file, which has a section for
+// transition rewards with no rows. These should not be treated as transition rewards
+// (which are not supported for IDTMCs).
+
+// RESULT: 1.2
+R{"r"}max=? [ F x=2 ];
+
+// RESULT: 0.8
+R{"r"}min=? [ F x=2 ];

@@ -1775,12 +1775,36 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			// means a zero reward. If, for every choice with rows, all successors are listed with the
 			// same value, the file is read as transition rewards for choices; otherwise,
 			// all rewards are read as transition successor rewards (see transRewardsVaryBySuccessor).
-			boolean hasFile = r < transRewardsReaders.size();
-			boolean hasSucc = hasFile && getModelInfo().getModelType().supportsTransitionSuccRewards() && transRewardsVaryBySuccessor(transRewardsReaders.get(r));
-			basicRewardInfo.setHasTransitionRewards(r, hasFile && !hasSucc);
+			// A file with no rows (e.g., in a .pexp file for a model with only state rewards)
+			// is treated as having no transition rewards.
+			boolean hasTrans = r < transRewardsReaders.size() && transRewardsHasRows(transRewardsReaders.get(r));
+			boolean hasSucc = hasTrans && getModelInfo().getModelType().supportsTransitionSuccRewards() && transRewardsVaryBySuccessor(transRewardsReaders.get(r));
+			basicRewardInfo.setHasTransitionRewards(r, hasTrans && !hasSucc);
 			if (hasSucc) {
 				basicRewardInfo.setHasTransitionSuccRewards(r, true);
 			}
+		}
+	}
+
+	/**
+	 * Does a transition rewards file have any rows (other than its header and any blank/commented lines)?
+	 */
+	private boolean transRewardsHasRows(RewardFile rewardFile) throws PrismException
+	{
+		FileSection file = rewardFile.file;
+		try (BufferedReader in = file.openBuffered()) {
+			skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
+			String line;
+			while ((line = in.readLine()) != null) {
+				if (!line.isEmpty() && !line.startsWith("#")) {
+					return true;
+				}
+			}
+			return false;
+		} catch (IOException e) {
+			throw new PrismException("File I/O error reading from \"" + file + "\"");
+		} catch (PrismException e) {
+			throw new PrismException("Error detected (" + e.getMessage() + ") at line " + file.toAbsoluteLine(0) + " of transition rewards file \"" + file + "\"");
 		}
 	}
 

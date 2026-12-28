@@ -1,0 +1,25 @@
+# Transitions (IDTMC)
+3 4
+0 1 [0.4,0.6]
+0 2 [0.4,0.6]
+1 2 [1,1]
+2 2 [1,1]
+
+# States
+(x)
+0:(0)
+1:(1)
+2:(2)
+
+# Labels
+0="init" 1="deadlock"
+0: 0
+
+# Reward structure "r"
+# State rewards
+3 1
+1 2
+
+# Reward structure "r"
+# Transition rewards
+3 0

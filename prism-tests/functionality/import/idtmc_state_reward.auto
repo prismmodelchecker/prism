@@ -1,0 +1,1 @@
+-importmodel idtmc_state_reward.pexp ../prism-tests/functionality/import/idtmc_state_reward.props -ex
