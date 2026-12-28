@@ -360,9 +360,9 @@ public class ModelGenerator2MTBDD extends PrismNativeComponent
 						transActions = JDD.Apply(JDD.MAX, transActions, JDD.Apply(JDD.TIMES, JDD.Constant(k), tmp));
 					}
 
-					// Add action rewards
+					// Add action rewards (negative ones are allowed here, but checked for later, if needed by a property)
 					for (int r = 0; r < numRewardStructs; r++) {
-						double tr = rewardGen.getStateActionReward(r, state, o);
+						double tr = rewardGen.getStateActionReward(r, state, o, true);
 						transRewardsArray[r] = JDD.Apply(JDD.PLUS, transRewardsArray[r], JDD.Apply(JDD.TIMES, JDD.Constant(tr), elem.copy()));
 					}
 					
@@ -381,9 +381,9 @@ public class ModelGenerator2MTBDD extends PrismNativeComponent
 				}
 			}
 			
-			// Add state rewards
+			// Add state rewards (as above, negative ones are allowed here)
 			for (int r = 0; r < numRewardStructs; r++) {
-				double sr = rewardGen.getStateReward(r, state);
+				double sr = rewardGen.getStateReward(r, state, true);
 				stateRewardsArray[r] = JDD.Apply(JDD.PLUS, stateRewardsArray[r], JDD.Apply(JDD.TIMES, JDD.Constant(sr), ddState.copy()));
 			}
 			
