@@ -47,6 +47,12 @@ import prism.ResultTesting;
  */
 public class Property extends ASTElement
 {
+	/**
+	 * RESULT specification: "RESULT: val" or "RESULT (x=1,y=2): val". The value ends at the first space,
+	 * except for errors ("Error:..."), where it is the rest of the line, since messages contain spaces.
+	 */
+	private static final Pattern RESULT_PATTERN = Pattern.compile("RESULT[ \t]*(\\(([^\\)]+)\\))?[ \t]*:[ \t]*(Error:[^\n\r]*|[^ \t\n\r]+)");
+
 	/** PRISM expression representing property */
 	private Expression expr;
 	/** Optional name for property (null if absent); */
@@ -179,8 +185,7 @@ public class Property extends ASTElement
 		// Extract expected result(s) from comment
 		if (comment != null) {
 			// Look for "RESULT: val" or "RESULT (x=1,y=2): val"
-			Pattern p = Pattern.compile("RESULT[ \t]*(\\(([^\\)]+)\\))?[ \t]*:[ \t]*([^ \t\n\r]+)");
-			Matcher matcher = p.matcher(comment);
+			Matcher matcher = RESULT_PATTERN.matcher(comment);
 			// Look at each RESULT specification found
 			while (matcher.find()) {
 				String constValsSubstring = matcher.group(2) == null ? "" : matcher.group(2);
@@ -223,7 +228,7 @@ public class Property extends ASTElement
 				}
 				// Found it...
 				if (allMatch) {
-					strExpected = matcher.group(3);
+					strExpected = matcher.group(3).trim();
 					// we return the expected answer for the first RESULT that matches
 					// the constants
 					break;
@@ -253,12 +258,11 @@ public class Property extends ASTElement
 		// Extract expected result(s) from comment
 		if (comment != null) {
 			// Look for "RESULT: val" or "RESULT (x=1,y=2): val"
-			Pattern p = Pattern.compile("RESULT[ \t]*(\\(([^\\)]+)\\))?[ \t]*:[ \t]*([^ \t\n\r]+)");
-			Matcher matcher = p.matcher(comment);
+			Matcher matcher = RESULT_PATTERN.matcher(comment);
 			// Store RESULT specifications found
 			while (matcher.find()) {
 				String constValsSubstring = matcher.group(2) == null ? "" : matcher.group(2);
-				String expResultSubstring = matcher.group(3);
+				String expResultSubstring = matcher.group(3).trim();
 				// Error if there are dupes 
 				if (strExpectedMap.put(constValsSubstring, expResultSubstring) != null) {
 					if (constValsSubstring.length() == 0)

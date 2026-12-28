@@ -93,16 +93,16 @@ log(0.25,0.5);
 // RESULT: 2.0
 log((0.25+z),(0.5+z));
 
-// RESULT: Error:error evaluating floor e
+// RESULT: Error:error evaluating floor
 floor(1e10);
 
-// RESULT: Error:error evaluating floor e
+// RESULT: Error:error evaluating floor
 floor((1e10+z));
 
-// RESULT: Error:error evaluating ceil e
+// RESULT: Error:error evaluating ceil
 ceil(-1e10);
 
-// RESULT: Error:error evaluating ceil e
+// RESULT: Error:error evaluating ceil
 ceil((-1e10+z));
 
 // RESULT: NaN

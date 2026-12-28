@@ -174,6 +174,7 @@ public class ResultTesting
 			if (strExpected.startsWith("Error:")) {
 				String words[] = strExpected.substring(6).split(",");
 				for (String word : words) {
+					word = word.trim();
 					if (word.length() == 0) {
 						throw new PrismException("Invalid RESULT specification: no expected words immediately following 'Error:'");
 					}

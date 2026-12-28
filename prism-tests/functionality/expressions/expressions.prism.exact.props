@@ -57,40 +57,40 @@ pow(-8.0,1/3);
 // RESULT: Error:cannot compute fractional powers
 pow((-8.0+z),(1/3+z));
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log(8,2);
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log((8+z),(2+z));
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log(0,2);
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log((0+z),(2+z));
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log(-1,2);
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log((-1+z),(2+z));
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log(8,1);
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log((8+z),(1+z));
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log(8,0);
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log((8+z),(0+z));
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log(0.25,0.5);
 
-// RESULT: Error:currently cannot compute log
+// RESULT: Error:cannot compute log exactly
 log((0.25+z),(0.5+z));
 
 // RESULT: 10000000000
