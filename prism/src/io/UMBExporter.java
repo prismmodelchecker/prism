@@ -52,7 +52,6 @@ import prism.PrismException;
 import prism.PrismFileLog;
 import prism.PrismLog;
 import prism.PrismNotSupportedException;
-import prism.PrismUtils;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -338,6 +337,20 @@ public class UMBExporter<Value> extends ModelExporter<Value>
 	}
 
 	/**
+	 * Get the number of bits used to store an integer variable with a given range:
+	 * as an unsigned integer if {@code low} is non-negative and in two's complement otherwise.
+	 */
+	private static int getNumBits(int low, int high)
+	{
+		if (low >= 0) {
+			return 32 - Integer.numberOfLeadingZeros(high);
+		} else {
+			// (-1 - low is the largest value whose complement is needed, and cannot overflow)
+			return 33 - Integer.numberOfLeadingZeros(Math.max(-1 - low, high));
+		}
+	}
+
+	/**
 	 * Extract variable/observable info from a VarList and State list and store in UMBWriter.
 	 * @param varList Variable/observable info
 	 * @param statesList List of states/observations
@@ -363,13 +376,9 @@ public class UMBExporter<Value> extends ModelExporter<Value>
 						int varLow = varList.getLow(i);
 						int varHigh = varList.getHigh(i);
 						if (varLow < 0) {
-							int varMaxAbs = Math.abs(varLow);
-							if (varHigh > 0) {
-								varMaxAbs = Math.max(varMaxAbs, varHigh + 1);
-							}
-							varTypeUMB = UMBType.create(UMBType.Type.INT, (int) Math.ceil(PrismUtils.log2(varMaxAbs)) + 1);
+							varTypeUMB = UMBType.create(UMBType.Type.INT, getNumBits(varLow, varHigh));
 						} else {
-							varTypeUMB = UMBType.create(UMBType.Type.UINT, (int) Math.ceil(PrismUtils.log2(varHigh + 1)));
+							varTypeUMB = UMBType.create(UMBType.Type.UINT, getNumBits(varLow, varHigh));
 						}
 					}
 				} else if (varDecl instanceof DeclarationIntUnbounded) {
