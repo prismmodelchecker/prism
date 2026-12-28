@@ -483,7 +483,6 @@ public class UpdateSyntaxTest
 	@CsvSource(delimiter = '|', value = {
 			"0.5:1 + 0.5:2           | Distributions are only allowed in updates, not (yet) in formulas",
 			"s>0 ? (0.5:1+0.5:2) : 0 | Distributions are only allowed in updates, not (yet) in formulas",
-			"x'+1                  | Primed variables are only allowed in updates and transition rewards, not (yet) in formulas",
 			"unif([0..1])          | Distributions are only allowed in updates, not (yet) in formulas",
 	})
 	public void updateOnlySyntaxNotAllowedInFormulas(String def, String message)
@@ -491,6 +490,80 @@ public class UpdateSyntaxTest
 		String model = "dtmc\nformula g = " + def + ";\nmodule M\n x:[0..3] init 0;\n [] x=0 -> (x'=g);\nendmodule\n";
 		PrismLangException e = assertThrows(PrismLangException.class, () -> new Prism(new PrismDevNullLog()).parseModelString(model));
 		assertTrue(e.getMessage().contains(message), e.getMessage());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"[] x=0 -> (x'=1) & (y'=f);",
+			"[] x=0 -> (x'=1) & (y'=g);",
+			"[] x=0 -> (x'=1) & (b'=h);",
+			"[] x=0 -> (x'=1) & (h ? (y'=2) : (y'=1));",
+			"[] x=0 -> (x'=1) & (y'=unif([f..f]));",
+			"[] x=0 -> (x'=1) & (f/2:(y'=2) + 0:(y'=1));",
+	})
+	public void formulasWithPrimesInUpdates(String command) throws PrismException
+	{
+		ModulesFile mf = new Prism(new PrismDevNullLog()).parseModelString(formulasWithPrimes(command, ""));
+		// Formulas are replaced by their definitions
+		String printed = mf.getModule(0).getCommand(0).getUpdate().toString();
+		assertTrue(printed.contains("x'") && !printed.matches(".*\\b[fgh]\\b.*"), printed);
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', value = {
+			"[] x=0 -> (x'=f);                       | Cyclic dependency between primed variables",
+			"[] x=0 -> (x'=h ? 1 : 2);               | Cyclic dependency between primed variables",
+			"[] x=0 -> (x'=y') & (y'=f);             | Cyclic dependency between primed variables",
+			"[] x=0 -> f/2:(y'=1) + 1-f/2:(y'=2);    | must be assigned by the same command",
+			"[] x=0 -> (y'=unif([0..f]));            | must be assigned by the same command",
+	})
+	public void formulasWithPrimesMisusedInUpdates(String command, String message) throws PrismException
+	{
+		// The rules for primed variables are the same as if the formula was written out
+		ModulesFile mf = new Prism(new PrismDevNullLog()).parseModelString(formulasWithPrimes(command, ""));
+		PrismLangException e = assertThrows(PrismLangException.class, () -> new FactoredUpdate(mf.getModule(0).getCommand(0)));
+		assertTrue(e.getMessage().contains(message), e.getMessage());
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', value = {
+			"[] f=0 -> true;                 |",
+			"[] g=0 -> (x'=1);               |",
+			"[] h -> (x'=1);                 |",
+			"[] true -> true;                | label \"a\" = h;",
+			"[] true -> true;                | rewards true : f; endrewards",
+			"[] true -> true;                | rewards h : 1; endrewards",
+			"[] true -> true;                | rewards [] h : f; true : g; endrewards",
+			"[] true -> true;                | const int c = f;",
+			"[] true -> true;                | global z:[0..f];",
+			"[] true -> true;                | global z:[0..1] init f;",
+	})
+	public void formulasWithPrimesNotAllowedElsewhere(String command, String item)
+	{
+		String model = formulasWithPrimes(command, item == null ? "" : item);
+		PrismLangException e = assertThrows(PrismLangException.class, () -> new Prism(new PrismDevNullLog()).parseModelString(model));
+		assertTrue(e.getMessage().contains("Primed variables are only allowed in updates and transition rewards"), e.getMessage());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"P=? [ F f=1 ]",
+			"P=? [ F g=1 ]",
+			"label \"a\" = h; P=? [ F \"a\" ]",
+	})
+	public void formulasWithPrimesNotAllowedInProperties(String props) throws PrismException
+	{
+		Prism prism = new Prism(new PrismDevNullLog());
+		ModulesFile mf = prism.parseModelString(formulasWithPrimes("[] x=0 -> (x'=1) & (y'=f);", ""));
+		prism.parsePropertiesString(mf, "P=? [ F y=1 ]");
+		PrismLangException e = assertThrows(PrismLangException.class, () -> prism.parsePropertiesString(mf, props));
+		assertTrue(e.getMessage().contains("Primed variables are only allowed in updates and transition rewards"), e.getMessage());
+	}
+
+	private static String formulasWithPrimes(String command, String item)
+	{
+		return "dtmc\nformula g = f+1;\nformula f = x'+1;\nformula h = x'=1 & y=0;\n" + item
+				+ "\nmodule M\n x:[0..3] init 0;\n y:[0..3] init 0;\n b:bool init false;\n " + command + "\nendmodule\n";
 	}
 
 	@ParameterizedTest

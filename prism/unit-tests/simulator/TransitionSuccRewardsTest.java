@@ -69,6 +69,21 @@ public class TransitionSuccRewardsTest
 	}
 
 	@Test
+	public void formulas() throws PrismException
+	{
+		// Items are also state-action-state rewards if the primed variables are in formulas (or formulas used by these)
+		ModulesFile mf = parse("formula next = x'; formula twice = 2*next; formula one = next=1; formula now = x;\n"
+				+ "rewards [a] one : 2; [a] true : twice; [a] true : 5+now; endrewards\n");
+		assertTrue(mf.getRewardStruct(0).getRewardStructItem(0).isTransitionSuccReward());
+		assertTrue(mf.getRewardStruct(0).getRewardStructItem(1).isTransitionSuccReward());
+		assertFalse(mf.getRewardStruct(0).getRewardStructItem(2).isTransitionSuccReward());
+		ModulesFileModelGenerator<?> modelGen = ModulesFileModelGenerator.create(mf, prism);
+		assertEquals(5.0, modelGen.getStateActionReward(0, state(0), "a"));
+		assertEquals(4.0, modelGen.getStateActionStateReward(0, state(0), "a", state(1)));
+		assertEquals(4.0, modelGen.getStateActionStateReward(0, state(0), "a", state(2)));
+	}
+
+	@Test
 	public void negativeRewards() throws PrismException
 	{
 		ModulesFile mf = parse("rewards [a] true : 1-x'; endrewards\n");
@@ -83,6 +98,8 @@ public class TransitionSuccRewardsTest
 			"rewards true : x'; endrewards          | Primed variables are only allowed in updates and transition rewards",
 			"rewards [a] true : unif([0..1]); endrewards | Distributions are only allowed in updates",
 			"rewards [a] true : N'; endrewards      | Only variables can be primed, not constant N",
+			"formula f = N'; rewards [a] true : f; endrewards | Only variables can be primed, not constant N",
+			"formula f = x'; rewards true : f; endrewards | Primed variables are only allowed in updates and transition rewards",
 	})
 	public void errors(String rewards, String message)
 	{

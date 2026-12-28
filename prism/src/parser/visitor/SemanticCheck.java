@@ -29,6 +29,7 @@ package parser.visitor;
 import parser.ast.ExpressionFormula;
 import parser.ast.ExpressionFunc;
 import parser.ast.ExpressionIdent;
+import parser.ast.ExpressionVar;
 import prism.PrismLangException;
 
 /**
@@ -39,6 +40,9 @@ import prism.PrismLangException;
  */
 public class SemanticCheck extends ASTTraverse
 {
+	// Are we inside something where primed variables are allowed?
+	protected boolean primesAllowed = false;
+
 	public SemanticCheck()
 	{
 	}
@@ -63,6 +67,15 @@ public class SemanticCheck extends ASTTraverse
 		// By the time the expression is checked, this should
 		// have been converted to an ExpressionVar/ExpressionConstant/...
 		throw new PrismLangException("Undeclared identifier", e);
+	}
+
+	public void visitPost(ExpressionVar e) throws PrismLangException
+	{
+		// The parser checks this too, but not for primed variables in formulas,
+		// where it depends on where the formula is used
+		if (e.getPrime() && !primesAllowed) {
+			throw new PrismLangException("Primed variables are only allowed in updates and transition rewards", e);
+		}
 	}
 
 	public void visitPost(ExpressionFormula e) throws PrismLangException

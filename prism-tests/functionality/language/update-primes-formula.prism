@@ -1,0 +1,36 @@
+// Formulas that refer to primed variables, used in updates: in assigned values (also of
+// other modules, and through another formula), conditions and parameters.
+
+dtmc
+
+formula sum = x1'+x2';
+formula twice = 2*sum;
+formula moved = x1'!=x1;
+formula both = x1'=1 & x2'=1;
+formula next = y'+1;
+
+module M1
+	x1 : [0..2] init 0;
+
+	[a] x1=0 -> 0.5:(x1'=1) + 0.5:(x1'=2);
+	[a] x1>0 -> true;
+endmodule
+
+module M2 = M1 [ x1=x2 ] endmodule
+
+module Total
+	t : [0..8] init 0;
+	b : bool init false;
+
+	[a] true -> (t'=moved ? twice : 0) & (b'=both);
+endmodule
+
+module Own
+	y : [0..2] init 0;
+	z : [0..5] init 0;
+
+	[a] true -> (y'=1) & (z'=unif([next..next+1]));
+endmodule
+
+// (formulas are expanded before renaming)
+module Own2 = Own [ y=y2, z=z2 ] endmodule

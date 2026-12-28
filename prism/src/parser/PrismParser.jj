@@ -433,6 +433,8 @@ public class PrismParser
 	 * in an AST after parsing, except in updates. They are parsed anywhere,
 	 * but (for now) are only allowed within updates, which have already been checked at this point.
 	 * Primed variables are also allowed in transition reward items (state-action-state rewards).
+	 * Whether they are allowed in a formula depends on where the formula is used,
+	 * which is checked later (see {@link SemanticCheck}).
 	 */
 	private static void checkUpdateOnly(ASTElement ast) throws PrismLangException
 	{
@@ -473,8 +475,8 @@ public class PrismParser
 
 			public void visitPost(ExpressionIdent e) throws PrismLangException
 			{
-				if (e.getPrime() && !inTransReward) {
-					throw new PrismLangException("Primed variables are only allowed in updates and transition rewards" + (inFormula ? ", not (yet) in formulas" : ""), e);
+				if (e.getPrime() && !inTransReward && !inFormula) {
+					throw new PrismLangException("Primed variables are only allowed in updates and transition rewards", e);
 				}
 			}
 

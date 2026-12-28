@@ -1,0 +1,37 @@
+// The same model as rewards-primed-mdp.prism, but with the primed variables in
+// transition rewards in formulas, some of which are also used in updates
+// or refer to other formulas.
+
+mdp
+
+formula step = x'-x;
+formula flips = y'!=y;
+formula last = 3;
+formula atlast = x'=last;
+formula bonus = atlast ? 7 : 0;
+
+module M
+	x : [0..3] init 0;
+	y : [0..1] init 0;
+
+	[a] x<3 -> 0.4:(x'=x+1) + 0.6:(x'=min(3,x+2))&(y'=step>0 ? 1-y : y);
+	[b] x<3 -> 0.5:(x'=0) + 0.5:(x'=3);
+	[] x=3 -> true;
+endmodule
+
+rewards "r"
+	[a] true : step;
+	[a] flips : 3;
+	[b] true : bonus;
+	[b] true : 1;
+	x=1 : 0.5;
+endrewards
+
+rewards "s"
+	[a] atlast : 1;
+endrewards
+
+rewards "t"
+	[a] true : step;
+	[b] atlast : bonus;
+endrewards

@@ -429,6 +429,7 @@ Constraints:
 - Distributions (including `unif`) and tuples are only allowed in [updates](#updates),
   and primed variables only in updates and in [transition rewards](#rewards),
   not anywhere else (guards, invariants, constants, initial values, formulas, labels, state rewards, observables, properties, etc.).
+  The exception is that a formula in a model can refer to primed variables, if it is only used in updates and transition rewards.
 - Within an update, a distribution is only allowed as the value of an assignment, a value `ei` of another distribution,
   an operand of a product `&` of distributions, or a branch of `? :` in one of these places.
   Other operators and functions cannot be applied to it, so `unif([1..2])+1` is not allowed.
@@ -661,6 +662,7 @@ Older syntax that is still accepted is described under [legacy syntax](#legacy).
 - [Tuple assignments](../ThePRISMLanguage/ModulesAndCommands.md#tuples): `(x',y') = (1,2)`
 - [Primed variables](../ThePRISMLanguage/ModulesAndCommands.md#primed-variables) on the right-hand side of updates: `(x'=1) & (y'=x'+1)`
 - [Transition rewards](../ThePRISMLanguage/CostsAndRewards.md#successor-state) can depend on the successor state, using primed variables: `[a] s=1 & s'=2 : 5;`
+- [Formulas](../ThePRISMLanguage/ConstantsLabelsAndFormulas.md) can refer to primed variables, if only used in updates and transition rewards: `formula inc = x'-x;`
 - [Global variables](../ThePRISMLanguage/CompositionAndSynchronisation.md#global-variables) can be assigned by synchronising commands
 - [Labels](#clocks) in PTAs can refer to clocks
 

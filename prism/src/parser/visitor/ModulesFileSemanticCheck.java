@@ -238,7 +238,9 @@ public class ModulesFileSemanticCheck extends SemanticCheck
 		e.getGuard().accept(this);
 		inGuard = null;
 		inCommand = e;
+		primesAllowed = true;
 		e.getUpdate().accept(this);
+		primesAllowed = false;
 		inCommand = null;
 		visitPost(e);
 		return null;
@@ -283,6 +285,16 @@ public class ModulesFileSemanticCheck extends SemanticCheck
 				throw new PrismLangException("Missing probability/rate in update", e.getUpdate(i));
 			}
 		}
+	}
+
+	public void visitPre(RewardStructItem e) throws PrismLangException
+	{
+		primesAllowed = e.isTransitionReward();
+	}
+
+	public void visitPost(RewardStructItem e) throws PrismLangException
+	{
+		primesAllowed = false;
 	}
 
 	public void visitPre(ObservableVars e) throws PrismLangException
@@ -379,6 +391,7 @@ public class ModulesFileSemanticCheck extends SemanticCheck
 
 	public void visitPost(ExpressionVar e) throws PrismLangException
 	{
+		super.visitPost(e);
 		// For PTAs, references to variables in modules have to be local
 		// (no longer checked here, e.g. because allowed for digital clocks)
 		/*if (modulesFile != null && modulesFile.getModelType() == ModelType.PTA && inModule != null) {

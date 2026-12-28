@@ -84,9 +84,9 @@ The effect is exactly as if the following had been typed:
 Formulas defined in a model can also be used when specifying its [properties](../PropertySpecification/README.md).
 Unlike labels, formulas can be of any type, not just Boolean,
 and their names are written without quotation marks.
-Formulas cannot contain the parts of the language that are only allowed in updates
-(or, for primed variables, in [transition rewards](CostsAndRewards.md#successor-state)):
-[primed variables](ModulesAndCommands.md#primed-variables),
+A formula that refers to [primed variables](ModulesAndCommands.md#primed-variables) can only be used in updates
+and [transition rewards](CostsAndRewards.md#successor-state).
+Formulas cannot contain other parts of the language that are only allowed in updates:
 [probability distributions](ModulesAndCommands.md#distributions) (weighted sums or `unif([a..b])`)
 and [tuples](ModulesAndCommands.md#tuples).
 
