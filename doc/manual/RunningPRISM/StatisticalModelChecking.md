@@ -140,6 +140,6 @@ Statistical model checking can only be applied to `P` or `R` operators.
 It does not support nested properties, LTL formulas, [filters](../PropertySpecification/Filters.md),
 cumulative reward properties without a time bound, or discounted rewards for continuous-time models.
 
-The simulator also does not support every part of the PRISM modelling language. For example, it does not handle models with multiple initial states or with `system...endsystem` definitions.
+The simulator also does not support every part of the PRISM modelling language. For example, it does not handle models with multiple initial states.
 
 It is also worth pointing out that statistical model checking techniques are not well suited to models that exhibit nondeterminism, such as MDPs. This is because the techniques rely on generation of *random* paths, which are not well defined for an MDP. PRISM does allow statistical model checking to be performed on an MDP, but does so by simply resolving nondeterministic choices in a (uniformly) random fashion (and displaying a warning message). PTAs are not supported by the simulator.

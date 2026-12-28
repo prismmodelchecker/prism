@@ -1,0 +1,12 @@
+// c (which was a), once: 10*(0.5*1+0.5*2) + 0.2*5 + 1
+// RESULT: 17
+R{"renamed"}=? [ F x=3 ];
+
+// Expected totals h1 from x=1 (hidden b) and h2 from x=2 (hidden d):
+// h1 = 0.75*4 + 1 + 0.25*h2 and h2 = 0.5*4 + 2 + 0.5*h1, so h1=40/7 and h2=48/7
+// From x=0: 0.5*h1 + 0.5*h2
+// RESULT: 44/7
+R{"hidden"}=? [ F x=3 ];
+
+// RESULT: 0
+R{"old"}=? [ F x=3 ];

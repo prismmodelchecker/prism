@@ -33,6 +33,8 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import parser.EvaluateContext;
 import parser.EvaluateContextState;
@@ -102,6 +104,9 @@ public class Updater<Value> extends PrismComponent
 	protected BitSet globalVars;
 	// For real-time models, the guards over clock variables attached to (some) updates
 	protected Map<FactoredUpdate,Expression> clockGuards;
+	
+	// Composition of the modules specified by system...endsystem, if present (null if not)
+	protected SystemComposition systemComposition;
 
 	public Updater(ModulesFile modulesFile, VarList varList, Evaluator<Value> eval)
 	{
@@ -183,6 +188,9 @@ public class Updater<Value> extends PrismComponent
 		for (int i = 0; i < numModules; i++) {
 			commandUpdates[i] = new FactoredUpdate[modulesFile.getModule(i).getNumCommands()];
 		}
+		if (modulesFile.getSystemDefn() != null) {
+			systemComposition = SystemComposition.create(modulesFile.getSystemDefn(), modulesFile);
+		}
 	}
 
 	/**
@@ -227,6 +235,13 @@ public class Updater<Value> extends PrismComponent
 			calculateUpdatesForModule(i, state);
 		}
 		//System.out.println("updateLists: " + updateLists);
+
+		// If the composition of modules is specified with system...endsystem, these are combined differently
+		if (systemComposition != null) {
+			calculateTransitionsSystem(state, transitionList);
+			normaliseTransitionsDTMC(transitionList);
+			return;
+		}
 
 		// Add independent transitions for each (enabled) module to list
 		for (i = enabledModules[0].nextSetBit(0); i >= 0; i = enabledModules[0].nextSetBit(i + 1)) {
@@ -299,13 +314,7 @@ public class Updater<Value> extends PrismComponent
 			}
 		}
 		
-		// For a DTMC, we need to normalise across all transitions
-		// This is partly to handle "local nondeterminism"
-		// and also to handle any dubious trickery done by disabling probability checks
-		if (modelType == ModelType.DTMC) {
-			Value probSum = transitionList.getProbabilitySum();
-			transitionList.scaleProbabilitiesBy(eval.divide(eval.one(), probSum));
-		}
+		normaliseTransitionsDTMC(transitionList);
 	
 		// Check validity of the computed transitions
 		// (not needed currently)
@@ -315,6 +324,44 @@ public class Updater<Value> extends PrismComponent
 	}
 	
 	// Private helpers
+	
+	/**
+	 * For a DTMC, normalise across all transitions.
+	 * This is partly to handle "local nondeterminism"
+	 * and also to handle any dubious trickery done by disabling probability checks
+	 */
+	private void normaliseTransitionsDTMC(TransitionList<Value> transitionList)
+	{
+		if (modelType == ModelType.DTMC) {
+			Value probSum = transitionList.getProbabilitySum();
+			transitionList.scaleProbabilitiesBy(eval.divide(eval.one(), probSum));
+		}
+	}
+	
+	/**
+	 * Determine the set of outgoing transitions from state {@code state} and store in {@code transitionList},
+	 * for a model with system...endsystem, based on the available updates for each module/action (in updateLists).
+	 */
+	private void calculateTransitionsSystem(State state, TransitionList<Value> transitionList) throws PrismLangException
+	{
+		List<List<List<FactoredUpdate>>> available = systemComposition.compose(updateLists);
+		for (int j = 0; j < numSynchs + 1; j++) {
+			for (List<FactoredUpdate> updates : available.get(j)) {
+				// Unlabelled transitions (including hidden ones) are attributed to the (first) module
+				Command first = updates.get(0).getCommand();
+				int moduleOrActionIndex = j == 0 ? -(modulesFile.getModuleIndex(first.getParent().getName()) + 1) : j;
+				transitionList.add(createChoice(moduleOrActionIndex, updates, () -> "when synchronising on " + getSynchNames(updates), state));
+			}
+		}
+	}
+	
+	/**
+	 * Get the action(s) of some commands, as written in them, i.e., before any renaming or hiding.
+	 */
+	private static String getSynchNames(List<FactoredUpdate> updates)
+	{
+		return updates.stream().map(ups -> "\"" + ups.getCommand().getSynch() + "\"").distinct().collect(Collectors.joining(", "));
+	}
 	
 	/**
 	 * Check that no global variable is assigned by enabled commands of two different modules
@@ -353,6 +400,41 @@ public class Updater<Value> extends PrismComponent
 		}
 	}
 	
+	/**
+	 * Create a choice in which commands of one or more modules (at most one of each) occur together,
+	 * checking that there is no cyclic dependency between their updates, through primed variables,
+	 * and that no global variable is assigned by two of them.
+	 * @param moduleOrActionIndex Module/action for the choice, encoded as an integer (see Choice)
+	 * @param updates The (factored) updates of the commands
+	 * @param description What the commands are executed for, e.g. "when synchronising on ...", for error messages
+	 * @param state Global state
+	 */
+	private ChoiceListFlexi<Value> createChoice(int moduleOrActionIndex, List<FactoredUpdate> updates, Supplier<String> description, State state) throws PrismLangException
+	{
+		Expression primedVar = updates.size() > 1 ? FactoredUpdate.findCycle(updates) : null;
+		if (primedVar != null) {
+			throw new PrismLangException("Cyclic dependency between primed variables in updates " + description.get() + " in state " + state.toString(modulesFile), primedVar);
+		}
+		for (int v = globalVars.nextSetBit(0); v >= 0; v = globalVars.nextSetBit(v + 1)) {
+			FactoredUpdate first = null;
+			for (FactoredUpdate ups : updates) {
+				if (ups.getRoot().getAssigned().get(v)) {
+					if (first != null) {
+						String s = "Global variable \"" + varList.getName(v) + "\" is modified by both modules \"" + first.getCommand().getParent().getName() + "\" and \"" + ups.getCommand().getParent().getName() + "\"";
+						s += " " + description.get() + " in state " + state.toString(modulesFile);
+						throw new PrismLangException(s, ups.getCommand());
+					}
+					first = ups;
+				}
+			}
+		}
+		ChoiceListFlexi<Value> ch = processUpdatesAndCreateNewChoice(moduleOrActionIndex, updates.get(0), state);
+		for (int i = 1; i < updates.size(); i++) {
+			processUpdatesAndAddToProduct(updates.get(i), state, ch);
+		}
+		return ch;
+	}
+
 	/**
 	 * Determine the enabled updates for the 'm'th module from (global) state 'state'.
 	 * Update information in updateLists, enabledSynchs and enabledModules.

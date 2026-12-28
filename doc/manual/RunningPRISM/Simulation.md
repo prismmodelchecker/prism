@@ -77,7 +77,7 @@ prism poll2.prism -simpath 10 stdout
 [`poll2.prism`](../files/poll2.prism) is a CTMC model of a simple polling system (also shown, with a diagram, in "[Explicit model files](../Reference/ExplicitModelFiles.md#poll2)").
 
 This shows the sequence of states in the path, i.e., the values of the variables in each state. In the example above, there are 4 variables: `s`, `a`, `s1` and `s2`.
-The first three columns show the type of transition taken to reach that state, its index within the path (starting from 0) and the time at which it was entered. The latter is only shown for continuous time models. The type of the transition is written as `[act]` if action label `act` was taken, and as `module1` if the module named `module1` takes an unlabelled transition.
+The first three columns show the type of transition taken to reach that state, its index within the path (starting from 0) and the time at which it was entered. The latter is only shown for continuous time models. The type of the transition is written as `[act]` if action label `act` was taken, and as `module1` if the module named `module1` takes an unlabelled transition (or, for a synchronisation that is [hidden](../ThePRISMLanguage/CompositionAndSynchronisation.md#process-algebra-operators), is the first module involved).
 
 Further options can also be appended to the first parameter. For example, option `probs=true` also displays the probability/rate associated with each transition. For example:
 

@@ -1,6 +1,5 @@
 // A cycle between primed variables in synchronising commands of different modules
-// is found by the symbolic engines also when the commands only synchronise after
-// renaming (the explicit engine does not support system...endsystem).
+// is also found when the commands only synchronise after renaming.
 
 dtmc
 

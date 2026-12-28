@@ -1,3 +1,5 @@
+-ex -const together=false
+-ex -const together=true
 -m -const together=false
 -m -const together=true
 -s -const together=true

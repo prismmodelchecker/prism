@@ -1,0 +1,5 @@
+// RESULT: 7
+filter(count, true, true);
+
+// RESULT: 0.7
+Pmax=? [ F "correct" ];

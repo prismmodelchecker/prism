@@ -1,0 +1,11 @@
+// RESULT: 0.5
+P=? [ F x=2 ];
+
+// RESULT: 0.5
+R{"a"}=? [ C<=2 ];
+
+// RESULT: 10
+R{"b"}=? [ C<=2 ];
+
+// RESULT: 4
+filter(count, true, true);

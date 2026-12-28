@@ -1,0 +1,11 @@
+// RESULT: 5
+filter(count, true, true);
+
+// RESULT: true
+E [ F x=2 & y=1 ];
+
+// RESULT: true
+E [ F x=1 & y=0 ];
+
+// RESULT: false
+E [ F x=0 & y=1 ];

@@ -1099,7 +1099,7 @@ public class ModulesFile extends ASTElement implements ModelInfo, RewardGenerato
 		SystemDefn defaultSystemDefn = getSystemDefn();
 		if (defaultSystemDefn != null) {
 			defaultSystemDefn.getSynchs(synchs, this);
-			unlabelled |= defaultSystemDefn.containsSystemHide();
+			unlabelled |= defaultSystemDefn.containsSystemHide(this);
 		}
 
 		// Put all synchronising actions in the action list

@@ -1,5 +1,5 @@
-// Global variables assigned in synchronising commands, with system...endsystem
-// (not supported by the explicit engine). M1 and M2 are interleaved, so both
+// Global variables assigned in synchronising commands, with system...endsystem.
+// M1 and M2 are interleaved, so both
 // can assign g when synchronising (after renaming) with M3, which reads it.
 
 dtmc

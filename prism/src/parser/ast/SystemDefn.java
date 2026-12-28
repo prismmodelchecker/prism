@@ -81,9 +81,9 @@ public abstract class SystemDefn extends ASTElement
 	public abstract void getSynchs(List<String> v, ModulesFile modulesFile);
 
 	/**
-	 * Returns true if this SystemDefn contains a SystemHide.
+	 * Returns true if this SystemDefn contains a SystemHide (recursively, including descent into references).
 	 */
-	public boolean containsSystemHide()
+	public boolean containsSystemHide(ModulesFile modulesFile)
 	{
 		try {
 			this.accept(new ASTTraverse()
@@ -91,6 +91,14 @@ public abstract class SystemDefn extends ASTElement
 				public void visitPre(SystemHide e) throws PrismLangException
 				{
 					throw new PrismLangException("Found one");
+				}
+
+				public void visitPre(SystemReference e) throws PrismLangException
+				{
+					SystemDefn ref = modulesFile.getSystemDefnByName(e.getName());
+					if (ref != null) {
+						ref.accept(this);
+					}
 				}
 			});
 		} catch (PrismLangException e) {

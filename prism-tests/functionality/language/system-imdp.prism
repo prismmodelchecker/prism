@@ -1,0 +1,21 @@
+// Hiding and renaming in system...endsystem, for an IMDP.
+// The a of M1 synchronises, as b, with the b of M2, when y becomes 1. The c of M2 is hidden.
+
+mdp
+
+module M1
+	x : [0..2] init 0;
+
+	[a] x=0 -> [0.4,0.6]:(x'=1) + [0.3,0.7]:(x'=2);
+	[] x>0 -> true;
+endmodule
+
+module M2
+	y : [0..2] init 0;
+
+	[b] y<2 -> (y'=1);
+	[c] y=0 -> (y'=2);
+	[] y=2 -> true;
+endmodule
+
+system M1{a<-b} || M2/{c} endsystem

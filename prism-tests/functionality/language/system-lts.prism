@@ -1,0 +1,20 @@
+// Hiding and renaming in system...endsystem, for an LTS (auto-detected, as there are no probabilities).
+// The a of M1 synchronises, as c, with the c of M2. The b of M1 is hidden.
+// (x,y) goes from (0,0) to (1,1), then x can change to 2, and y to 0, in either order.
+// The c of M2 is then blocked.
+
+module M1
+	x : [0..2] init 0;
+
+	[a] x=0 -> (x'=1);
+	[b] x=1 -> (x'=2);
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[c] y=0 -> (y'=1);
+	[d] y=1 -> (y'=0);
+endmodule
+
+system M1{a<-c}/{b} || M2 endsystem

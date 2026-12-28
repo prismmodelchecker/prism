@@ -1,5 +1,5 @@
 // Errors in updates are only reported if they occur in a reachable state, for models
-// with system...endsystem too (symbolic engines only), here with renaming.
+// with system...endsystem too, here with renaming.
 // The overflow at x=3 is blocked by synchronisation with M2 unless CASE=2.
 // The probabilities at x=0 do not sum to one if CASE=3.
 

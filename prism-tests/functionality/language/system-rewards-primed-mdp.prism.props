@@ -1,0 +1,19 @@
+// From x=0, either c (which was a), or the hidden d
+
+// c: 10*(0.5*1+0.5*2) + 0.2*5 + 1. The hidden d: 0
+// RESULT: 17
+R{"renamed"}max=? [ F x>=2 ];
+
+// RESULT: 0
+R{"renamed"}min=? [ F x>=2 ];
+
+// From x=1, the hidden b: 0.75*4 + 1 = 4
+// From x=0, the hidden d: 0.5*4 + 0.5*4 = 4. c: 0.5*4 = 2
+// RESULT: 4
+R{"hidden"}max=? [ F x>=2 ];
+
+// RESULT: 2
+R{"hidden"}min=? [ F x>=2 ];
+
+// RESULT: 0
+R{"old"}max=? [ F x>=2 ];

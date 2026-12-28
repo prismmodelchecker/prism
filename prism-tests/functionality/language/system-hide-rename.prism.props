@@ -1,0 +1,28 @@
+// RESULT: 7
+filter(count, true, true);
+
+// One for the first a, then 2 expected for b (renamed to a)
+// RESULT: 3
+R{"a"}max=? [ F x=3 ];
+
+// RESULT: 3
+R{"a"}min=? [ F x=3 ];
+
+// Never, after renaming
+// RESULT: 0
+R{"b"}max=? [ F x=3 ];
+
+// Only the c of M2, which is optional
+// RESULT: 0
+R{"c"}min=? [ F x=3 ];
+
+// The c of M2 can happen in step 3, or in step 4 if b does not change x at first
+// RESULT: 0.75
+R{"c"}max=? [ C<=4 ];
+
+// The hidden c of M1
+// RESULT: 1
+R{"unlabelled"}max=? [ F x=3 ];
+
+// RESULT: 1
+R{"unlabelled"}min=? [ F x=3 ];

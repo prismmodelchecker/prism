@@ -1,0 +1,48 @@
+// DTMC version of system-rewards-primed-mdp.prism: transition rewards for hidden and
+// renamed actions in system...endsystem, including rewards that depend on the successor state.
+// Reward items match the action after hiding and renaming. For M1:
+// * a is renamed to c, so matches [c], not [a] (and synchronises with the c of M2)
+// * b is hidden, so matches [], not [b]
+// * d is renamed to e, which is then hidden, so matches [], not [d] or [e]
+
+dtmc
+
+module M1
+	x : [0..3] init 0;
+
+	[a] x=0 -> 0.5:(x'=1) + 0.5:(x'=2);
+	[b] x=1 -> 0.25:(x'=2) + 0.75:(x'=3);
+	[d] x=2 -> 0.5:(x'=1) + 0.5:(x'=3);
+	[] x=3 -> true;
+endmodule
+
+module M2
+	y : [0..1] init 0;
+
+	[c] true -> 0.2:(y'=1) + 0.8:(y'=0);
+endmodule
+
+system (M1{a<-c,d<-e})/{b,e} |[c]| M2 endsystem
+
+rewards "renamed"
+	[c] true : 10*x';
+	[c] y'=1 : 5;
+	[c] true : 1;
+endrewards
+
+rewards "hidden"
+	[] x'=3 : 4;
+	[] true : x;
+endrewards
+
+// Old names: never matched
+rewards "old"
+	[a] true : 1+x';
+	[b] true : 1+x';
+	[d] true : 1+x';
+	[e] true : 1+x';
+	[a] true : 1;
+	[b] true : 1;
+	[d] true : 1;
+	[e] true : 1;
+endrewards

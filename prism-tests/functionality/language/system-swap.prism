@@ -1,0 +1,23 @@
+// Renaming in system...endsystem is simultaneous, so actions can be swapped
+
+dtmc
+
+module M1
+	x : [0..2] init 0;
+
+	[a] x=0 -> (x'=1);
+	[b] x=1 -> (x'=2);
+	[] x=2 -> true;
+endmodule
+
+module M2
+	y : [0..2] init 0;
+
+	[b] y=0 -> 0.5:(y'=0) + 0.5:(y'=1);
+	[a] y=1 -> (y'=2);
+endmodule
+
+system M1{a<-b,b<-a} || M2 endsystem
+
+rewards "a" [a] true : 1; endrewards
+rewards "b" [b] true : 10; endrewards

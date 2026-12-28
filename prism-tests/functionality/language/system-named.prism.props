@@ -1,0 +1,12 @@
+// The first req is by P1 at rate 2*2=4 or by P2 at rate 1*2=2
+// RESULT: 2/3
+P=? [ p2=0 U p1=1 ];
+
+// RESULT: 1/6
+R{"time"}=? [ F s=1 ];
+
+// RESULT: 2
+R{"req"}=? [ F p1=2 & p2=2 ];
+
+// RESULT: 2
+R{"tick"}=? [ F p1=2 & p2=2 ];

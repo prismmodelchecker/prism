@@ -1,0 +1,29 @@
+// Hiding and renaming of actions in system...endsystem, including rewards.
+// M1 does b, renamed to a, or a itself, synchronising with each a of M2. The c of M1
+// is hidden, so M2 cannot synchronise with it, and does its own c independently.
+
+mdp
+
+module M1
+	x : [0..3] init 0;
+
+	[a] x=0 -> (x'=1);
+	[b] x=1 -> 0.5:(x'=1) + 0.5:(x'=2);
+	[c] x=2 -> (x'=3);
+endmodule
+
+module M2
+	y : [0..2] init 0;
+
+	[a] y<2 & x<2 -> (y'=min(2,y+1));
+	[a] y=2 -> true;
+	[c] y=2 & x=2 -> (y'=0);
+endmodule
+
+system (M1{b<-a})/{c} || M2 endsystem
+
+// Rewards are for the actions after hiding and renaming
+rewards "a" [a] true : 1; endrewards
+rewards "b" [b] true : 1; endrewards
+rewards "c" [c] true : 1; endrewards
+rewards "unlabelled" [] true : 1; endrewards

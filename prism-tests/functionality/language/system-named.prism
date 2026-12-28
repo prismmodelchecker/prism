@@ -1,0 +1,42 @@
+// Named system...endsystem blocks, referred to in others, with nested operators.
+// P1 and P2 take turns to synchronise (on req) with Server, which ignores their own
+// steps (on work). L does the steps of P1 and P2 called tick after renaming.
+
+ctmc
+
+module P1
+	p1 : [0..2] init 0;
+
+	[req] p1=0 -> 2:(p1'=1);
+	[work] p1=1 -> 3:(p1'=2);
+endmodule
+
+module P2
+	p2 : [0..2] init 0;
+
+	[req] p2=0 -> 1:(p2'=1);
+	[work] p2=1 -> 1:(p2'=2);
+endmodule
+
+module Server
+	s : [0..2] init 0;
+
+	[req] s<2 -> 2:(s'=s+1);
+	[work] s=2 -> 1:(s'=0);
+endmodule
+
+module L
+	l : [0..1] init 0;
+
+	[tick] true -> 1:(l'=1-l);
+endmodule
+
+system "procs" P1 ||| P2 endsystem
+
+system "server" "procs" |[req]| (Server/{work}) endsystem
+
+system ("server"{work<-tick}) |[tick]| L endsystem
+
+rewards "time" true : 1; endrewards
+rewards "req" [req] true : 1; endrewards
+rewards "tick" [tick] true : 1; endrewards

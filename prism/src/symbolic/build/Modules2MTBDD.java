@@ -1205,7 +1205,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 	 * (see {@link ErrorStates.Source#approximate}) and a state gives no error, then it does not have one.
 	 * For others, up to {@link #MAX_ERROR_STATES_CHECKED} states are tried;
 	 * if none gives an error, the error recorded during translation is reported
-	 * (as it is if explicit exploration is not possible, i.e., for system...endsystem).
+	 * (as it is for system...endsystem, where explicit exploration is not used).
 	 * <br>[ REFS: <i>none</i>, DEREFS: <i>none</i> ]
 	 * @param reach BDD of the reachable states
 	 */
@@ -1218,7 +1218,7 @@ public class Modules2MTBDD extends PrismNativeComponent
 		}
 		JDDNode first = null;
 		try {
-			// (explicit exploration does not support system...endsystem: then just report the recorded error)
+			// (explicit exploration is not used for system...endsystem: then just report the recorded error)
 			ModulesFileModelGenerator<Double> modelGen = null;
 			if (modulesFile.getSystemDefn() == null) {
 				modelGen = ModulesFileModelGenerator.createForDoubles((ModulesFile) modulesFile.deepCopy(), this);

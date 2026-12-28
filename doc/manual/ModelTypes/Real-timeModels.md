@@ -126,6 +126,7 @@ The choice of engine affects the models that can be analysed, as well as the [pr
 For the stochastic games and backwards reachability engines:
 
 - The model must have a single initial state (i.e., the `init...endinit` construct is not permitted).
+- The `system...endsystem` construct is not permitted.
 - Only `Pmin=?` and `Pmax=?` queries are supported (not, e.g., `P>=0.9`); reward properties are not supported.
 - Filters and the `"init"` and `"deadlock"` labels cannot be used in properties.
 - Errors for commands that cannot be [synchronised](../ThePRISMLanguage/CompositionAndSynchronisation.md#synchronisation)

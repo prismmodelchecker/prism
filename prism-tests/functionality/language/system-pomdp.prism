@@ -1,0 +1,25 @@
+// Hiding and renaming in system...endsystem, for a POMDP.
+// The toss of M1 synchronises, as start, with M2, and is then hidden. The result (x) cannot be
+// observed, so M2, whose action g1 is renamed, can only guess it correctly with probability 0.7.
+
+pomdp
+
+observables g endobservables
+observable "correct" = (g=2 & x=1) | (g=3 & x=2);
+
+module M1
+	x : [0..2] init 0;
+
+	[toss] x=0 -> 0.3:(x'=1) + 0.7:(x'=2);
+endmodule
+
+module M2
+	g : [0..3] init 0;
+
+	[start] g=0 -> (g'=1);
+	[g1] g=1 -> (g'=2);
+	[g2] g=1 -> (g'=3);
+	[] g>1 -> true;
+endmodule
+
+system (M1{toss<-start} || M2{g1<-one})/{start} endsystem

@@ -249,9 +249,9 @@ public class ModulesFileModelGenerator<Value> implements ModelGenerator<Value>, 
 			evalInt = eval.createIntervalEvaluator();
 		}
 		
-		// No support for system...endsystem yet
-		if (modulesFile.getSystemDefn() != null) {
-			throw new PrismNotSupportedException("The system...endsystem construct is not currently supported");
+		// No support for system...endsystem for real-time models
+		if (modulesFile.getSystemDefn() != null && modulesFile.getModelType().realTime()) {
+			throw new PrismNotSupportedException("The system...endsystem construct is not currently supported for " + modulesFile.getModelType() + "s");
 		}
 		
 		// Store basic model info

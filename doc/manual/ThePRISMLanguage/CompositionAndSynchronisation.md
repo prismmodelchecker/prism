@@ -262,3 +262,5 @@ PRISM implicitly assumes an expression of the form `M1 || M2 || ...` containing 
 For a formal definition of these operators and the resulting transitions,
 see the [semantics reference](../Reference/PRISMModelSemantics.md#system-composition).
 
+For [PTAs](../ModelTypes/Real-timeModels.md), the `system ... endsystem` construct is only supported by the digital clocks engine.
+
