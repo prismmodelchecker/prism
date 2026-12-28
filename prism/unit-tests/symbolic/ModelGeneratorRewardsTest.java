@@ -16,6 +16,7 @@ import parser.State;
 import parser.ast.DeclarationInt;
 import parser.ast.DeclarationType;
 import parser.ast.Expression;
+import parser.ast.ModulesFile;
 import parser.ast.PropertiesFile;
 import parser.type.Type;
 import parser.type.TypeInt;
@@ -25,10 +26,10 @@ import prism.Prism;
 import prism.PrismDevNullLog;
 import prism.PrismException;
 import prism.RewardGenerator;
+import simulator.ModulesFileModelGenerator;
 
 /**
- * Tests for negative rewards from a {@link ModelGenerator}: these are allowed
- * when building the model, and only an error for properties that accumulate rewards.
+ * Tests for rewards from a {@link ModelGenerator}, in all engines.
  */
 public class ModelGeneratorRewardsTest
 {
@@ -165,6 +166,98 @@ public class ModelGeneratorRewardsTest
 		prism.loadModelGenerator(new TestGenerator());
 		PropertiesFile propertiesFile = prism.parsePropertiesString(property);
 		return ((Number) prism.modelCheck(propertiesFile, propertiesFile.getPropertyObject(0)).getResult()).doubleValue();
+	}
+
+	/**
+	 * Check a property for a PRISM model, in all engines, both directly and via a model generator.
+	 */
+	private void checkAll(double expected, String model, String property) throws PrismException
+	{
+		ModulesFile modulesFile = prism.parseModelString(model);
+		PropertiesFile propertiesFile = prism.parsePropertiesString(modulesFile, property);
+		for (int engine : new int[] { Prism.EXPLICIT, Prism.MTBDD, Prism.SPARSE, Prism.HYBRID }) {
+			prism.setEngine(engine);
+			for (boolean gen : new boolean[] { false, true }) {
+				if (gen) {
+					prism.loadModelGenerator(ModulesFileModelGenerator.create(modulesFile, prism));
+				} else {
+					prism.loadPRISMModel(modulesFile);
+				}
+				double res = ((Number) prism.modelCheck(propertiesFile, propertiesFile.getPropertyObject(0)).getResult()).doubleValue();
+				assertEquals(expected, res, 1e-6, "engine " + engine + (gen ? ", generator: " : ": ") + model);
+			}
+		}
+	}
+
+	/**
+	 * Transitions with the same source and target: rewards are not counted twice
+	 * within a choice and, for Markov chains, are averaged over actions.
+	 */
+	@Test
+	public void duplicateTransitions() throws PrismException
+	{
+		String vars = "module m s:[0..2] init 0; ";
+		String rewards = "endmodule rewards [a] true : 1; [b] true : 3; endrewards";
+		String loop = "[c] s>0 -> true; [b] false -> true; ";
+		// Same choice
+		checkAll(1, "dtmc " + vars + "[a] s=0 -> 1/2:(s'=1) + 1/2:(s'=1); " + loop + rewards, "R=? [ C<=1 ]");
+		checkAll(1, "dtmc " + vars + "[a] s=0 -> 1/4:(s'=1) + 1/2:(s'=2) + 1/4:(s'=1); " + loop + rewards, "R=? [ C<=1 ]");
+		checkAll(1, "ctmc " + vars + "[a] s=0 -> 2:(s'=1) + 3:(s'=1); " + loop + rewards, "R=? [ F s=1 ]");
+		String mdp = "mdp " + vars + "[a] s=0 -> 1/2:(s'=1) + 1/2:(s'=1); [b] s=0 -> 1/2:(s'=1) + 1/2:(s'=1); " + loop + rewards;
+		checkAll(1, mdp, "Rmin=? [ C<=1 ]");
+		checkAll(3, mdp, "Rmax=? [ C<=1 ]");
+		// Different choices (for Markov chains, the average, weighted by probability/rate)
+		checkAll(2, "dtmc " + vars + "[a] s=0 -> (s'=1); [b] s=0 -> (s'=1); " + loop + rewards, "R=? [ C<=1 ]");
+		checkAll(2.5, "ctmc " + vars + "[a] s=0 -> 1:(s'=1); [b] s=0 -> 3:(s'=1); " + loop + rewards, "R=? [ F s=1 ]");
+		checkAll(2.5, "ctmc " + vars + "[a] s=0 -> 1:(s'=1); [b] s=0 -> 1:(s'=1) + 2:(s'=1); " + loop + rewards, "R=? [ F s=1 ]");
+	}
+
+	/**
+	 * Transitions in the same choice of a Markov chain can have different actions.
+	 */
+	@Test
+	public void differentActions() throws PrismException
+	{
+		for (int engine : new int[] { Prism.EXPLICIT, Prism.MTBDD, Prism.SPARSE, Prism.HYBRID }) {
+			for (boolean sameTarget : new boolean[] { false, true }) {
+				prism.setEngine(engine);
+				prism.loadModelGenerator(new TestGenerator()
+				{
+					@Override
+					public int getNumTransitions(int i)
+					{
+						return 2;
+					}
+
+					@Override
+					public Object getTransitionAction(int i, int offset)
+					{
+						return offset == 0 ? "a" : "b";
+					}
+
+					@Override
+					public Double getTransitionProbability(int i, int offset)
+					{
+						return offset == 0 ? 0.25 : 0.75;
+					}
+
+					@Override
+					public State computeTransitionTarget(int i, int offset)
+					{
+						return new State(1).setValue(0, sameTarget || offset == 0 ? 2 : 1);
+					}
+
+					@Override
+					public Double getStateActionReward(int r, State state, Object action, boolean allowNegative)
+					{
+						return r == 0 ? 0.0 : "a".equals(action) ? 1.0 : 3.0;
+					}
+				});
+				PropertiesFile propertiesFile = prism.parsePropertiesString("R{\"trans\"}=? [ C<=1 ]");
+				double res = ((Number) prism.modelCheck(propertiesFile, propertiesFile.getPropertyObject(0)).getResult()).doubleValue();
+				assertEquals(2.5, res, 1e-6, "engine " + engine + ", same target: " + sameTarget);
+			}
+		}
 	}
 
 	@Test

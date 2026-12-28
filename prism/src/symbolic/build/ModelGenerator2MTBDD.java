@@ -26,7 +26,9 @@
 
 package symbolic.build;
 
+import java.util.HashMap;
 import java.util.LinkedList;
+import java.util.Map;
 import java.util.Vector;
 
 import jdd.JDD;
@@ -304,12 +306,19 @@ public class ModelGenerator2MTBDD extends PrismNativeComponent
 				msg += ". Maximum is currently hard-coded at " + maxNumChoices;
 				throw new PrismException(msg);
 			}
+			// Total probability/rate and transition rewards, for each successor, so far
+			// (for this choice or, for dtmcs/ctmcs, this state)
+			Map<State, double[]> succInfo = new HashMap<>();
 			for (int i = 0; i < nc; i++) {
-				Object o = modelGen.getChoiceAction(i);
-				String a = o == null ? null : o.toString();
+				if (modelType == ModelType.MDP) {
+					succInfo.clear();
+				}
 				// Look at each transition in the choice
 				int nt = modelGen.getNumTransitions(i);
 				for (int j = 0; j < nt; j++) {
+					// (for dtmcs/ctmcs, actions can differ within a choice)
+					Object o = modelGen.getTransitionAction(i, j);
+					String a = o == null ? null : o.toString();
 					State stateNew = modelGen.computeTransitionTarget(i, j);
 					double d = modelGen.getTransitionProbability(i, j);
 					JDDNode ddStateNew = encodeState(stateNew, varDDRowVars);
@@ -361,9 +370,24 @@ public class ModelGenerator2MTBDD extends PrismNativeComponent
 					}
 
 					// Add action rewards (negative ones are allowed here, but checked for later, if needed by a property)
-					for (int r = 0; r < numRewardStructs; r++) {
-						double tr = rewardGen.getStateActionReward(r, state, o, true);
-						transRewardsArray[r] = JDD.Apply(JDD.PLUS, transRewardsArray[r], JDD.Apply(JDD.TIMES, JDD.Constant(tr), elem.copy()));
+					// If there are several transitions to the same successor, these become a single one,
+					// whose reward is the average, weighted by probability/rate
+					if (numRewardStructs > 0) {
+						double[] info = succInfo.computeIfAbsent(stateNew, st -> new double[numRewardStructs + 1]);
+						double dOld = info[numRewardStructs];
+						double dNew = dOld + d;
+						info[numRewardStructs] = dNew;
+						for (int r = 0; r < numRewardStructs; r++) {
+							double tr = rewardGen.getStateActionReward(r, state, o, true);
+							if (dOld > 0 && tr != info[r]) {
+								tr = (dOld * info[r] + d * tr) / dNew;
+							}
+							// Add the change in the reward
+							if (tr != info[r]) {
+								transRewardsArray[r] = JDD.Apply(JDD.PLUS, transRewardsArray[r], JDD.Apply(JDD.TIMES, JDD.Constant(tr - info[r]), elem.copy()));
+								info[r] = tr;
+							}
+						}
 					}
 					
 					// deref element dd
