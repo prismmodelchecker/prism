@@ -1429,15 +1429,23 @@ public class Modules2MTBDD extends PrismNativeComponent
 		trans = sysDDs.ind.trans.copy();
 		for (j = 0; j < n; j++) {
 			transRewards[j] = sysDDs.ind.rewards[j];
+			if (modelType != ModelType.MDP) {
+				transRewards[j] = JDD.Times(transRewards[j], sysDDs.ind.trans.copy());
+			}
 		}
 		for (i = 0; i < numSynchs; i++) {
 			trans = JDD.Apply(JDD.PLUS, trans, sysDDs.synchs[i].trans.copy());
 			for (j = 0; j < n; j++) {
-				transRewards[j] = JDD.Apply(JDD.PLUS, transRewards[j], sysDDs.synchs[i].rewards[j]);
+				tmp = sysDDs.synchs[i].rewards[j];
+				if (modelType != ModelType.MDP) {
+					tmp = JDD.Times(tmp, sysDDs.synchs[i].trans.copy());
+				}
+				transRewards[j] = JDD.Apply(JDD.PLUS, transRewards[j], tmp);
 			}
 		}
 		// For D/CTMCs, final rewards are scaled by dividing by total prob/rate for each transition
-		// (when individual transition rewards are computed, they are multiplied by individual probs/rates).
+		// (when combining the rewards for each action above, they are multiplied by individual probs/rates;
+		// this is not done for each reward item, since, due to round-off, items that cancel out might then not do so).
 		// Need to do this (for D/CTMCs) because transition prob/rate can be the sum of values from
 		// several different actions; this gives us the "expected" reward for each transition.
 		// (Note, for MDPs, nondeterministic choices are always kept separate so this never occurs.)
@@ -3275,12 +3283,8 @@ public class Modules2MTBDD extends PrismNativeComponent
 					}
 					errorStates.add(errs, EXPRESSION_ERROR, rs.getRewardStructItem(i));
 					// identify corresponding transitions
-					// (for dtmcs/ctmcs, keep actual values - need to weight rewards; for mdps just store 0/1)
-					if (modelType == ModelType.MDP) {
-						item = JDD.GreaterThan(compDDs.trans.copy(), 0);
-					} else {
-						item = compDDs.trans.copy();
-					}
+					// (just 0/1; for dtmcs/ctmcs, rewards are weighted by prob/rate later, when combining actions)
+					item = JDD.GreaterThan(compDDs.trans.copy(), 0);
 					// restrict to relevant states
 					item = JDD.Times(item, states);
 					// multiply by reward values
