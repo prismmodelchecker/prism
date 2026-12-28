@@ -467,7 +467,7 @@ public abstract class DefinedConstant<T>
 		public BigRational getValue(int j)
 		{
 			BigRational rl = (BigRational)low;
-			BigRational rs = (BigRational)low;
+			BigRational rs = (BigRational)step;
 			BigRational rv;
 			// rv = rl + j*rs
 			rv = rl.add(rs.multiply(j));
