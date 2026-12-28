@@ -2034,7 +2034,7 @@ public class PrismCL implements PrismModelListener
 		exportStratOptions = new StrategyExportOptions();
 		exportStratTasks.add(new Pair<>(exportStratFilename, exportStratOptions));
 		prism.setGenStrat(true);
-		ModelExportOptions inducedModelOptions = null;
+		ModelExportOptions inducedModelOptions = new ModelExportOptions();
 		// Default strategy export type is based on filename extension
 		if (ext.equals("tra") || ext.equals("pexp") || ext.equals("umb") || ext.equals("umbt")) {
 			exportStratOptions.setType(StrategyExportOptions.StrategyExportType.INDUCED_MODEL);
@@ -2049,10 +2049,8 @@ public class PrismCL implements PrismModelListener
 		// Process options
 		pendingExportOptions = new ModelExportOptions();
 		parse.run();
-		if (inducedModelOptions != null) {
-			inducedModelOptions.apply(pendingExportOptions);
-			exportStratOptions.setInducedModelExportOptions(inducedModelOptions);
-		}
+		inducedModelOptions.apply(pendingExportOptions);
+		exportStratOptions.setInducedModelExportOptions(inducedModelOptions);
 	}
 
 	// print command line arguments

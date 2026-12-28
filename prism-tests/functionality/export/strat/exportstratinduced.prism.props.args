@@ -3,3 +3,5 @@
 -ex -exportstrat exportstratinduced.prism.props.restrict.pexp:type=induced,mode=restrict
 -ex -exportstrat exportstratinduced.prism.props.reach.tra:type=induced,reach=true
 -ex -exportstrat exportstratinduced.prism.props.reduce.norew.pexp:type=induced,mode=reduce,rewards=false
+-ex -exportstrat exportstratinduced.prism.props.reduce.norew.txt:type=induced,mode=reduce,rewards=false
+-ex -exportstrat exportstratinduced.prism.props.reduce.drn.txt:type=induced,mode=reduce,format=drn

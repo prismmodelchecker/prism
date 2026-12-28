@@ -1,0 +1,29 @@
+// Exported by prism
+// Original model type: DTMC
+@type: DTMC
+@parameters
+
+@reward_models
+energy
+@nr_states
+5
+@nr_choices
+5
+@model
+state 0 [2.3] init
+	action 0 [0]
+		0 : 0.4
+		1 : 0.6
+state 1 [2.3] hazard
+	action 0 [0]
+		2 : 0.5
+		3 : 0.5
+state 2 [0.1] goal2
+	action 0 [3.5]
+		2 : 1
+state 3 [2.3]
+	action 0 [0]
+		4 : 1
+state 4 [2.3] goal1
+	action 0 [0]
+		3 : 1
