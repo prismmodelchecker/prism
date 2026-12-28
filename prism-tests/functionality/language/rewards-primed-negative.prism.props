@@ -1,17 +1,20 @@
-// RESULT: Error:negative (-1.0)
+// RESULT: Error:negative,(-1.0)
 R{"choice"}max=? [ C<=1 ];
 
-// RESULT: Error:negative (-1.0)
+// RESULT: Error:negative,(-1.0)
 R{"choice"}max=? [ F x>0 ];
 
-// RESULT: Error:negative (-1.0)
+// RESULT: Error:negative,(-1.0)
 multi(R{"choice"}max=? [ C ], P>=0.1 [ F x=1 ]);
 
-// RESULT: Error:negative (-1.0)
+// RESULT: 1.5
 R{"succ"}max=? [ C<=1 ];
 
-// RESULT: Error:negative (-1.0)
+// RESULT: 1.5
 R{"succ"}max=? [ F x>0 ];
 
-// RESULT: Error:negative (-1.0)
+// RESULT: 1.5
 multi(R{"succ"}max=? [ C ], P>=0.1 [ F x=1 ]);
+
+// RESULT: Error:negative,(-3.0),(0)->(2)
+R{"both"}max=? [ F x>0 ];

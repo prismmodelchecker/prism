@@ -1,8 +1,8 @@
 // RESULT (CASE=1): 3
 // RESULT (CASE=2): 3
 // RESULT (CASE=3): 3
-// RESULT (CASE=4): Error:Reward structure is negative (-2.0) in state (x=2,z=0)
-// RESULT (CASE=5): Error:Reward structure is negative (-2.0) in state (x=2,z=0)
+// RESULT (CASE=4): Error:negative,(-1.0),(x=2,z=0)
+// RESULT (CASE=5): Error:negative,(-2.0),(x=2,z=0)
 Rmax=? [ F x=3 ];
 
 // RESULT (CASE=1): 1

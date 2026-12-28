@@ -1,0 +1,32 @@
+// Reward items can be negative if the total for each state and transition is not
+
+dtmc
+
+module M
+
+	x:[0..2] init 0;
+
+	[a] x=0 -> 0.5:(x'=1) + 0.5:(x'=2);
+	[b] x=1 -> (x'=0);
+	[c] x=2 -> true;
+
+endmodule
+
+// Transition totals 5 and 4
+rewards "succ"
+	[a] true : 5;
+	[a] x'=2 : -1;
+endrewards
+
+// Transition totals 5 and -1
+rewards "negative"
+	[a] true : 5;
+	[a] x'=2 : -6;
+endrewards
+
+rewards "items"
+	x=0 : 2;
+	x=0 : -1;
+	[a] true : -1;
+	[a] true : 2;
+endrewards

@@ -14,7 +14,9 @@ import org.junit.jupiter.api.Test;
 import explicit.CTMDPSimple;
 import explicit.DTMCSimple;
 import explicit.Distribution;
+import explicit.LTSSimple;
 import explicit.MDPSimple;
+import explicit.ModelExplicit;
 import explicit.STPGModelChecker;
 import explicit.STPGSimple;
 import prism.Evaluator;
@@ -32,9 +34,19 @@ public class ConstructRewardsTransitionSuccTest
 {
 	private static final Prism prism = new Prism(new PrismDevNullLog());
 
-	/** Reward for all transitions from state 0: 6 to state 1, 2 to state 2 (whatever the action) */
-	private static final RewardGenerator<Double> rewardGen = new RewardGenerator<>()
+	/**
+	 * Reward for all transitions from state 0: 6 to state 1, 2 to state 2 (whatever the action),
+	 * plus a (possibly zero) state-action reward.
+	 */
+	private static class TestRewardGenerator implements RewardGenerator<Double>
 	{
+		private final double rewSA;
+
+		TestRewardGenerator(double rewSA)
+		{
+			this.rewSA = rewSA;
+		}
+
 		@Override
 		public List<String> getRewardStructNames()
 		{
@@ -44,7 +56,7 @@ public class ConstructRewardsTransitionSuccTest
 		@Override
 		public boolean rewardStructHasTransitionRewards(int r)
 		{
-			return false;
+			return rewSA != 0.0;
 		}
 
 		@Override
@@ -66,11 +78,22 @@ public class ConstructRewardsTransitionSuccTest
 		}
 
 		@Override
+		public Double getStateActionReward(int r, int s, Object action, boolean allowNegative) throws PrismException
+		{
+			if (!allowNegative && rewSA < 0) {
+				throw new PrismException("Reward is negative (" + rewSA + ")");
+			}
+			return s > 0 ? 0.0 : rewSA;
+		}
+
+		@Override
 		public Double getStateActionStateReward(int r, int s, Object action, int s2, boolean allowNegative)
 		{
 			return s > 0 ? 0.0 : (s2 == 1 ? 6.0 : 2.0);
 		}
-	};
+	}
+
+	private static final RewardGenerator<Double> rewardGen = new TestRewardGenerator(0.0);
 
 	/** Add choices to 3 states: "a" (1 or 2) and "b" (2) in state 0; self-loops in states 1 and 2 */
 	private static void addChoices(MDPSimple<Double> mdp, double p1, double p2)
@@ -145,5 +168,96 @@ public class ConstructRewardsTransitionSuccTest
 		addChoices(ctmdp, 0.5, 1.5);
 		checkStoredBySuccessor(new ConstructRewards(prism).buildRewardStructure(ctmdp, rewardGen, 0));
 		assertThrows(PrismNotSupportedException.class, () -> new ConstructRewards(prism).setExpectedRewards(true).buildRewardStructure(ctmdp, rewardGen, 0));
+	}
+
+	/** MDP from {@link #addChoices} with an attached reward structure, giving rewards for choice "a" and its successors */
+	private static MDPSimple<Double> buildMDP(double p1, double rewChoice, double rewSucc1, double rewSucc2)
+	{
+		MDPSimple<Double> mdp = new MDPSimple<>(3);
+		addChoices(mdp, p1, 1.0 - p1);
+		RewardsSimple<Double> rews = new RewardsSimple<>(3);
+		rews.setTransitionReward(0, 0, rewChoice);
+		rews.setTransitionSuccReward(0, 0, 0, rewSucc1);
+		rews.setTransitionSuccReward(0, 0, 1, rewSucc2);
+		mdp.addRewards("r", rews);
+		return mdp;
+	}
+
+	private static Rewards<Double> getRewards(MDPSimple<Double> mdp, boolean expected, boolean allowNegative) throws PrismException
+	{
+		return ConstructRewards.getExpectedRewards(mdp.getRewards(0), mdp, Evaluator.forDouble(), expected, allowNegative);
+	}
+
+	@Test
+	public void negativeRewardsNonNegativeTotal() throws PrismException
+	{
+		// Totals for "a" are 1 and 4, then 5 and 0
+		for (double[] rews : new double[][] { { -2.0, 3.0, 6.0 }, { 3.0, 2.0, -3.0 } }) {
+			MDPSimple<Double> mdp = buildMDP(0.25, rews[0], rews[1], rews[2]);
+			double expected = rews[0] + 0.25 * rews[1] + 0.75 * rews[2];
+			assertEquals(expected, getRewards(mdp, true, false).getTransitionReward(0, 0), 1e-12);
+			assertEquals(rews[0], getRewards(mdp, false, false).getTransitionReward(0, 0), 1e-12);
+			assertEquals(rews[1], getRewards(mdp, false, false).getTransitionSuccReward(0, 0, 0), 1e-12);
+		}
+	}
+
+	@Test
+	public void negativeRewardsFromGenerator() throws PrismException
+	{
+		LTSSimple<Double> lts = new LTSSimple<>(3);
+		lts.addActionLabelledTransition(0, 1, "a");
+		lts.addActionLabelledTransition(0, 2, "b");
+		MDPSimple<Double> mdp = new MDPSimple<>(3);
+		addChoices(mdp, 0.25, 0.75);
+		// Totals are 4 and 0
+		RewardGenerator<Double> rewGen = new TestRewardGenerator(-2.0);
+		Rewards<Double> rewards = new ConstructRewards(prism).buildRewardStructure(lts, rewGen, 0);
+		assertEquals(4.0, rewards.getTransitionReward(0, 0), 1e-12);
+		assertEquals(0.0, rewards.getTransitionReward(0, 1), 1e-12);
+		rewards = new ConstructRewards(prism).buildRewardStructure(mdp, rewGen, 0);
+		assertEquals(-2.0, rewards.getTransitionReward(0, 0), 1e-12);
+		assertEquals(6.0, rewards.getTransitionSuccReward(0, 0, 0), 1e-12);
+		rewards = new ConstructRewards(prism).setExpectedRewards(true).buildRewardStructure(mdp, rewGen, 0);
+		assertEquals(1.0, rewards.getTransitionReward(0, 0), 1e-12);
+		// Totals are 3 and -1
+		RewardGenerator<Double> rewGenNeg = new TestRewardGenerator(-3.0);
+		for (ModelExplicit<Double> model : Arrays.asList(lts, mdp)) {
+			for (boolean expected : new boolean[] { false, true }) {
+				PrismException e = assertThrows(PrismException.class,
+						() -> new ConstructRewards(prism).setExpectedRewards(expected).buildRewardStructure(model, rewGenNeg, 0));
+				assertTrue(e.getMessage().contains("negative (-1.0)"), e.getMessage());
+			}
+		}
+	}
+
+	@Test
+	public void negativeTotal() throws PrismException
+	{
+		// Total is -1 for one successor of "a", but the expected value is positive
+		MDPSimple<Double> mdp = buildMDP(0.25, 3.0, -4.0, 1.0);
+		for (boolean expected : new boolean[] { false, true }) {
+			PrismException e = assertThrows(PrismException.class, () -> getRewards(mdp, expected, false));
+			assertTrue(e.getMessage().contains("negative (-1.0)"), e.getMessage());
+		}
+		assertEquals(2.75, getRewards(mdp, true, true).getTransitionReward(0, 0), 1e-12);
+	}
+
+	@Test
+	public void negativeRewardsZeroTotal() throws PrismException
+	{
+		// Expected value has to be exactly 0, although -1+0.7+0.2+0.1 is not
+		MDPSimple<Double> mdp = new MDPSimple<>(4);
+		Distribution<Double> distr = new Distribution<>(Evaluator.forDouble());
+		distr.add(1, 0.7);
+		distr.add(2, 0.2);
+		distr.add(3, 0.1);
+		mdp.addActionLabelledChoice(0, distr, "a");
+		RewardsSimple<Double> rews = new RewardsSimple<>(4);
+		rews.setTransitionReward(0, 0, -1.0);
+		for (int j = 0; j < 3; j++) {
+			rews.setTransitionSuccReward(0, 0, j, 1.0);
+		}
+		mdp.addRewards("r", rews);
+		assertEquals(0.0, getRewards(mdp, true, false).getTransitionReward(0, 0));
 	}
 }

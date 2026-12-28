@@ -4,7 +4,7 @@
 // CASE=1: negative state reward in an unreachable state
 // CASE=2: negative transition reward in an unreachable state
 // CASE=3: negative transition reward value in reachable states where its action is not enabled
-// CASE=4: negative state reward in a reachable state (error, except for I=k)
+// CASE=4: negative (total) state reward in a reachable state (error, except for I=k)
 // CASE=5: negative transition reward in a reachable state (error)
 
 mdp

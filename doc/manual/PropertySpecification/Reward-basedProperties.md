@@ -40,6 +40,8 @@ Precise definitions for most of these can be found in, for example,
 For all but instantaneous reward properties,
 it is required that rewards are non-negative in all reachable states
 (otherwise, PRISM reports an error).
+This applies to the total reward for each state and for each transition,
+so individual items of a reward structure can be negative.
 
 <a id="reachability"></a>
 ## "Reachability reward" properties

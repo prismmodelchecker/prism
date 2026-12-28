@@ -469,8 +469,8 @@ public class NondetModel extends ModelSymbolic
 
 	/**
 	 * Get the transition rewards MTBDD for reward struct {@code i}, with any transition successor
-	 * rewards collapsed to expected (per-choice) form (by a
-	 * probability-weighted sum over successors) and added in. If there are no
+	 * rewards added in and then collapsed to expected (per-choice) form (by a
+	 * probability-weighted sum over successors). If there are no
 	 * transition successor rewards for this reward struct, this is exactly
 	 * {@link ModelSymbolic#getTransRewards(int)} - no collapse or extra DD nodes are created.
 	 * Otherwise, unlike for {@link ModelSymbolic#getTransRewards(int)}, the result can also be
@@ -486,8 +486,10 @@ public class NondetModel extends ModelSymbolic
 			expectedTransRewardsCache = new JDDNode[numRewardStructs];
 		}
 		if (expectedTransRewardsCache[i] == null) {
-			JDDNode collapsed = JDD.SumAbstract(JDD.Apply(JDD.TIMES, getTrans().copy(), succRewards.copy()), getAllDDColVars());
-			expectedTransRewardsCache[i] = JDD.Plus(getTransRewards(i).copy(), collapsed);
+			// Add up the rewards for each transition before weighting them so that, if all totals
+			// are non-negative (or all zero), round-off cannot make the result negative (or non-zero)
+			JDDNode total = JDD.Plus(getTransRewards(i).copy(), succRewards.copy());
+			expectedTransRewardsCache[i] = JDD.SumAbstract(JDD.Apply(JDD.TIMES, getTrans().copy(), total), getAllDDColVars());
 		}
 		return expectedTransRewardsCache[i];
 	}

@@ -842,7 +842,7 @@ public class NondetModelChecker extends NonProbModelChecker
 	/**
 	 * Check the transition rewards for the reward structure identified by {@code rs}
 	 * for negative values (see {@link #checkNegativeRewards(Object, JDDNode, boolean)}).
-	 * The rewards for choices and the transition successor rewards are checked separately,
+	 * If there are transition successor rewards, the total for each transition is checked,
 	 * since negative values can be hidden when these are combined into an expected value.
 	 */
 	private void checkNegativeTransRewards(Object rs) throws PrismException
@@ -856,9 +856,19 @@ public class NondetModelChecker extends NonProbModelChecker
 			transRewards = model.getTransRewards((String) rs);
 			transSuccRewards = model.getTransSuccRewards((String) rs);
 		}
-		checkNegativeRewards(rs, transRewards, true);
-		if (transSuccRewards != null) {
-			checkNegativeRewards(rs, transSuccRewards, true);
+		if (transSuccRewards == null) {
+			checkNegativeRewards(rs, transRewards, true);
+			return;
+		}
+		// (the total can only be negative if one of the two parts is)
+		if (JDD.FindMin(transRewards) >= 0 && JDD.FindMin(transSuccRewards) >= 0) {
+			return;
+		}
+		JDDNode total = JDD.Plus(transRewards.copy(), transSuccRewards.copy());
+		try {
+			checkNegativeRewards(rs, total, true);
+		} finally {
+			JDD.Deref(total);
 		}
 	}
 
@@ -2419,9 +2429,9 @@ public class NondetModelChecker extends NonProbModelChecker
 	 * Note: {@code trr} is the expected per-choice reward, i.e. any transition successor
 	 * rewards have already been collapsed into it (see NondetModel.getExpectedTransRewards).
 	 * Testing it against zero is therefore still exactly a test for "this choice accumulates
-	 * no reward": rewards here are non-negative (negative ones are rejected for C/F
-	 * properties by checkNegativeRewards), so a zero expected value can only arise from
-	 * all of the choice's successor rewards being zero, never from cancellation.
+	 * no reward": the total reward for each transition is non-negative (negative ones are rejected
+	 * for C/F properties by checkNegativeRewards), so a zero expected value can only arise from
+	 * these all being zero, never from cancellation between transitions.
 	 * <br>[ REFS: <i>result</i>, DEREFS: <i>none</i> ]
 	 */
 	protected JDDNode computeZeroRewardMECStates(JDDNode tr, JDDNode tr01, JDDNode sr, JDDNode trr) throws PrismException

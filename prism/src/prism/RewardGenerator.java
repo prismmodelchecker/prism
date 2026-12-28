@@ -45,6 +45,10 @@ import parser.ast.RewardStruct;
  * or by directly providing a (explicit engine) {@link Rewards} object.
  * The method {@link RewardGenerator#isRewardLookupSupported(int, RewardLookup)} should return true or false accordingly.
  * <br><br>
+ * Methods with an {@code allowNegative} argument just check the reward that they return.
+ * To check the total reward for a transition, for reward structures where this has two parts
+ * (see {@link #rewardStructHasTransitionSuccRewards(int)}), allow negative values and check their sum.
+ * <br><br>
  * Default implementations of all methods are provided which assume that rewards are
  * looked up by {@link State} object and there are no rewards defined (zero reward structures).
  */

@@ -1,4 +1,7 @@
-// Negative rewards that are hidden if just looking at the expected reward for a choice (which is 0 or 1.5)
+// Only the total reward for each transition needs to be non-negative
+// "choice": total is -1 for one transition (hidden if just looking at the expected reward for the choice, which is 0)
+// "succ": totals are 1 and 2
+// "both": totals are 1 and -3, where both parts are non-zero
 
 mdp
 
@@ -19,4 +22,10 @@ endrewards
 rewards "succ"
 	[a] true : 2;
 	[a] x'=1 : -1;
+endrewards
+
+rewards "both"
+	[a] true : -5;
+	[a] x'=1 : 6;
+	[a] x'=2 : 2;
 endrewards

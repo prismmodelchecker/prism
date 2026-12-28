@@ -36,6 +36,7 @@ import java.util.TreeSet;
 import java.util.Vector;
 
 import common.Interval;
+import explicit.rewards.ConstructRewards;
 import io.ModelExportFormat;
 import io.ModelExportOptions;
 import io.ModelExportTask;
@@ -2041,10 +2042,15 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			modelGen.getStateReward(r, state, false);
 		} else {
 			modelGen.exploreState(state);
+			boolean hasSucc = modelGen.rewardStructHasTransitionSuccRewards(r);
 			for (int i = 0; i < modelGen.getNumChoices(); i++) {
-				modelGen.getStateActionReward(r, state, modelGen.getChoiceAction(i), false);
-				for (int j = 0; j < modelGen.getNumTransitions(i); j++) {
-					modelGen.getStateActionStateReward(r, state, modelGen.getChoiceAction(i), modelGen.computeTransitionTarget(i, j), false);
+				Object action = modelGen.getChoiceAction(i);
+				// (if there are state-action-state rewards too, only the total needs to be non-negative)
+				double rewSA = modelGen.getStateActionReward(r, state, action, hasSucc);
+				for (int j = 0; hasSucc && j < modelGen.getNumTransitions(i); j++) {
+					State nextState = modelGen.computeTransitionTarget(i, j);
+					double rewSAS = modelGen.getStateActionStateReward(r, state, action, nextState, true);
+					ConstructRewards.checkTotalTransitionReward(rewSA, rewSAS, modelGen, r, state, action, nextState);
 				}
 			}
 		}

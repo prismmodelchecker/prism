@@ -1,0 +1,29 @@
+// RESULT: 0
+R{"zero1"}min=? [ C ];
+
+// RESULT: 5
+R{"zero1"}max=? [ C ];
+
+// RESULT: 5
+R{"zero1"}min=? [ F x=4 ];
+
+// RESULT: 5
+R{"zero1"}max=? [ C<=5 ];
+
+// RESULT: 0
+R{"zero2"}min=? [ C ];
+
+// RESULT: 5
+R{"zero2"}max=? [ C ];
+
+// RESULT: 5
+R{"zero2"}min=? [ F x=4 ];
+
+// RESULT: 5
+R{"zero2"}max=? [ C<=5 ];
+
+// RESULT: 3
+R{"items"}min=? [ F x=4 ];
+
+// RESULT: 6
+R{"items"}max=? [ C<=4 ];

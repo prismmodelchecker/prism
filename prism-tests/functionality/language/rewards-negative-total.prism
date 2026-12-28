@@ -1,0 +1,37 @@
+// Reward items can be negative if the total for each state and transition is not.
+// For "zero1"/"zero2", the total for each transition of [a] is 0, so x<4 is an end component
+// with zero reward. This needs to be the case after taking the expected value for [a] too
+// (-10000 + 0.68*10000 + 0.28*10000 + 0.04*10000 is not exactly 0 with floating point arithmetic).
+
+mdp
+
+module M
+
+	x:[0..4] init 0;
+
+	[a] x=0 -> 0.68:(x'=1) + 0.28:(x'=2) + 0.04:(x'=3);
+	[b] x>0 & x<4 -> (x'=0);
+	[c] x=0 -> (x'=4);
+	[d] x=4 -> true;
+
+endmodule
+
+rewards "zero1"
+	[a] true : -10000;
+	[a] x'>0 : 10000;
+	[c] true : 5;
+endrewards
+
+rewards "zero2"
+	[a] true : 10000;
+	[a] x'>0 : -10000;
+	[c] true : 5;
+endrewards
+
+rewards "items"
+	x=0 : 3;
+	x=0 : -1;
+	[a] true : -1;
+	[a] true : 2;
+	[c] true : 1;
+endrewards

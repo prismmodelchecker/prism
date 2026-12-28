@@ -1,0 +1,8 @@
+// RESULT: 9
+R{"succ"}=? [ F x=2 ];
+
+// RESULT: Error:negative,(-1
+R{"negative"}=? [ F x=2 ];
+
+// RESULT: 4
+R{"items"}=? [ F x=2 ];
