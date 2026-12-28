@@ -1106,25 +1106,43 @@ def benchmarkPropListFile(propListFile):
         propFile = items[1].strip()
         benchmarkPropertiesFile(os.path.join(dir, propFile))
 
+# The nailgun server process, if started, and how long (in seconds) to wait for it to start/stop
+nailGunServer = None
+nailGunServerStartTime = 60
+nailGunServerStopTime = 10
+
 # (Re-)start the nailgun server
 def restartNailGunServer():
-	# First try to stop an existing server (which should fail quickly if there is none running)
+    global nailGunServer
+    # First try to stop an existing server (which should fail quickly if there is none running)
     print("Stopping existing nailgun server, if it's running...")
     sys.stdout.flush()
     subprocess.Popen([options.ngprism, "stop"]).wait()
+    # If we started it, make sure it has finished (so the port is free)
+    if nailGunServer is not None:
+        try:
+            nailGunServer.wait(nailGunServerStopTime)
+        except subprocess.TimeoutExpired:
+            nailGunServer.kill()
+            nailGunServer.wait()
     # Start the server and make sure it is running
     print("Starting nailgun server on port " + options.ngport + "...")
     sys.stdout.flush()
-    os.system(options.prismExec + " -ng:port=" + quote(options.ngport) + " &")
+    nailGunServer = subprocess.Popen([options.prismExec, "-ng:port=" + options.ngport], stdin=subprocess.DEVNULL)
     print("Checking nailgun server is running...")
-    exitCode = 1
-    tries = 0
-    maxTries = 5;
-    while exitCode != 0 and tries < maxTries:
+    sys.stdout.flush()
+    deadline = time.time() + nailGunServerStartTime
+    while subprocess.Popen([options.ngprism, "-version"], stderr=subprocess.DEVNULL).wait() != 0:
+        # Give up if the server has exited or is taking too long
+        serverExited = nailGunServer.poll() is not None
+        if serverExited or time.time() > deadline:
+            if not serverExited:
+                nailGunServer.kill()
+            printTestStatistics()
+            printColoured('FAILURE', "Error: Nailgun server " + ("exited" if serverExited else "did not start within " + str(nailGunServerStartTime) + "s") + ", so (remaining) tests were not run")
+            sys.exit(1)
         time.sleep(0.5)
-        tries = tries + 1
-        exitCode = subprocess.Popen([options.ngprism, "-version"]).wait()
-        
+
 # Find a free port on the local host (for the nailgun server)
 def findFreePort():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
