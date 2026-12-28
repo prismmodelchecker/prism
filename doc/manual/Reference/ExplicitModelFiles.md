@@ -327,6 +327,8 @@ where `n` is the number of states, `c` is the number of choices and `m` is the n
 The following `m` lines are of the form `i j r` or `i k j r`, respectively,
 denoting that the reward for the transition from state `i` to state `j` (in choice `k` of state `i`) is `r`.
 
+When importing `.srew` or `.trew` files, it is an error if the first line is missing or its numbers do not match the model and the rest of the file.
+
 For the [dtmc.prism](#dtmc) (6-state) DTMC example from above, we get non-zero transition rewards on 4 transitions:
 
 ```text

@@ -1792,19 +1792,23 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 	private boolean transRewardsHasRows(RewardFile rewardFile) throws PrismException
 	{
 		FileSection file = rewardFile.file;
+		int lineNum = 0;
 		try (BufferedReader in = file.openBuffered()) {
-			skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
+			lineNum += rewardFile.skipHeader(in, "# Transition rewards", "transition rewards file");
+			int numRewards = rewardFile.checkFirstLine(true);
 			String line;
 			while ((line = in.readLine()) != null) {
 				if (!line.isEmpty() && !line.startsWith("#")) {
 					return true;
 				}
 			}
+			// (rewards will not be read in this case, so check here that none were expected)
+			rewardFile.checkNumRewards(0, numRewards);
 			return false;
 		} catch (IOException e) {
 			throw new PrismException("File I/O error reading from \"" + file + "\"");
 		} catch (PrismException e) {
-			throw new PrismException("Error detected (" + e.getMessage() + ") at line " + file.toAbsoluteLine(0) + " of transition rewards file \"" + file + "\"");
+			throw new PrismException("Error detected (" + e.getMessage() + ") at line " + file.toAbsoluteLine(lineNum) + " of transition rewards file \"" + file + "\"");
 		}
 	}
 
@@ -1836,7 +1840,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		FileSection file = rewardFile.file;
 		int lineNum = 0;
 		try (BufferedReader in = file.openBuffered()) {
-			lineNum += skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
+			lineNum += rewardFile.skipHeader(in, "# Transition rewards", "transition rewards file");
+			rewardFile.checkFirstLine(true);
 			BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
 			CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
 			for (String[] record : csv) {
@@ -1916,7 +1921,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		Evaluator<BigRational> eval = Evaluator.forBigRational();
 		try (BufferedReader inRewards = rewardFile.file.openBuffered(); BufferedReader inTrans = transFile.openBuffered()) {
 			int numStates = getNumStates();
-			skipAndValidateRewardKindHeader(inRewards, "# Transition rewards", "transition rewards file");
+			rewardFile.skipHeader(inRewards, "# Transition rewards", "transition rewards file");
+			rewardFile.checkFirstLine(true);
 			skipAndValidateHeader(inTrans, "# Transitions", "transitions file");
 			ChoiceRowReader rewards = new ChoiceRowReader(inRewards);
 			ChoiceRowReader trans = new ChoiceRowReader(inTrans);
@@ -2157,6 +2163,8 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		/** Is there a choice whose rows (for transition rewards) are not all together? */
 		private boolean choicesSplit = false;
 		protected final Optional<String> name;
+		/** First line after the header (null if none), once read by {@link #skipHeader} */
+		private String firstLine;
 
 		public RewardFile(FileSection file) throws PrismException
 		{
@@ -2180,6 +2188,73 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		}
 
 		/**
+		 * Like {@link #skipCommentAndFirstLine(BufferedReader)}, but validates the reward
+		 * section header: any comment line that {@link #isHeaderLike looks like a section
+		 * header} is checked — the first such line must start with {@code "# Reward structure"}
+		 * and the second must start with {@code kindPrefix}
+		 * (either {@code "# State rewards"} or {@code "# Transition rewards"}).
+		 * The first line after is stored, to be checked by {@link #checkFirstLine(boolean)}.
+		 */
+		private int skipHeader(BufferedReader in, String kindPrefix, String fileDescription)
+				throws IOException, PrismException
+		{
+			int lineNum = 0;
+			int commentCount = 0;
+			String line;
+			do {
+				line = in.readLine();
+				lineNum++;
+				if (line != null && COMMENT_PATTERN.matcher(line).matches() && isHeaderLike(line)) {
+					commentCount++;
+					if (commentCount == 1 && !line.startsWith("# Reward structure")) {
+						throw new PrismException("File does not appear to be a " + fileDescription
+								+ " (unexpected header: \"" + line + "\")");
+					}
+					if (commentCount == 2 && !line.startsWith(kindPrefix)) {
+						throw new PrismException("File does not appear to be a " + fileDescription
+								+ " (expected \"" + kindPrefix + "\", got: \"" + line + "\")");
+					}
+				}
+			} while (line != null && COMMENT_PATTERN.matcher(line).matches());
+			firstLine = line;
+			return lineNum;
+		}
+
+		/**
+		 * Check the first line after the header, just read by {@link #skipHeader}, which should contain
+		 * the numbers of states, choices (transition rewards for nondeterministic models only) and rewards.
+		 * @return The number of rewards
+		 */
+		private int checkFirstLine(boolean transitionRewards) throws PrismException
+		{
+			String expected = getNumStates() + " ";
+			String line = firstLine == null ? "" : firstLine.trim().replaceAll("\\s+", " ");
+			boolean ok;
+			if (transitionRewards && getModelInfo().getModelType().nondeterministic()) {
+				// (choices added to fix deadlocks can be included or not)
+				String expectedFixed = expected;
+				expected += modelStats.numChoices + " ";
+				ok = line.matches(expected + "[0-9]+") || line.matches(expectedFixed + (modelStats.numChoices + getNumDeadlockStates()) + " [0-9]+");
+			} else {
+				ok = line.matches(expected + "[0-9]+");
+			}
+			if (!ok) {
+				throw new PrismException("first line should be \"" + expected + "m\", where m is the number of rewards, not \"" + line + "\"");
+			}
+			return Integer.parseInt(line.substring(line.lastIndexOf(' ') + 1));
+		}
+
+		/**
+		 * Check that the number of rewards found matches the number from the first line.
+		 */
+		private void checkNumRewards(int numFound, int numExpected) throws PrismException
+		{
+			if (numFound != numExpected) {
+				throw new PrismException("found " + numFound + " rewards, not the " + numExpected + " expected");
+			}
+		}
+
+		/**
 		 * Extract the state rewards from a .srew file.
 		 * The rewards are assumed to be of type double.
 		 * @param storeReward Function to be called for each reward
@@ -2199,7 +2274,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		{
 			int lineNum = 0;
 			try (BufferedReader in = file.openBuffered()) {
-				lineNum += skipAndValidateRewardKindHeader(in, "# State rewards", "state rewards file");
+				lineNum += skipHeader(in, "# State rewards", "state rewards file");
+				int numRewards = checkFirstLine(false);
+				int numRewardsFound = 0;
 				BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
 				CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
 				for (String[] record : csv) {
@@ -2208,11 +2285,13 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 						// Skip blank/commented lines
 						continue;
 					}
+					numRewardsFound++;
 					checkLineSize(record, 2, 2);
 					int s = checkStateIndex(Integer.parseInt(record[0]), modelStats.numStates);
 					Value v = checkValue(record[1], eval);
 					storeReward.accept(s, v);
 				}
+				checkNumRewards(numRewardsFound, numRewards);
 			} catch (IOException e) {
 				throw new PrismException("File I/O error reading from \"" + file + "\"");
 			} catch (PrismException | NumberFormatException | CsvFormatException e) {
@@ -2259,7 +2338,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			Map<Long, IntSet> omitted = getOmittedTransitions();
 			int lineNum = 0;
 			try (BufferedReader in = file.openBuffered()) {
-				lineNum += skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
+				lineNum += skipHeader(in, "# Transition rewards", "transition rewards file");
+				int numRewards = checkFirstLine(true);
+				int numRewardsFound = 0;
 				BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
 				CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
 				for (String[] record : csv) {
@@ -2268,6 +2349,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 						// Skip blank/commented lines
 						continue;
 					}
+					numRewardsFound++;
 					checkLineSize(record, 3, 3);
 					int s = checkStateIndex(Integer.parseInt(record[0]), modelStats.numStates);
 					int s2 = checkStateIndex(Integer.parseInt(record[1]), modelStats.numStates);
@@ -2313,6 +2395,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 							throw new PrismException("Unknown transition reward indexing " + transitionRewardIndexing);
 					}
 				}
+				checkNumRewards(numRewardsFound, numRewards);
 			} catch (IOException e) {
 				throw new PrismException("File I/O error reading from \"" + file + "\"");
 			} catch (PrismException | NumberFormatException | CsvFormatException e) {
@@ -2341,7 +2424,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 		{
 			int lineNum = 0;
 			try (BufferedReader in = file.openBuffered()) {
-				lineNum += skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
+				lineNum += skipHeader(in, "# Transition rewards", "transition rewards file");
+				int numRewards = checkFirstLine(true);
+				int numRewardsFound = 0;
 				BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
 				CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
 				int count = 0;
@@ -2356,6 +2441,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 						// Skip blank/commented lines
 						continue;
 					}
+					numRewardsFound++;
 					checkLineSize(record, 4, 4);
 					int s = checkStateIndex(Integer.parseInt(record[0]), modelStats.numStates);
 					int i = checkChoiceIndex(Integer.parseInt(record[1]));
@@ -2404,6 +2490,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 					}
 					count++;
 				}
+				checkNumRewards(numRewardsFound, numRewards);
 			} catch (IOException e) {
 				throw new PrismException("File I/O error reading from \"" + file + "\"");
 			} catch (PrismException | NumberFormatException | CsvFormatException e) {
@@ -2497,7 +2584,9 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 			Map<Long, IntSet> omitted = getOmittedTransitions();
 			int lineNum = 0;
 			try (BufferedReader in = file.openBuffered()) {
-				lineNum += skipAndValidateRewardKindHeader(in, "# Transition rewards", "transition rewards file");
+				lineNum += skipHeader(in, "# Transition rewards", "transition rewards file");
+				int numRewards = checkFirstLine(true);
+				int numRewardsFound = 0;
 				BasicReader reader = BasicReader.wrap(in).normalizeLineEndings();
 				CsvReader csv = new CsvReader(reader, false, false, false, ' ', LF);
 				for (String[] record : csv) {
@@ -2506,6 +2595,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 						// Skip blank/commented lines
 						continue;
 					}
+					numRewardsFound++;
 					checkLineSize(record, 4, 4);
 					int s = checkStateIndex(Integer.parseInt(record[0]), modelStats.numStates);
 					int i = checkChoiceIndex(Integer.parseInt(record[1]));
@@ -2520,6 +2610,7 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 					}
 					storeReward.accept(s, i, s2, v);
 				}
+				checkNumRewards(numRewardsFound, numRewards);
 			} catch (IOException e) {
 				throw new PrismException("File I/O error reading from \"" + file + "\"");
 			} catch (PrismException | NumberFormatException | CsvFormatException e) {
@@ -2621,37 +2712,6 @@ public class PrismExplicitImporter extends ExplicitModelImporter
 				if (!line.startsWith(expectedPrefix)) {
 					throw new PrismException("File does not appear to be a " + fileDescription
 							+ " (unexpected header: \"" + line + "\")");
-				}
-			}
-		} while (line != null && COMMENT_PATTERN.matcher(line).matches());
-		return lineNum;
-	}
-
-	/**
-	 * Like {@link #skipCommentAndFirstLine(BufferedReader)}, but validates the reward
-	 * section header: any comment line that {@link #isHeaderLike looks like a section
-	 * header} is checked — the first such line must start with {@code "# Reward structure"}
-	 * and the second must start with {@code kindPrefix}
-	 * (either {@code "# State rewards"} or {@code "# Transition rewards"}).
-	 */
-	protected static int skipAndValidateRewardKindHeader(BufferedReader in, String kindPrefix, String fileDescription)
-			throws IOException, PrismException
-	{
-		int lineNum = 0;
-		int commentCount = 0;
-		String line;
-		do {
-			line = in.readLine();
-			lineNum++;
-			if (line != null && COMMENT_PATTERN.matcher(line).matches() && isHeaderLike(line)) {
-				commentCount++;
-				if (commentCount == 1 && !line.startsWith("# Reward structure")) {
-					throw new PrismException("File does not appear to be a " + fileDescription
-							+ " (unexpected header: \"" + line + "\")");
-				}
-				if (commentCount == 2 && !line.startsWith(kindPrefix)) {
-					throw new PrismException("File does not appear to be a " + fileDescription
-							+ " (expected \"" + kindPrefix + "\", got: \"" + line + "\")");
 				}
 			}
 		} while (line != null && COMMENT_PATTERN.matcher(line).matches());
