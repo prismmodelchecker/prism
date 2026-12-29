@@ -83,6 +83,9 @@ The full list of filter operators `op` in this category is:
 - `exists` (or `|`): returns `true` if `prop` is `true` for some states satisfying `states`
 - `state`: returns the value for the single state satisfying `states` (if there is more than one, this is an error)
 
+For `count`, and for `sum` if `prop` is an integer, the result is an integer. It is an error if this is too large,
+i.e., an [integer overflow](../Reference/PRISMExpressionSemantics.md#floating-point).
+
 There are also a few filters that, rather than returning a single value, return different values for each state, like a normal PRISM property:
 
 - `argmin`: returns `true` for the states satisfying `states` that yield the minimum value of `prop`

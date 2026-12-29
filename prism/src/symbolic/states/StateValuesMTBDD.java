@@ -40,6 +40,7 @@ import prism.AccuracyFactory;
 import prism.PrismException;
 import prism.PrismLog;
 import prism.PrismNotSupportedException;
+import prism.PrismUtils;
 import prism.StateAndValueConsumer;
 import prism.StateAndValuePrinter;
 import symbolic.model.Model;
@@ -348,7 +349,7 @@ public class StateValuesMTBDD implements StateValues
 	@Override
 	public String getNNZString()
 	{
-		return "" + getNNZ();
+		return PrismUtils.bigIntToString(JDD.GetNumMinterms(values, numDDRowVars));
 	}
 
 	// Filter operations

@@ -1546,6 +1546,13 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			// Compute count
 			vals.filter(ddFilter);
 			d = vals.getNNZ();
+			// (-1 means there are too many to count as an integer)
+			if (d == -1) {
+				String count = vals.getNNZString();
+				vals.clear();
+				JDD.Deref(ddFilter, statesOfInterest);
+				throw new PrismException("Integer overflow: count of states is " + count);
+			}
 			// Store as object/vector
 			resObj = Integer.valueOf((int) d);
 			resVals = new StateValuesMTBDD(JDD.Constant(d), model);
@@ -1556,6 +1563,11 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		case SUM:
 			// Compute sum
 			d = vals.sumOverBDD(ddFilter);
+			if (expr.getType() instanceof TypeInt && (d < Integer.MIN_VALUE || d > Integer.MAX_VALUE)) {
+				vals.clear();
+				JDD.Deref(ddFilter, statesOfInterest);
+				throw new PrismException("Integer overflow: sum over states is " + PrismUtils.formatDouble(d));
+			}
 			// Store as object/vector (note crazy Object cast to avoid Integer->int auto conversion)
 			resObj = decodeFromDouble(expr.getType(), d);
 			resVals = new StateValuesMTBDD(JDD.Constant(d), model);

@@ -308,11 +308,14 @@ public class ExpressionFilter extends Expression
 	public static Object applySum(Iterable<Object> values, Type type) throws PrismException
 	{
 		if (type instanceof TypeInt) {
-			int sum = 0;
+			long sum = 0;
 			for (Object value : values) {
 				sum += (int) value;
 			}
-			return sum;
+			if (sum < Integer.MIN_VALUE || sum > Integer.MAX_VALUE) {
+				throw new PrismException("Integer overflow: sum over states is " + sum);
+			}
+			return (int) sum;
 		} else if (type instanceof TypeDouble) {
 			double sum = 0.0;
 			for (Object value : values) {
