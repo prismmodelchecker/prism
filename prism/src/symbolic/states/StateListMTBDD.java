@@ -29,6 +29,8 @@ package symbolic.states;
 import java.util.*;
 import java.util.function.Consumer;
 
+import io.ModelExportFormat;
+import io.StateExportOptions;
 import jdd.*;
 import odd.*;
 import parser.State;
@@ -62,19 +64,18 @@ public class StateListMTBDD implements StateList
 	protected int currentVarLevel;
 	
 	// stuff to control printing limit
-	protected boolean limit;
-	protected int numToPrint;
-	protected int count;
+	protected long limit;
+	protected long count;
+	
+	// what to show for each state in the normal output format
+	protected boolean showStates;
+	protected boolean showIndices;
 	
 	// log for output from print method
 	protected PrismLog outputLog;
 	
-	// string array when exporting
-	protected List<String> strList;
-	
 	// output format
-	protected enum OutputFormat { NORMAL, MATLAB, DOT, STRINGS };
-	protected OutputFormat outputFormat = OutputFormat.NORMAL;
+	protected ModelExportFormat outputFormat = ModelExportFormat.EXPLICIT;
 	
 	// Constructors
 
@@ -153,50 +154,21 @@ public class StateListMTBDD implements StateList
 	@Override
 	public void print(PrismLog log)
 	{
-		outputFormat = OutputFormat.NORMAL;
-		limit = false;
-		outputLog = log;
-		doPrint();
-		if (count == 0)
-			outputLog.println("(none)");
+		doPrint(log, new StateExportOptions());
 	}
 	
 	@Override
-	public void print(PrismLog log, int n)
+	public void print(PrismLog log, StateExportOptions exportOptions) throws PrismNotSupportedException
 	{
-		outputFormat = OutputFormat.NORMAL;
-		limit = true;
-		numToPrint = n;
-		outputLog = log;
-		doPrint();
-		if (count == 0)
-			outputLog.println("(none)");
-	}
-	
-	@Override
-	public void printMatlab(PrismLog log)
-	{
-		outputFormat = OutputFormat.MATLAB;
-		limit = false;
-		outputLog = log;
-		doPrint();
-	}
-	
-	@Override
-	public void printMatlab(PrismLog log, int n)
-	{
-		outputFormat = OutputFormat.MATLAB;
-		limit = true;
-		numToPrint = n;
-		outputLog = log;
-		doPrint();
+		exportOptions.checkFormatSupported("set of states");
+		doPrint(log, exportOptions);
 	}
 	
 	@Override
 	public void printDot(PrismLog log) throws PrismException
 	{
-		outputFormat = OutputFormat.DOT;
-		limit = false;
+		outputFormat = ModelExportFormat.DOT;
+		limit = Long.MAX_VALUE;
 		outputLog = log;
 
 		if (odd == null) {
@@ -205,14 +177,20 @@ public class StateListMTBDD implements StateList
 		doPrint();
 	}
 	
-	@Override
-	public List<String> exportToStringList()
+	/**
+	 * Print the states to a log, with a format that is assumed to be supported.
+	 */
+	private void doPrint(PrismLog log, StateExportOptions exportOptions)
 	{
-		strList = new ArrayList<String>((int)size);
-		outputFormat = OutputFormat.STRINGS;
-		limit = false;
+		outputFormat = exportOptions.getFormat();
+		// (indices are not known if there is no ODD)
+		showIndices = odd != null && (exportOptions.getShowIndices() || !exportOptions.getShowStates());
+		showStates = exportOptions.getShowStates() || !showIndices;
+		limit = exportOptions.getLimit();
+		outputLog = log;
 		doPrint();
-		return strList;
+		if (outputFormat == ModelExportFormat.EXPLICIT && count == 0)
+			outputLog.println("(none)");
 	}
 	
 	/**
@@ -245,7 +223,7 @@ public class StateListMTBDD implements StateList
 		String varsString;
 		
 		// if we've printed enough states, stop
-		if (limit) if (count >= numToPrint) return;
+		if (count >= limit) return;
 		
 		// zero constant - bottom out of recursion
 		if (dd.equals(JDD.ZERO)) return;
@@ -254,12 +232,12 @@ public class StateListMTBDD implements StateList
 		if (level == numVars) {
 			
 			switch (outputFormat) {
-			case NORMAL:
-				if (o != null) {
-					outputLog.print(n + ":(");
-				} else {
-					// we have no index
-					outputLog.print("(");
+			case EXPLICIT:
+				if (showIndices) {
+					outputLog.print(n);
+				}
+				if (showStates) {
+					outputLog.print(showIndices ? ":(" : "(");
 				}
 				break;
 			case MATLAB: break;
@@ -267,7 +245,6 @@ public class StateListMTBDD implements StateList
 				assert(o != null);  // should not happen, missing ODD is caught before
 				outputLog.print(n + " [label=\"" + n + "\\n(");
 				break;
-			case STRINGS: break;
 			}
 			j = varList.getNumVars();
 			varsString = "";
@@ -278,10 +255,9 @@ public class StateListMTBDD implements StateList
 				}
 			}
 			switch (outputFormat) {
-			case NORMAL: outputLog.println(varsString + ")"); break;
+			case EXPLICIT: outputLog.println(showStates ? varsString + ")" : ""); break;
 			case MATLAB: outputLog.println(varsString); break;
 			case DOT: outputLog.println(varsString + ")\"];"); break;
-			case STRINGS: strList.add(varsString);
 			}
 			count++;
 			
@@ -384,6 +360,49 @@ public class StateListMTBDD implements StateList
 		JDD.Deref(first);
 		
 		return values;
+	}
+
+	@Override
+	public BitSet getBitSet() throws PrismNotSupportedException
+	{
+		ODDUtils.checkInt(odd, "Cannot get indices of states for model");
+		BitSet indices = new BitSet();
+		getIndicesRec(states, 0, odd, 0, indices);
+		return indices;
+	}
+
+	/**
+	 * Recursive helper for {@link #getBitSet()}.
+	 * @param dd The BDD
+	 * @param level Level of recursion
+	 * @param o The ODD
+	 * @param n State index counter
+	 * @param indices Where to store the indices
+	 */
+	private void getIndicesRec(JDDNode dd, int level, ODDNode o, int n, BitSet indices)
+	{
+		// Base case: zero terminal
+		if (dd.equals(JDD.ZERO)) {
+			return;
+		}
+		// Base case: non-zero terminal
+		if (level == numVars) {
+			indices.set(n);
+			return;
+		}
+		// Recurse
+		boolean skipped = dd.getIndex() > vars.getVarIndex(level);
+		getIndicesRec(skipped ? dd : dd.getElse(), level + 1, o.getElse(), n, indices);
+		getIndicesRec(skipped ? dd : dd.getThen(), level + 1, o.getThen(), (int) (n + o.getEOff()), indices);
+	}
+
+	@Override
+	public List<State> getStatesList() throws PrismNotSupportedException
+	{
+		if (size() == -1) {
+			throw new PrismNotSupportedException("Cannot get list of states: there are too many (" + sizeString() + ")");
+		}
+		return getAsListOfStates();
 	}
 
 	/**

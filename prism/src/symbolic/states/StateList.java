@@ -26,61 +26,24 @@
 
 package symbolic.states;
 
-import java.util.List;
-
 import jdd.*;
 import parser.State;
 import parser.Values;
 import prism.PrismException;
 import prism.PrismLog;
 import prism.PrismNotSupportedException;
+import prism.StateSet;
 
 /**
  * Interface for classes that store a list of states.
  */
-public interface StateList
+public interface StateList extends StateSet
 {
-	/**
-	 * Get the number of states in the list.
-	 */
-	int size();
-	
-	/**
-	 * Get the number of states in the list as a string
-	 * (useful when the number is too big to fit in an integer).
-	 */
-	String sizeString();
-	
-	/**
-	 * Print the states to a log.
-	 */
-	void print(PrismLog log);
-	
-	/**
-	 * Print the first {@code n} states in the list to a log.
-	 */
-	void print(PrismLog log, int n);
-	
-	/**
-	 * Print the states to a log, in Matlab format.
-	 */
-	void printMatlab(PrismLog log);
-	
-	/**
-	 * Print the first {@code n} states in the list to a log, in Matlab format.
-	 */
-	void printMatlab(PrismLog log, int n);
-
 	/**
 	 * Print the states to a log, in Dot format.
 	 */
 	void printDot(PrismLog log) throws PrismException;
 
-	/**
-	 * Format the list of states as a list of strings.
-	 */
-	public List<String> exportToStringList();
-	
 	/**
 	 * Check whether a set of states, specified as a BDD, is *partially* included in this list,
 	 * i.e. whether there is any intersection between the two sets. 
@@ -103,9 +66,4 @@ public interface StateList
 	 * Returns -1 if the state is not on the list or there is a problem with the lookup. 
 	 */
 	int getIndexOfState(State state) throws PrismNotSupportedException;
-
-	/**
-	 * Free any memory associated with storing this list of states.
-	 */
-	void clear();
 }

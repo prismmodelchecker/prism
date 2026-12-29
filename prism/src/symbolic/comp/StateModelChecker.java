@@ -41,6 +41,7 @@ import io.ModelExportFormat;
 import io.ModelExportOptions;
 import io.ModelExportTask;
 import io.ModelExportZipper;
+import io.StateExportOptions;
 import mtbdd.PrismMTBDD;
 import dv.DoubleVector;
 import jdd.*;
@@ -1715,7 +1716,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			mainLog.print((expr.getType() instanceof TypeDouble ? "(approximately) " : "") + "this value");
 			if (!verbose && (states.size() == -1 || states.size() > 10)) {
 				mainLog.print(".\nThe first 10 states are displayed below. To view them all, enable verbose mode or use a print filter.\n");
-				states.print(mainLog, 10);
+				states.print(mainLog, new StateExportOptions().setLimit(10));
 			} else {
 				mainLog.print(":\n");
 				states.print(mainLog);

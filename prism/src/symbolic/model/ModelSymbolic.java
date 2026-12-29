@@ -28,6 +28,7 @@ package symbolic.model;
 
 import io.ModelExportFormat;
 import io.ModelExportOptions;
+import io.StateExportOptions;
 import jdd.JDD;
 import jdd.JDDNode;
 import jdd.JDDVars;
@@ -760,7 +761,7 @@ public abstract class ModelSymbolic implements Model
 	}
 
 	@Override
-	public void exportStates(PrismLog log, ModelExportOptions exportOptions)
+	public void exportStates(PrismLog log, ModelExportOptions exportOptions) throws PrismException
 	{
 		if (exportOptions.getPrintHeaders()) {
 			log.println("# States");
@@ -781,7 +782,7 @@ public abstract class ModelSymbolic implements Model
 
 		// Print states
 		if (exportOptions.getFormat() == ModelExportFormat.MATLAB)
-			getReachableStates().printMatlab(log);
+			getReachableStates().print(log, new StateExportOptions(ModelExportFormat.MATLAB));
 		else
 			getReachableStates().print(log);
 

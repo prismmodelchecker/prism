@@ -32,7 +32,7 @@ import prism.PrismNotSupportedException;
 
 /**
  * Class to represent options for printing/exporting information about the states of a model,
- * i.e., a vector of values for states ({@link prism.StateVector}).
+ * i.e., a vector of values for states ({@link prism.StateVector}) or a set of states ({@link prism.StateSet}).
  * <br><br>
  * By default, everything is shown, as plain text: states and their indices, for all values
  * (including zero/false), with no limit. Methods that take these options may use other

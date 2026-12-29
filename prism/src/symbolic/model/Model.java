@@ -421,7 +421,7 @@ public interface Model extends prism.Model<Double>
 	 * @deprecated Use {@link #exportStates(PrismLog, ModelExportOptions)}
 	 */
 	@Deprecated
-	default void exportStates(int exportType, PrismLog log)
+	default void exportStates(int exportType, PrismLog log) throws PrismException
 	{
 		exportStates(log, Prism.convertExportType(exportType));
 	}
@@ -431,7 +431,7 @@ public interface Model extends prism.Model<Double>
 	 * @param log Where to export
 	 * @param exportOptions The options for export
 	 */
-	void exportStates(PrismLog log, ModelExportOptions exportOptions);
+	void exportStates(PrismLog log, ModelExportOptions exportOptions) throws PrismException;
 
 	// Other methods
 

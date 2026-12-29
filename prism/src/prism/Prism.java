@@ -90,6 +90,7 @@ import strat.StrategyExportOptions.StrategyExportType;
 import strat.StrategyGenerator;
 import symbolic.build.ExplicitFiles2MTBDD;
 import io.PrismExplicitImporter;
+import io.StateExportOptions;
 import symbolic.build.ExplicitModel2MTBDD;
 import symbolic.build.MTBDD2ExplicitModel;
 import symbolic.build.ModelGenerator2MTBDD;
@@ -2667,7 +2668,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 						mainLog.print("\n" + numDeadlocks + " deadlock states found");
 						if (!getVerbose() && numDeadlocks > 10) {
 							mainLog.print(". The first 10 are below. Use verbose mode to view them all.\n");
-							deadlocks.print(mainLog, 10);
+							deadlocks.print(mainLog, new StateExportOptions().setLimit(10));
 						} else {
 							mainLog.print(":\n");
 							deadlocks.print(mainLog);
@@ -3400,7 +3401,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				if (exportType != EXPORT_MATLAB)
 					new StateListMTBDD(sccComputer.getBSCCs().get(i), getBuiltModelSymbolic()).print(tmpLog);
 				else
-					new StateListMTBDD(sccComputer.getBSCCs().get(i), getBuiltModelSymbolic()).printMatlab(tmpLog);
+					new StateListMTBDD(sccComputer.getBSCCs().get(i), getBuiltModelSymbolic()).print(tmpLog, new StateExportOptions(ModelExportFormat.MATLAB));
 				JDD.Deref(sccComputer.getBSCCs().get(i));
 			} else {
 				explicit.StateValues.createFromBitSet(sccConsumerExpl.getBSCCs().get(i), getBuiltModelExplicit()).print(tmpLog, true, exportType == EXPORT_MATLAB, true, true);
@@ -3490,7 +3491,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				if (exportType != EXPORT_MATLAB)
 					new StateListMTBDD(ecComputer.getMECStates().get(i), getBuiltModelSymbolic()).print(tmpLog);
 				else
-					new StateListMTBDD(ecComputer.getMECStates().get(i), getBuiltModelSymbolic()).printMatlab(tmpLog);
+					new StateListMTBDD(ecComputer.getMECStates().get(i), getBuiltModelSymbolic()).print(tmpLog, new StateExportOptions(ModelExportFormat.MATLAB));
 				JDD.Deref(ecComputer.getMECStates().get(i));
 			} else {
 				explicit.StateValues.createFromBitSet(ecComputerExpl.getMECStates().get(i), getBuiltModelExplicit()).print(tmpLog, true, exportType == EXPORT_MATLAB,
@@ -3577,7 +3578,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				if (exportType != EXPORT_MATLAB)
 					new StateListMTBDD(sccComputer.getSCCs().get(i), getBuiltModelSymbolic()).print(tmpLog);
 				else
-					new StateListMTBDD(sccComputer.getSCCs().get(i), getBuiltModelSymbolic()).printMatlab(tmpLog);
+					new StateListMTBDD(sccComputer.getSCCs().get(i), getBuiltModelSymbolic()).print(tmpLog, new StateExportOptions(ModelExportFormat.MATLAB));
 				JDD.Deref(sccComputer.getSCCs().get(i));
 			} else {
 				explicit.StateValues.createFromBitSet(sccConsumerExpl.getSCCs().get(i), getBuiltModelExplicit()).print(tmpLog, true, exportType == EXPORT_MATLAB, true, true);
