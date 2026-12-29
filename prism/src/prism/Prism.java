@@ -97,7 +97,6 @@ import symbolic.comp.StateModelChecker;
 import symbolic.model.Model;
 import symbolic.model.ModelSymbolic;
 import symbolic.model.NondetModel;
-import symbolic.states.StateList;
 
 /**
  * Main class for all PRISM's core functionality.
@@ -2648,56 +2647,37 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			}
 
 			// Deal with deadlocks
+			StateSet deadlocks;
 			if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-				StateList deadlocks = getBuiltModelSymbolic().getDeadlockStates();
-				int numDeadlocks = deadlocks.size();
-				if (numDeadlocks > 0) {
-					if (getFixDeadlocks()) {
-						mainLog.printWarning("Deadlocks detected and fixed in " + numDeadlocks + " states");
-					} else {
-						getBuiltModelSymbolic().printTransInfo(mainLog, getExtraDDInfo());
-						mainLog.print("\n" + numDeadlocks + " deadlock states found");
-						if (!getVerbose() && numDeadlocks > 10) {
-							mainLog.print(". The first 10 are below. Use verbose mode to view them all.\n");
-							deadlocks.print(mainLog, new StateExportOptions().setLimit(10));
-						} else {
-							mainLog.print(":\n");
-							deadlocks.print(mainLog);
-						}
-						mainLog.print("\nTip: Use the \"fix deadlocks\" option to automatically add self-loops in deadlock states.\n");
-						throw new PrismException("Model contains " + numDeadlocks + " deadlock states");
-					}
-				}
+				deadlocks = getBuiltModelSymbolic().getDeadlockStates();
 			} else {
-				explicit.StateValues deadlocks = getBuiltModelExplicit().getDeadlockStatesList();
-				int numDeadlocks = getBuiltModelExplicit().getNumDeadlockStates();
-				if (numDeadlocks > 0) {
-					if (getFixDeadlocks()) {
-						mainLog.printWarning("Deadlocks detected and fixed in " + numDeadlocks + " states");
+				BitSet deadlocksExpl = new BitSet();
+				getBuiltModelExplicit().getDeadlockStates().forEach(deadlocksExpl::set);
+				deadlocks = new explicit.StateSet(deadlocksExpl, getBuiltModelExplicit());
+			}
+			int numDeadlocks = deadlocks.size();
+			if (numDeadlocks > 0) {
+				if (getFixDeadlocks()) {
+					mainLog.printWarning("Deadlocks detected and fixed in " + numDeadlocks + " states");
+				} else {
+					printBuiltModelStats();
+					mainLog.print("\n" + numDeadlocks + " deadlock states found");
+					if (!getVerbose() && numDeadlocks > 10) {
+						mainLog.print(". The first 10 are below. Use verbose mode to view them all.\n");
+						deadlocks.print(mainLog, new StateExportOptions().setLimit(10));
 					} else {
-						mainLog.print(getBuiltModelExplicit().infoStringTable());
-						mainLog.print("\n" + numDeadlocks + " deadlock states found");
-						if (!getVerbose() && numDeadlocks > 10) {
-							mainLog.print(". The first 10 are below. Use verbose mode to view them all.\n");
-							deadlocks.print(mainLog, 10);
-						} else {
-							mainLog.print(":\n");
-							deadlocks.print(mainLog);
-						}
-						mainLog.print("\nTip: Use the \"fix deadlocks\" option to automatically add self-loops in deadlock states.\n");
-						throw new PrismException("Model contains " + numDeadlocks + " deadlock states");
+						mainLog.print(":\n");
+						deadlocks.print(mainLog);
 					}
+					mainLog.print("\nTip: Use the \"fix deadlocks\" option to automatically add self-loops in deadlock states.\n");
+					throw new PrismException("Model contains " + numDeadlocks + " deadlock states");
 				}
 			}
 
 			// Print model stats
 			mainLog.println();
 			mainLog.println("Type:        " + getBuiltModel().getModelType());
-			if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-				getBuiltModelSymbolic().printTransInfo(mainLog, getExtraDDInfo());
-			} else {
-				mainLog.print(getBuiltModelExplicit().infoStringTable());
-			}
+			printBuiltModelStats();
 
 			// Notify model listeners of build success
 			for (PrismModelListener listener : modelListeners) {
@@ -2779,13 +2759,24 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		}
 	}
 
+	/**
+	 * Print statistics (numbers of states, transitions, etc.) for the current built model to the log.
+	 */
+	private void printBuiltModelStats() throws PrismException
+	{
+		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
+			getBuiltModelSymbolic().printTransInfo(mainLog, getExtraDDInfo());
+		} else {
+			mainLog.print(getBuiltModelExplicit().infoStringTable());
+		}
+	}
+
 	private void doBuildModelDigitalClocksChecks() throws PrismException
 	{
 		// For digital clocks, by construction, deadlocks can only occur from timelocks (and are not allowed)
 		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			StateList deadlocks = getBuiltModelSymbolic().getDeadlockStates();
-			if (deadlocks.size() > 0) {
-				throw new PrismException("Timelock in PTA, e.g. in state (" + deadlocks.getFirstAsValues() + ")");
+			if (getBuiltModelSymbolic().getDeadlockStates().size() > 0) {
+				throw new PrismException("Timelock in PTA, e.g. in state (" + getBuiltModelSymbolic().getDeadlockStates().getFirstAsValues() + ")");
 			}
 		} else {
 			if (getBuiltModelExplicit().getNumDeadlockStates() > 0) {
