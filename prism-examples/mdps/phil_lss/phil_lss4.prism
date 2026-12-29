@@ -29,10 +29,6 @@ formula count1  = (p1!=13) & (p1!=0);
 formula count2  = (p2!=13) & (p2!=0);
 formula count3  = (p3!=13) & (p3!=0);
 formula count4  = (p4!=13) & (p4!=0);
-formula ncount1 = (p1=13) | (p1=0);
-formula ncount2 = (p2=13) | (p2=0);
-formula ncount3 = (p3=13) | (p3=0);
-formula ncount4 = (p4=13) | (p4=0);
 
 module counter
 
@@ -42,41 +38,13 @@ module counter
 	c4 : [0..K];
 	
 	// process 1 moves
-	[s1] can1 & ncount2 & ncount3 & ncount4 -> (c1'=0);
-	[s1] can1 & ncount2 & ncount3 &  count4 -> (c1'=0) & (c4'=c4+1);
-	[s1] can1 & ncount2 &  count3 & ncount4 -> (c1'=0) & (c3'=c3+1);
-	[s1] can1 & ncount2 &  count3 &  count4 -> (c1'=0) & (c3'=c3+1) & (c4'=c4+1);
-	[s1] can1 &  count2 & ncount3 & ncount4 -> (c1'=0) & (c2'=c2+1);
-	[s1] can1 &  count2 & ncount3 &  count4 -> (c1'=0) & (c2'=c2+1) & (c4'=c4+1);
-	[s1] can1 &  count2 &  count3 & ncount4 -> (c1'=0) & (c2'=c2+1) & (c3'=c3+1);
-	[s1] can1 &  count2 &  count3 &  count4 -> (c1'=0) & (c2'=c2+1) & (c3'=c3+1) & (c4'=c4+1);
+	[s1] can1 -> (c1'=0) & (c2'=count2?c2+1:c2) & (c3'=count3?c3+1:c3) & (c4'=count4?c4+1:c4);
 	// process 2 moves
-	[s2] can2 & ncount1 & ncount3 & ncount4 -> (c2'=0);
-	[s2] can2 & ncount1 & ncount3 &  count4 -> (c2'=0) & (c4'=c4+1);
-	[s2] can2 & ncount1 &  count3 & ncount4 -> (c2'=0) & (c3'=c3+1);
-	[s2] can2 & ncount1 &  count3 &  count4 -> (c2'=0) & (c3'=c3+1) & (c4'=c4+1);
-	[s2] can2 &  count1 & ncount3 & ncount4 -> (c2'=0) & (c1'=c1+1);
-	[s2] can2 &  count1 & ncount3 &  count4 -> (c2'=0) & (c1'=c1+1) & (c4'=c4+1);
-	[s2] can2 &  count1 &  count3 & ncount4 -> (c2'=0) & (c1'=c1+1) & (c3'=c3+1);
-	[s2] can2 &  count1 &  count3 &  count4 -> (c2'=0) & (c1'=c1+1) & (c3'=c3+1) & (c4'=c4+1);
+	[s2] can2 -> (c2'=0) & (c1'=count1?c1+1:c1) & (c3'=count3?c3+1:c3) & (c4'=count4?c4+1:c4);
 	// process 3 moves
-	[s3] can3 & ncount1 & ncount2 & ncount4 -> (c3'=0);
-	[s3] can3 & ncount1 & ncount2 &  count4 -> (c3'=0) & (c4'=c4+1);
-	[s3] can3 & ncount1 &  count2 & ncount4 -> (c3'=0) & (c2'=c2+1);
-	[s3] can3 & ncount1 &  count2 &  count4 -> (c3'=0) & (c2'=c2+1) & (c4'=c4+1);
-	[s3] can3 &  count1 & ncount2 & ncount4 -> (c3'=0) & (c1'=c1+1);
-	[s3] can3 &  count1 & ncount2 &  count4 -> (c3'=0) & (c1'=c1+1) & (c4'=c4+1);
-	[s3] can3 &  count1 &  count2 & ncount4 -> (c3'=0) & (c1'=c1+1) & (c2'=c2+1);
-	[s3] can3 &  count1 &  count2 &  count4 -> (c3'=0) & (c1'=c1+1) & (c2'=c2+1) & (c4'=c4+1);
+	[s3] can3 -> (c3'=0) & (c1'=count1?c1+1:c1) & (c2'=count2?c2+1:c2) & (c4'=count4?c4+1:c4);
 	// process 4 moves
-	[s4] can4 & ncount1 & ncount2 & ncount3 -> (c4'=0);
-	[s4] can4 & ncount1 & ncount2 &  count3 -> (c4'=0) & (c3'=c3+1);
-	[s4] can4 & ncount1 &  count2 & ncount3 -> (c4'=0) & (c2'=c2+1);
-	[s4] can4 & ncount1 &  count2 &  count3 -> (c4'=0) & (c2'=c2+1) & (c3'=c3+1);
-	[s4] can4 &  count1 & ncount2 & ncount3 -> (c4'=0) & (c1'=c1+1);
-	[s4] can4 &  count1 & ncount2 &  count3 -> (c4'=0) & (c1'=c1+1) & (c3'=c3+1);
-	[s4] can4 &  count1 &  count2 & ncount3 -> (c4'=0) & (c1'=c1+1) & (c2'=c2+1);
-	[s4] can4 &  count1 &  count2 &  count3 -> (c4'=0) & (c1'=c1+1) & (c2'=c2+1) & (c3'=c3+1);
+	[s4] can4 -> (c4'=0) & (c1'=count1?c1+1:c1) & (c2'=count2?c2+1:c2) & (c3'=count3?c3+1:c3);
 	
 endmodule
  
