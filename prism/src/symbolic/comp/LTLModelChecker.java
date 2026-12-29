@@ -587,7 +587,7 @@ public class LTLModelChecker extends PrismComponent
 		modelProd.doReachability();
 		modelProd.filterReachableStates();
 		modelProd.findDeadlocks(false);
-		if (modelProd.getDeadlockStates().size() > 0) {
+		if (modelProd.getDeadlockStates().size() != 0) {
 			// Assuming original model has no deadlocks, neither should product
 			throw new PrismException("Model-"+da.getAutomataType()+" product has deadlock states");
 		}
@@ -887,7 +887,7 @@ public class LTLModelChecker extends PrismComponent
 		modelProd.doReachability();
 		modelProd.filterReachableStates();
 		modelProd.findDeadlocks(false);
-		if (modelProd.getDeadlockStates().size() > 0) {
+		if (modelProd.getDeadlockStates().size() != 0) {
 			// Assuming original model has no deadlocks, neither should product
 			throw new PrismException("Model-DA product has deadlock states");
 		}

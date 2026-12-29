@@ -350,7 +350,7 @@ public class ProbModel extends ModelSymbolic
 
 		if (!transformation.deadlocksAreFine()) {
 			result.findDeadlocks(false);
-			if (result.getDeadlockStates().size() > 0) {
+			if (result.getDeadlockStates().size() != 0) {
 				// Assuming original model has no deadlocks, neither should the transformed model
 				throw new PrismException("Transformed model has deadlock states");
 			}
