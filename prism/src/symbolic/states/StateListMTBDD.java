@@ -481,7 +481,7 @@ public class StateListMTBDD implements StateList
 				} else if ((valInt & (1 << (n2-1-j))) == 0) {
 					ptr = ptr.getElse();
 				} else {
-					ptr.getThen();					
+					ptr = ptr.getThen();
 				}
 				level++;
 				// Traverse ODD (to get index)
@@ -493,6 +493,10 @@ public class StateListMTBDD implements StateList
 				}
 				
 			}
+		}
+		// The last step above may have shown that the state is not in the set
+		if (ptr.equals(JDD.ZERO)) {
+			return -1;
 		}
 		return index;
 	}
