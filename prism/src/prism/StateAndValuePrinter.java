@@ -27,7 +27,7 @@
 package prism;
 
 import parser.VarList;
-import parser.type.TypeInt;
+import parser.type.TypeBool;
 
 /**
  * StateValueConsumer that formats the state/value pairs
@@ -105,7 +105,12 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 			for (int i = 0; i < n; i++) {
 				if (i > 0)
 					outputLog.print(",");
-				outputLog.print(varList.decodeFromInt(i, varValues[i]).toString());
+				// (these are the actual values of the variables, not encoded ones, so no need to decode)
+				if (varList.getType(i) instanceof TypeBool) {
+					outputLog.print(varValues[i] == 1);
+				} else {
+					outputLog.print(varValues[i]);
+				}
 			}
 			outputLog.print(")");
 		}
