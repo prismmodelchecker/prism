@@ -1,0 +1,4 @@
+-exportmecs components_mdp.prism.mecs.txt -h
+-exportmecs components_mdp.prism.mecs.txt -s
+-exportmecs components_mdp.prism.mecs.txt -m
+-exportmecs components_mdp.prism.mecs.txt -ex

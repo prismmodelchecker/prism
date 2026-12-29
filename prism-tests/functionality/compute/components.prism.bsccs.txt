@@ -1,0 +1,8 @@
+Variables: (s,b)
+
+BSCC 1/2:
+4:(3,true)
+5:(4,true)
+
+BSCC 2/2:
+6:(5,false)

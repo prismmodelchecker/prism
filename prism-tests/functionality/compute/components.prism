@@ -1,0 +1,12 @@
+// (B)SCCs, exported by components.prism.auto
+dtmc
+module M
+ s:[0..5] init 0;
+ b:bool init false;
+ [] s=0 -> 0.5:(s'=1) + 0.25:(s'=3) + 0.25:(s'=5);
+ [] s=1 -> 0.5:(s'=2) + 0.5:(s'=0);
+ [] s=2 -> (s'=1);
+ [] s=3 -> (s'=4)&(b'=true);
+ [] s=4 -> (s'=3);
+ [] s=5 -> true;
+endmodule
