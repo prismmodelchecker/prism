@@ -59,8 +59,6 @@ import io.ModelExportTask;
 import io.ModelExportFormat;
 import jdd.JDD;
 import jdd.JDDLibrary;
-import jdd.JDDNode;
-import jdd.JDDVars;
 import param.ParamMode;
 import param.ParamModelChecker;
 import parser.PrismParser;
@@ -1285,58 +1283,6 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			theSimulator = new SimulatorEngine(this);
 		}
 		return theSimulator;
-	}
-
-	/**
-	 * Get an SCCComputer object.
-	 * Type (i.e. algorithm) depends on SCCMethod PRISM option.
-	 */
-	public SCCComputer getSCCComputer(Model model) throws PrismException
-	{
-		return SCCComputer.createSCCComputer(this, model);
-	}
-
-	/**
-	 * Get an SCCComputer object.
-	 * Type (i.e. algorithm) depends on SCCMethod PRISM option.
-	 */
-	public SCCComputer getSCCComputer(JDDNode reach, JDDNode trans01, JDDVars allDDRowVars, JDDVars allDDColVars) throws PrismException
-	{
-		return SCCComputer.createSCCComputer(this, reach, trans01, allDDRowVars, allDDColVars);
-	}
-
-	/**
-	 * Get an SCCComputer object for the explicit engine.
-	 * @param consumer the SCCConsumer
-	 */
-	public explicit.SCCComputer getExplicitSCCComputer(explicit.Model<?> model, explicit.SCCConsumer consumer) throws PrismException
-	{
-		return explicit.SCCComputer.createSCCComputer(this, model, consumer);
-	}
-
-	/**
-	 * Get an ECComputer object.
-	 */
-	public ECComputer getECComputer(NondetModel model) throws PrismException
-	{
-		return ECComputer.createECComputer(this, model);
-	}
-
-	/**
-	 * Get an ECComputer object.
-	 */
-	public ECComputer getECComputer(JDDNode reach, JDDNode trans, JDDNode trans01, JDDVars allDDRowVars, JDDVars allDDColVars, JDDVars allDDNondetVars)
-			throws PrismException
-	{
-		return ECComputer.createECComputer(this, reach, trans, trans01, allDDRowVars, allDDColVars, allDDNondetVars);
-	}
-
-	/**
-	 * Get an ECComputer object for the explicit engine.
-	 */
-	public explicit.ECComputer getExplicitECComputer(explicit.NondetModel<?> model) throws PrismException
-	{
-		return explicit.ECComputer.createECComputer(this, model);
 	}
 
 	//------------------------------------------------------------------------------
@@ -3409,11 +3355,11 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		mainLog.println("\nComputing BSCCs...");
 		l = System.currentTimeMillis();
 		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			sccComputer = getSCCComputer(getBuiltModelSymbolic());
+			sccComputer = SCCComputer.createSCCComputer(this, getBuiltModelSymbolic());
 			sccComputer.computeBSCCs();
 		} else {
 			sccConsumerExpl = new explicit.SCCConsumerStore();
-			getExplicitSCCComputer(getBuiltModelExplicit(), sccConsumerExpl).computeSCCs();
+			explicit.SCCComputer.createSCCComputer(this, getBuiltModelExplicit(), sccConsumerExpl).computeSCCs();
 		}
 		l = System.currentTimeMillis() - l;
 		mainLog.println("\nTime for BSCC computation: " + l / 1000.0 + " seconds.");
@@ -3499,10 +3445,10 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		mainLog.println("\nComputing MECs...");
 		l = System.currentTimeMillis();
 		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			ecComputer = getECComputer((NondetModel) getBuiltModelSymbolic());
+			ecComputer = ECComputer.createECComputer(this, (NondetModel) getBuiltModelSymbolic());
 			ecComputer.computeMECStates();
 		} else {
-			ecComputerExpl = getExplicitECComputer((explicit.NondetModel<?>) getBuiltModelExplicit());
+			ecComputerExpl = explicit.ECComputer.createECComputer(this, (explicit.NondetModel<?>) getBuiltModelExplicit());
 			ecComputerExpl.computeMECStates();
 		}
 		l = System.currentTimeMillis() - l;
@@ -3586,11 +3532,11 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		mainLog.println("\nComputing SCCs...");
 		l = System.currentTimeMillis();
 		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			sccComputer = getSCCComputer(getBuiltModelSymbolic());
+			sccComputer = SCCComputer.createSCCComputer(this, getBuiltModelSymbolic());
 			sccComputer.computeSCCs();
 		} else {
 			sccConsumerExpl = new explicit.SCCConsumerStore();
-			getExplicitSCCComputer(getBuiltModelExplicit(), sccConsumerExpl).computeSCCs();
+			explicit.SCCComputer.createSCCComputer(this, getBuiltModelExplicit(), sccConsumerExpl).computeSCCs();
 		}
 		l = System.currentTimeMillis() - l;
 		mainLog.println("\nTime for SCC computation: " + l / 1000.0 + " seconds.");

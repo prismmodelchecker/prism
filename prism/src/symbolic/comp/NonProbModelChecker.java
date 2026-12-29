@@ -495,7 +495,7 @@ public class NonProbModelChecker extends StateModelChecker
 		transRel = JDD.And(transRel, JDD.PermuteVariables(b2, allDDRowVars, allDDColVars));
 
 		// Find SCCs in resulting stripped down transition relation
-		SCCComputer sccComputer = prism.getSCCComputer(reach, transRel, allDDRowVars, allDDColVars);
+		SCCComputer sccComputer = SCCComputer.createSCCComputer(this, reach, transRel, allDDRowVars, allDDColVars);
 		sccComputer.computeSCCs();
 		sccs = sccComputer.getSCCs();
 		notInSCCs = sccComputer.getNotInSCCs();

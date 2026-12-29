@@ -360,7 +360,7 @@ public class ProbModelChecker extends NonProbModelChecker
 
 			// Compute bottom strongly connected components (BSCCs)
 			if (bsccComp) {
-				SCCComputer sccComputer = prism.getSCCComputer(model);
+				SCCComputer sccComputer = SCCComputer.createSCCComputer(this, model);
 				StopWatch sccTimer = new StopWatch(mainLog);
 				sccTimer.start("BSCC computation");
 				sccComputer.computeBSCCs();
@@ -1197,7 +1197,7 @@ public class ProbModelChecker extends NonProbModelChecker
 
 		// compute bottom strongly connected components (bsccs)
 		if (bsccComp) {
-			SCCComputer sccComputer = prism.getSCCComputer(model);
+			SCCComputer sccComputer = SCCComputer.createSCCComputer(this, model);
 			StopWatch sccTimer = new StopWatch(mainLog);
 			sccTimer.start("BSCC computation");
 			sccComputer.computeBSCCs();
@@ -1870,7 +1870,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		}
 
 		// Compute bottom strongly connected components (BSCCs)
-		SCCComputer sccComputer = prism.getSCCComputer(model);
+		SCCComputer sccComputer = SCCComputer.createSCCComputer(this, model);
 		StopWatch sccTimer = new StopWatch(mainLog);
 		sccTimer.start("BSCC computation");
 		sccComputer.computeBSCCs();
@@ -2580,7 +2580,7 @@ public class ProbModelChecker extends NonProbModelChecker
 
 			// Compute bottom strongly connected components (BSCCs)
 			if (bsccComp) {
-				SCCComputer sccComputer = prism.getSCCComputer(model);
+				SCCComputer sccComputer = SCCComputer.createSCCComputer(this, model);
 				StopWatch sccTimer = new StopWatch(mainLog);
 				sccTimer.start("BSCC computation");
 				sccComputer.computeBSCCs();
