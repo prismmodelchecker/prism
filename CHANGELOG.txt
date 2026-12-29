@@ -22,7 +22,7 @@ Latest changes (up to 64fc780b3)
 * Explicit engine and simulator support system...endsystem
 
 * Example models
-  - simplified using new update syntax; some model variants merged
+  - simplified using new modelling language syntax; some model files merged
   - fixes to zeroconf (MDP), gridworld and network (POMDP) models
 
 * User manual: new reference material

@@ -29,30 +29,13 @@ formula busy = c1>0 | c2>0;
 // channel is free
 formula free = c1=0 & c2=0;
 
-module medium
-	
-	// medium status 
-	c1 : [0..2];
-	c2 : [0..2];
-	// ci corresponds to messages associated with station i
-	// 0 nothing being sent
-	// 1 being sent correctly
-	// 2 being sent garbled	  
-	
-	// begin sending message and nothing else currently being sent
-	[send1] c1=0 & c2=0 -> (c1'=1);
-	[send2] c2=0 & c1=0 -> (c2'=1);
-	
-	// begin sending message and  something is already being sent
-	// in this case both messages become garbled
-	[send1] c1=0 & c2>0 -> (c1'=2) & (c2'=2);
-	[send2] c2=0 & c1>0 -> (c1'=2) & (c2'=2);
-	
-	// finish sending message
-	[finish1] c1>0 -> (c1'=0);
-	[finish2] c2>0 -> (c2'=0);
-
-endmodule
+// medium status (global because each station can update both variables)
+// ci corresponds to messages associated with station i
+// 0 nothing being sent
+// 1 being sent correctly
+// 2 being sent garbled
+global c1 : [0..2];
+global c2 : [0..2];
 
 //-----------------------------------------------------------------//
 // STATION 1
@@ -131,14 +114,15 @@ module station1
 	// let time pass
 	[time] s1=8 & x1<VULN -> (x1'=min(x1+1,TIME_MAX));
 	// move to transmit
-	[send1] s1=8 & (x1=VULN | x1=VULN-1) -> (s1'=9) & (x1'=0);
+	// (if something is already being sent, both messages become garbled)
+	[send1] s1=8 & (x1=VULN | x1=VULN-1) -> (s1'=9) & (x1'=0) & (c2>0 ? (c1'=2) & (c2'=2) : (c1'=1));
 	// TRANSMIT
 	// let time pass
 	[time] s1=9 & x1<TRANS_TIME_MAX -> (x1'=min(x1+1,TIME_MAX));
 	// finish transmission successful	
-	[finish1] s1=9 & x1>=TRANS_TIME_MIN & c1=1 -> (s1'=10) & (x1'=0);
+	[finish1] s1=9 & x1>=TRANS_TIME_MIN & c1=1 -> (s1'=10) & (x1'=0) & (c1'=0);
 	// finish transmission garbled
-	[finish1] s1=9 & x1>=TRANS_TIME_MIN & c1=2 -> (s1'=11) & (x1'=0);
+	[finish1] s1=9 & x1>=TRANS_TIME_MIN & c1=2 -> (s1'=11) & (x1'=0) & (c1'=0);
 	// WAIT FOR SIFS THEN WAIT FOR ACK
 	
 	// WAIT FOR SIFS i.e. c1=0
@@ -150,13 +134,13 @@ module station1
 	// following guard is always false as SIFS=1
 	// [time] s1=10 & c1=0 & x1>0 & x1<SIFS -> (x1'=min(x1+1,TIME_MAX));
 	// ack is sent after SIFS (since SIFS-1=0 add condition that channel is free)
-	[send1] s1=10 & c1=0 & (x1=SIFS | (x1=SIFS-1 & free)) -> (s1'=10) & (x1'=0);
+	[send1] s1=10 & c1=0 & (x1=SIFS | (x1=SIFS-1 & free)) -> (s1'=10) & (x1'=0) & (c2>0 ? (c1'=2) & (c2'=2) : (c1'=1));
 	
 	// WAIT FOR ACK i.e. c1=1
 	// let time pass
 	[time] s1=10 & c1=1 & x1<ACK -> (x1'=min(x1+1,TIME_MAX));
 	// get acknowledgement so packet sent correctly and move to done
-	[finish1] s1=10 & c1=1 & (x1=ACK | x1=ACK-1) -> (s1'=12) & (x1'=0) & (bc1'=0);
+	[finish1] s1=10 & c1=1 & (x1=ACK | x1=ACK-1) -> (s1'=12) & (x1'=0) & (bc1'=0) & (c1'=0);
 	
 	// WAIT FOR ACK_TO
 	// check channel and busy: go into backoff
