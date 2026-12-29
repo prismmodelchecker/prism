@@ -2273,4 +2273,26 @@ public class StateModelChecker extends PrismComponent
 			out.close();
 		}
 	}
+
+	/**
+	 * Compute the (bottom) strongly connected components or maximal end components of a model.
+	 * @param model The model (which should be nondeterministic for the latter)
+	 * @param type Which type of component
+	 */
+	public List<prism.StateSet> computeComponents(Model<?> model, ModelExportTask.ModelExportEntity type) throws PrismException
+	{
+		switch (type) {
+			case SCCS:
+			case BSCCS:
+				SCCConsumerStore sccStore = new SCCConsumerStore();
+				SCCComputer.createSCCComputer(this, model, sccStore).computeSCCs();
+				return StateSet.createList(type == ModelExportTask.ModelExportEntity.SCCS ? sccStore.getSCCs() : sccStore.getBSCCs(), model);
+			case MECS:
+				ECComputer ecComputer = ECComputer.createECComputer(this, (NondetModel<?>) model);
+				ecComputer.computeMECStates();
+				return StateSet.createList(ecComputer.getMECStates(), model);
+			default:
+				throw new PrismException("Cannot compute components of type " + type);
+		}
+	}
 }

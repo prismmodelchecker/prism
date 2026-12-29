@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,6 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import io.ModelExportFormat;
 import io.ModelExportOptions;
+import io.StateExportOptions;
 
 /**
  * Computing and exporting objects other than the model itself: (B)SCCs, MECs,
@@ -149,6 +152,63 @@ public class ObjectExportTest
 				export(Component.BSCC, Prism.EXPORT_MATLAB));
 	}
 
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testComputeComponents(int engine) throws PrismException
+	{
+		load("dtmc\n" + CHAIN, engine);
+		List<StateSet> sccs = prism.computeSCCs();
+		assertEquals(3, sccs.size());
+		sccs.forEach(StateSet::clear);
+		List<StateSet> bsccs = prism.computeBSCCs();
+		assertEquals(2, bsccs.size());
+		for (StateSet states : bsccs) {
+			boolean first = states.size() == 2;
+			assertEquals(first ? "2" : "1", states.sizeString());
+			assertEquals(first ? "{4, 5}" : "{6}", states.getBitSet().toString());
+			assertEquals(first ? "[(3,true), (4,true)]" : "[(5,false)]", states.getStatesList().toString());
+			// It is a copy
+			states.getBitSet().clear();
+			assertEquals(first ? 2 : 1, states.getBitSet().cardinality());
+			states.clear();
+		}
+		assertThrows(PrismException.class, () -> prism.computeMECs());
+		load(MDP, engine);
+		Set<String> mecs = new TreeSet<>();
+		for (StateSet states : prism.computeMECs()) {
+			mecs.add(states.getBitSet().toString());
+			states.clear();
+		}
+		assertEquals(Set.of("{0}", "{1, 2}", "{3}"), mecs);
+	}
+
+	private static List<String> print(StateSet states, StateExportOptions exportOptions) throws PrismException
+	{
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		PrismLog log = new PrismPrintStreamLog(new PrintStream(out));
+		states.print(log, exportOptions);
+		log.flush();
+		return List.of(out.toString().split("\\R"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testPrintStates(int engine) throws PrismException
+	{
+		load("dtmc\n" + CHAIN, engine);
+		for (StateSet states : prism.computeBSCCs()) {
+			if (states.size() == 2) {
+				assertEquals(List.of("4:(3,true)", "5:(4,true)"), print(states, new StateExportOptions()));
+				assertEquals(List.of("(3,true)", "(4,true)"), print(states, new StateExportOptions().setShowIndices(false)));
+				assertEquals(List.of("4", "5"), print(states, new StateExportOptions().setShowStates(false)));
+				assertEquals(List.of("4", "5"), print(states, new StateExportOptions().setShowStates(false).setShowIndices(false)));
+				assertEquals(List.of("4:(3,true)"), print(states, new StateExportOptions().setLimit(1)));
+				assertThrows(PrismNotSupportedException.class, () -> print(states, new StateExportOptions(ModelExportFormat.DOT)));
+			}
+			states.clear();
+		}
+	}
+
 	/**
 	 * A model with 2^34 states, i.e., too many for an int (MTBDD engine only).
 	 */
@@ -166,6 +226,11 @@ public class ObjectExportTest
 		state.append(")");
 		load(model.toString(), Prism.MTBDD);
 		assertEquals(Set.of("[" + state + "]"), exportPlain(Component.BSCC, vars.toString()));
+		StateSet bscc = prism.computeBSCCs().get(0);
+		assertEquals(1, bscc.size());
+		assertEquals(1, bscc.getStatesList().size());
+		assertThrows(PrismNotSupportedException.class, () -> bscc.getBitSet());
+		bscc.clear();
 	}
 
 	/**

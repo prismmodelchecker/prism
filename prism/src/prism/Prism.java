@@ -56,6 +56,7 @@ import io.UMBImporter;
 import io.ExplicitModelImporter;
 import io.ModelExportOptions;
 import io.ModelExportTask;
+import io.ModelExportZipper;
 import io.ModelExportFormat;
 import jdd.JDD;
 import jdd.JDDLibrary;
@@ -95,17 +96,14 @@ import symbolic.build.ExplicitModel2MTBDD;
 import symbolic.build.MTBDD2ExplicitModel;
 import symbolic.build.ModelGenerator2MTBDD;
 import symbolic.build.Modules2MTBDD;
-import symbolic.comp.ECComputer;
 import symbolic.comp.ModelChecker;
 import symbolic.comp.ProbModelChecker;
-import symbolic.comp.SCCComputer;
 import symbolic.comp.StateModelChecker;
 import symbolic.comp.StochModelChecker;
 import symbolic.model.Model;
 import symbolic.model.ModelSymbolic;
 import symbolic.model.NondetModel;
 import symbolic.states.StateList;
-import symbolic.states.StateListMTBDD;
 import symbolic.states.StateValues;
 
 /**
@@ -3131,8 +3129,13 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		// Build model, if necessary
 		buildModelIfRequired();
 		// Merge export options with PRISM settings and do export
-		mainLog.println( exportTask.getMessage());
 		ModelExportOptions exportOptions = newMergedModelExportOptions(exportTask.getExportOptions());
+		// Some exports need some computation first, and then display the message themselves
+		if (exportTask.getEntity().isComponents()) {
+			doExportBuiltModelComponents(new ModelExportTask(exportTask, exportOptions));
+			return;
+		}
+		mainLog.println( exportTask.getMessage());
 		switch (exportTask.getEntity()) {
 			case MODEL:
 				doExportBuiltModel(new ModelExportTask(exportTask, exportOptions));
@@ -3328,272 +3331,70 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	/**
-	 * Export the currently loaded model's bottom strongly connected components (BSCCs) to a file
-	 * @param exportType Type of export; one of: <ul>
-	 * <li> {@link #EXPORT_PLAIN} 
-	 * <li> {@link #EXPORT_MATLAB}
-	 * </ul>
-	 * @param file File to export to (if null, print to the log instead)
+	 * Compute and export the states of the (bottom) strongly connected components
+	 * or maximal end components of the current built model, as specified in a ModelExportTask.
+	 * This assumes that the model has already been built.
+	 * @param exportTask Export task (destination, which type of component to export, options)
 	 */
-	public void exportBSCCsToFile(int exportType, File file) throws FileNotFoundException, PrismException
+	private void doExportBuiltModelComponents(ModelExportTask exportTask) throws PrismException
 	{
-		int i, n;
-		long l; // timer
-		PrismLog tmpLog;
-		SCCComputer sccComputer = null;
-		explicit.SCCConsumerStore sccConsumerExpl = null;
-		//Vector<JDDNode> bsccs;
-		//JDDNode not, bscc;
-
-		// rows format does not apply to states output
-		if (exportType == EXPORT_ROWS)
-			exportType = EXPORT_PLAIN;
-
-		// Build model, if necessary
-		buildModelIfRequired();
-
-		// Compute BSCCs
-		mainLog.println("\nComputing BSCCs...");
-		l = System.currentTimeMillis();
-		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			sccComputer = SCCComputer.createSCCComputer(this, getBuiltModelSymbolic());
-			sccComputer.computeBSCCs();
-		} else {
-			sccConsumerExpl = new explicit.SCCConsumerStore();
-			explicit.SCCComputer.createSCCComputer(this, getBuiltModelExplicit(), sccConsumerExpl).computeSCCs();
+		ModelExportFormat format = exportTask.getExportOptions().getFormat();
+		String name = exportTask.getEntity().description();
+		if (format != ModelExportFormat.EXPLICIT && format != ModelExportFormat.MATLAB) {
+			throw new PrismNotSupportedException("Export of " + name + " " + format.description() + " is not supported");
 		}
-		l = System.currentTimeMillis() - l;
-		mainLog.println("\nTime for BSCC computation: " + l / 1000.0 + " seconds.");
-
-		// print message
-		mainLog.print("\nExporting BSCCs ");
-		mainLog.print(getStringForExportType(exportType) + " ");
-		mainLog.println(getDestinationStringForFile(file));
-
-		// create new file log or use main log
-		tmpLog = getPrismLogForFile(file);
-
-		// print header: list of model vars
-		if (exportType == EXPORT_MATLAB)
-			tmpLog.print("% ");
-		tmpLog.print("Variables: (");
-		for (i = 0; i < getModelInfo().getNumVars(); i++) {
-			tmpLog.print(getModelInfo().getVarName(i));
-			if (i < getModelInfo().getNumVars() - 1)
-				tmpLog.print(",");
+		if (exportTask.getExportOptions().getZipped() && exportTask.getFile() == null) {
+			throw new PrismNotSupportedException("Cannot zip export to standard output");
 		}
-		tmpLog.println(")");
 
-		// print states for each bscc
-		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			n = sccComputer.getBSCCs().size();
-		} else {
-			n = sccConsumerExpl.getBSCCs().size();
+		// Do computation
+		List<StateSet> components;
+		switch (exportTask.getEntity()) {
+			case SCCS:
+				components = computeSCCs();
+				break;
+			case BSCCS:
+				components = computeBSCCs();
+				break;
+			case MECS:
+				components = computeMECs();
+				break;
+			default:
+				throw new PrismException("Cannot export " + name + " as components");
 		}
-		for (i = 0; i < n; i++) {
-			tmpLog.println();
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.print("% ");
-			tmpLog.println("BSCC " + (i + 1) + "/" + n + ":");
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.println("bscc" + (i + 1) + "=[");
-			if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-				if (exportType != EXPORT_MATLAB)
-					new StateListMTBDD(sccComputer.getBSCCs().get(i), getBuiltModelSymbolic()).print(tmpLog);
-				else
-					new StateListMTBDD(sccComputer.getBSCCs().get(i), getBuiltModelSymbolic()).print(tmpLog, new StateExportOptions(ModelExportFormat.MATLAB));
-				JDD.Deref(sccComputer.getBSCCs().get(i));
-			} else {
-				explicit.StateValues.createFromBitSet(sccConsumerExpl.getBSCCs().get(i), getBuiltModelExplicit()).print(tmpLog, true, exportType == EXPORT_MATLAB, true, true);
+
+		// Do export
+		mainLog.println("\n" + exportTask.getMessage());
+		boolean matlab = format == ModelExportFormat.MATLAB;
+		String comment = matlab ? "% " : "";
+		// Name of each component, e.g. "SCC"
+		String component = name.substring(0, name.length() - 1);
+		try (PrismLog out = getPrismLogForFile(exportTask.getFile())) {
+			// Print header: list of model vars
+			List<String> varNames = new ArrayList<>();
+			for (int i = 0; i < getModelInfo().getNumVars(); i++) {
+				varNames.add(getModelInfo().getVarName(i));
 			}
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.println("];");
-		}
-
-		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			JDD.Deref(sccComputer.getNotInBSCCs());
-		}
-
-		// tidy up
-		if (file != null)
-			tmpLog.close();
-	}
-
-	/**
-	 * Export the (states of the) currently loaded model's maximal end components (MECs) to a file
-	 * @param exportType Type of export; one of: <ul>
-	 * <li> {@link #EXPORT_PLAIN} 
-	 * <li> {@link #EXPORT_MATLAB}
-	 * </ul>
-	 * @param file File to export to (if null, print to the log instead)
-	 */
-	public void exportMECsToFile(int exportType, File file) throws FileNotFoundException, PrismException
-	{
-		int i, n;
-		long l; // timer
-		PrismLog tmpLog;
-		ECComputer ecComputer = null;
-		explicit.ECComputer ecComputerExpl = null;
-
-		// rows format does not apply to states output
-		if (exportType == EXPORT_ROWS)
-			exportType = EXPORT_PLAIN;
-
-		// Build model, if necessary
-		buildModelIfRequired();
-
-		// Compute MECs
-		mainLog.println("\nComputing MECs...");
-		l = System.currentTimeMillis();
-		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			ecComputer = ECComputer.createECComputer(this, (NondetModel) getBuiltModelSymbolic());
-			ecComputer.computeMECStates();
-		} else {
-			ecComputerExpl = explicit.ECComputer.createECComputer(this, (explicit.NondetModel<?>) getBuiltModelExplicit());
-			ecComputerExpl.computeMECStates();
-		}
-		l = System.currentTimeMillis() - l;
-		mainLog.println("\nTime for MEC computation: " + l / 1000.0 + " seconds.");
-
-		// print message
-		mainLog.print("\nExporting MECs ");
-		mainLog.print(getStringForExportType(exportType) + " ");
-		mainLog.println(getDestinationStringForFile(file));
-
-		// create new file log or use main log
-		tmpLog = getPrismLogForFile(file);
-
-		// print header: list of model vars
-		if (exportType == EXPORT_MATLAB)
-			tmpLog.print("% ");
-		tmpLog.print("Variables: (");
-		for (i = 0; i < getModelInfo().getNumVars(); i++) {
-			tmpLog.print(getModelInfo().getVarName(i));
-			if (i < getModelInfo().getNumVars() - 1)
-				tmpLog.print(",");
-		}
-		tmpLog.println(")");
-
-		// print states for each mec
-		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			n = ecComputer.getMECStates().size();
-		} else {
-			n = ecComputerExpl.getMECStates().size();
-		}
-		for (i = 0; i < n; i++) {
-			tmpLog.println();
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.print("% ");
-			tmpLog.println("MEC " + (i + 1) + "/" + n + ":");
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.println("mec" + (i + 1) + "=[");
-			if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-				if (exportType != EXPORT_MATLAB)
-					new StateListMTBDD(ecComputer.getMECStates().get(i), getBuiltModelSymbolic()).print(tmpLog);
-				else
-					new StateListMTBDD(ecComputer.getMECStates().get(i), getBuiltModelSymbolic()).print(tmpLog, new StateExportOptions(ModelExportFormat.MATLAB));
-				JDD.Deref(ecComputer.getMECStates().get(i));
-			} else {
-				explicit.StateValues.createFromBitSet(ecComputerExpl.getMECStates().get(i), getBuiltModelExplicit()).print(tmpLog, true, exportType == EXPORT_MATLAB,
-						true, true);
+			out.println(comment + "Variables: (" + String.join(",", varNames) + ")");
+			// Print states for each component
+			int n = components.size();
+			for (int i = 0; i < n; i++) {
+				out.println();
+				out.println(comment + component + " " + (i + 1) + "/" + n + ":");
+				if (matlab) {
+					out.println(component.toLowerCase() + (i + 1) + "=[");
+				}
+				components.get(i).print(out, new StateExportOptions(format));
+				if (matlab) {
+					out.println("];");
+				}
 			}
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.println("];");
-		}
-
-		// tidy up
-		if (file != null)
-			tmpLog.close();
-	}
-
-	/**
-	 * Export the (states of the) currently loaded model's strongly connected components (SCCs) to a file
-	 * @param exportType Type of export; one of: <ul>
-	 * <li> {@link #EXPORT_PLAIN} 
-	 * <li> {@link #EXPORT_MATLAB}
-	 * </ul>
-	 * @param file File to export to (if null, print to the log instead)
-	 */
-	public void exportSCCsToFile(int exportType, File file) throws FileNotFoundException, PrismException
-	{
-		int i, n;
-		long l; // timer
-		PrismLog tmpLog;
-		SCCComputer sccComputer = null;
-		explicit.SCCConsumerStore sccConsumerExpl = null;
-
-		// rows format does not apply to states output
-		if (exportType == EXPORT_ROWS)
-			exportType = EXPORT_PLAIN;
-
-		// Build model, if necessary
-		buildModelIfRequired();
-
-		// Compute SCCs
-		mainLog.println("\nComputing SCCs...");
-		l = System.currentTimeMillis();
-		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			sccComputer = SCCComputer.createSCCComputer(this, getBuiltModelSymbolic());
-			sccComputer.computeSCCs();
-		} else {
-			sccConsumerExpl = new explicit.SCCConsumerStore();
-			explicit.SCCComputer.createSCCComputer(this, getBuiltModelExplicit(), sccConsumerExpl).computeSCCs();
-		}
-		l = System.currentTimeMillis() - l;
-		mainLog.println("\nTime for SCC computation: " + l / 1000.0 + " seconds.");
-
-		// print message
-		mainLog.print("\nExporting SCCs ");
-		mainLog.print(getStringForExportType(exportType) + " ");
-		mainLog.println(getDestinationStringForFile(file));
-
-		// create new file log or use main log
-		tmpLog = getPrismLogForFile(file);
-
-		// print header: list of model vars
-		if (exportType == EXPORT_MATLAB)
-			tmpLog.print("% ");
-		tmpLog.print("Variables: (");
-		for (i = 0; i < getModelInfo().getNumVars(); i++) {
-			tmpLog.print(getModelInfo().getVarName(i));
-			if (i < getModelInfo().getNumVars() - 1)
-				tmpLog.print(",");
-		}
-		tmpLog.println(")");
-
-		// print states for each scc
-		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			n = sccComputer.getSCCs().size();
-		} else {
-			n = sccConsumerExpl.getSCCs().size();
-		}
-		for (i = 0; i < n; i++) {
-			tmpLog.println();
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.print("% ");
-			tmpLog.println("SCC " + (i + 1) + "/" + n + ":");
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.println("scc" + (i + 1) + "=[");
-			if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-				if (exportType != EXPORT_MATLAB)
-					new StateListMTBDD(sccComputer.getSCCs().get(i), getBuiltModelSymbolic()).print(tmpLog);
-				else
-					new StateListMTBDD(sccComputer.getSCCs().get(i), getBuiltModelSymbolic()).print(tmpLog, new StateExportOptions(ModelExportFormat.MATLAB));
-				JDD.Deref(sccComputer.getSCCs().get(i));
-			} else {
-				explicit.StateValues.createFromBitSet(sccConsumerExpl.getSCCs().get(i), getBuiltModelExplicit()).print(tmpLog, true, exportType == EXPORT_MATLAB, true, true);
+		} finally {
+			for (StateSet states : components) {
+				states.clear();
 			}
-			if (exportType == EXPORT_MATLAB)
-				tmpLog.println("];");
 		}
-
-		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			JDD.Deref(sccComputer.getNotInSCCs());
-		}
-
-		// tidy up
-		if (file != null)
-			tmpLog.close();
+		ModelExportZipper.zipIfRequested(exportTask);
 	}
 
 	/**
@@ -4448,6 +4249,70 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	/**
+	 * Compute the (non-trivial) strongly connected components (SCCs) of the current model, building it first if needed.
+	 * Trivial ones, comprising a single state without a self-loop, are omitted.
+	 * Returns a list of the states in each one. Their order is not specified, and depends on the engine.
+	 * For the symbolic engines, these can only be used while the model is still built.
+	 * Call {@link StateSet#clear()} on each when finished.
+	 */
+	public List<StateSet> computeSCCs() throws PrismException
+	{
+		return computeComponents(ModelExportTask.ModelExportEntity.SCCS);
+	}
+
+	/**
+	 * Compute the bottom strongly connected components (BSCCs) of the current model, building it first if needed.
+	 * Returns a list of the states in each one. Their order is not specified, and depends on the engine.
+	 * For the symbolic engines, these can only be used while the model is still built.
+	 * Call {@link StateSet#clear()} on each when finished.
+	 */
+	public List<StateSet> computeBSCCs() throws PrismException
+	{
+		return computeComponents(ModelExportTask.ModelExportEntity.BSCCS);
+	}
+
+	/**
+	 * Compute the maximal end components (MECs) of the current model, building it first if needed.
+	 * Applicable for nondeterministic models only, e.g. MDPs.
+	 * The choices of each one are those for which all successors are in its set of states.
+	 * Returns a list of the states in each one. Their order is not specified, and depends on the engine.
+	 * For the symbolic engines, these can only be used while the model is still built.
+	 * Call {@link StateSet#clear()} on each when finished.
+	 */
+	public List<StateSet> computeMECs() throws PrismException
+	{
+		return computeComponents(ModelExportTask.ModelExportEntity.MECS);
+	}
+
+	/**
+	 * Compute the (B)SCCs or MECs of the current model, building it first if needed.
+	 * @param type Which type of component
+	 */
+	private List<StateSet> computeComponents(ModelExportTask.ModelExportEntity type) throws PrismException
+	{
+		// Build model, if necessary
+		buildModelIfRequired();
+		// Check applicability
+		if (type == ModelExportTask.ModelExportEntity.MECS && !getBuiltModel().getModelType().nondeterministic()) {
+			throw new PrismException("Maximal end components are only computed for nondeterministic models, not " + getBuiltModel().getModelType() + "s");
+		}
+		// Do computation, via either symbolic/explicit model checker
+		// (a basic one suffices; one for the model type might not support the current settings)
+		mainLog.println("\nComputing " + type.description() + "...");
+		long l = System.currentTimeMillis();
+		List<StateSet> components;
+		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
+			components = new StateModelChecker(this, getBuiltModelSymbolic(), null).computeComponents(type);
+		} else {
+			components = new explicit.StateModelChecker(this).computeComponents(getBuiltModelExplicit(), type);
+		}
+		l = System.currentTimeMillis() - l;
+		String name = type.description();
+		mainLog.println("\nTime for " + name.substring(0, name.length() - 1) + " computation: " + l / 1000.0 + " seconds.");
+		return components;
+	}
+
+	/**
 	 * Compute/export steady-state probabilities for the current model, building it first if needed.
 	 * Applicable for DTMCs/CTMCs only.
 	 * @param file File to export to (if null, print to the log instead)
@@ -5123,27 +4988,6 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		return mc;
 	}
 
-	/**
-	 * Get a string describing an output format, e.g. "in plain text format" for EXPORT_PLAIN.
-	 */
-	private static String getStringForExportType(int exportType)
-	{
-		switch (exportType) {
-		case EXPORT_PLAIN:
-			return "in plain text format";
-		case EXPORT_MATLAB:
-			return "in Matlab format";
-		case EXPORT_DOT:
-			return "in Dot format";
-		case EXPORT_ROWS:
-			return "in rows format";
-		case EXPORT_DOT_STATES:
-			return "in Dot format (with states)";
-		default:
-			return "in ? format";
-		}
-	}
-
 	//------------------------------------------------------------------------------
 	// Old API methods, supported via new one
 	//------------------------------------------------------------------------------
@@ -5263,6 +5107,51 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	public void exportPropLabelsToFile(PropertiesFile propertiesFile, int exportType, File file) throws FileNotFoundException, PrismException
 	{
 		exportBuiltModelPropLabels(propertiesFile, file, convertExportType(exportType));
+	}
+
+	/**
+	 * Export the (states of the) currently loaded model's strongly connected components (SCCs) to a file
+	 * @param exportType Type of export; one of: <ul>
+	 * <li> {@link #EXPORT_PLAIN}
+	 * <li> {@link #EXPORT_MATLAB}
+	 * </ul>
+	 * @param file File to export to (if null, print to the log instead)
+	 * @deprecated Use {@link #exportBuiltModelTask(ModelExportTask)} or {@link #computeSCCs()}.
+	 */
+	@Deprecated
+	public void exportSCCsToFile(int exportType, File file) throws FileNotFoundException, PrismException
+	{
+		exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.SCCS, file, convertExportType(exportType)));
+	}
+
+	/**
+	 * Export the (states of the) currently loaded model's bottom strongly connected components (BSCCs) to a file
+	 * @param exportType Type of export; one of: <ul>
+	 * <li> {@link #EXPORT_PLAIN}
+	 * <li> {@link #EXPORT_MATLAB}
+	 * </ul>
+	 * @param file File to export to (if null, print to the log instead)
+	 * @deprecated Use {@link #exportBuiltModelTask(ModelExportTask)} or {@link #computeBSCCs()}.
+	 */
+	@Deprecated
+	public void exportBSCCsToFile(int exportType, File file) throws FileNotFoundException, PrismException
+	{
+		exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.BSCCS, file, convertExportType(exportType)));
+	}
+
+	/**
+	 * Export the (states of the) currently loaded model's maximal end components (MECs) to a file
+	 * @param exportType Type of export; one of: <ul>
+	 * <li> {@link #EXPORT_PLAIN}
+	 * <li> {@link #EXPORT_MATLAB}
+	 * </ul>
+	 * @param file File to export to (if null, print to the log instead)
+	 * @deprecated Use {@link #exportBuiltModelTask(ModelExportTask)} or {@link #computeMECs()}.
+	 */
+	@Deprecated
+	public void exportMECsToFile(int exportType, File file) throws FileNotFoundException, PrismException
+	{
+		exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.MECS, file, convertExportType(exportType)));
 	}
 
 	/**

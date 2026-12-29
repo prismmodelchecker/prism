@@ -47,7 +47,10 @@ public class ModelExportTask
 		TRANSITION_REWARDS, // Transition rewards
 		STATES, // State definitions (variable values)
 		OBSERVATIONS, // Observation definitions (observable values)
-		LABELS; // Labels (atomic propositions)
+		LABELS, // Labels (atomic propositions)
+		SCCS, // (Non-trivial) strongly connected components
+		BSCCS, // Bottom strongly connected components
+		MECS; // Maximal end components
 		public String description()
 		{
 			switch (this) {
@@ -63,9 +66,22 @@ public class ModelExportTask
 					return "observations";
 				case LABELS:
 					return "labels and satisfying states";
+				case SCCS:
+					return "SCCs";
+				case BSCCS:
+					return "BSCCs";
+				case MECS:
+					return "MECs";
 				default:
 					return this.toString();
 			}
+		}
+		/**
+		 * Is this a type of component, i.e., a list of sets of states, which needs to be computed?
+		 */
+		public boolean isComponents()
+		{
+			return this == SCCS || this == BSCCS || this == MECS;
 		}
 	}
 

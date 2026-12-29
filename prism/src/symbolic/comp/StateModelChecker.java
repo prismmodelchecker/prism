@@ -2314,6 +2314,42 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		JDD.ExportMatrixToSpyFile(tmp, model.getAllDDRowVars(), model.getAllDDColVars(), depth, file.getPath());
 		JDD.Deref(tmp);
 	}
+
+	/**
+	 * Compute the (bottom) strongly connected components or maximal end components of the model.
+	 * @param type Which type of component (the model should be nondeterministic for the latter)
+	 */
+	public List<StateSet> computeComponents(ModelExportTask.ModelExportEntity type) throws PrismException
+	{
+		List<JDDNode> components;
+		switch (type) {
+			case SCCS:
+			case BSCCS:
+				SCCComputer sccComputer = SCCComputer.createSCCComputer(this, model);
+				if (type == ModelExportTask.ModelExportEntity.SCCS) {
+					sccComputer.computeSCCs();
+					components = sccComputer.getSCCs();
+					JDD.Deref(sccComputer.getNotInSCCs());
+				} else {
+					sccComputer.computeBSCCs();
+					components = sccComputer.getBSCCs();
+					JDD.Deref(sccComputer.getNotInBSCCs());
+				}
+				break;
+			case MECS:
+				ECComputer ecComputer = ECComputer.createECComputer(this, (NondetModel) model);
+				ecComputer.computeMECStates();
+				components = ecComputer.getMECStates();
+				break;
+			default:
+				throw new PrismException("Cannot compute components of type " + type);
+		}
+		List<StateSet> sets = new ArrayList<>(components.size());
+		for (JDDNode states : components) {
+			sets.add(new StateListMTBDD(states, model));
+		}
+		return sets;
+	}
 }
 
 // ------------------------------------------------------------------------------

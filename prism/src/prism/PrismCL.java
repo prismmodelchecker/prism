@@ -923,38 +923,17 @@ public class PrismCL implements PrismModelListener
 
 		// export SCCs to a file
 		if (exportsccs) {
-			try {
-				File f = (exportSCCsFilename.equals("stdout")) ? null : new File(exportSCCsFilename);
-				prism.exportSCCsToFile(exportType, f);
-			}
-			// in case of error, report it and proceed
-			catch (FileNotFoundException e) {
-				error("Couldn't open file \"" + exportSCCsFilename + "\" for output");
-			}
+			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.SCCS, exportSCCsFilename, Prism.convertExportType(exportType)));
 		}
 
 		// export BSCCs to a file
 		if (exportbsccs) {
-			try {
-				File f = (exportBSCCsFilename.equals("stdout")) ? null : new File(exportBSCCsFilename);
-				prism.exportBSCCsToFile(exportType, f);
-			}
-			// in case of error, report it and proceed
-			catch (FileNotFoundException e) {
-				error("Couldn't open file \"" + exportBSCCsFilename + "\" for output");
-			}
+			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.BSCCS, exportBSCCsFilename, Prism.convertExportType(exportType)));
 		}
 
 		// export MECs to a file
 		if (exportmecs) {
-			try {
-				File f = (exportMECsFilename.equals("stdout")) ? null : new File(exportMECsFilename);
-				prism.exportMECsToFile(exportType, f);
-			}
-			// in case of error, report it and proceed
-			catch (FileNotFoundException e) {
-				error("Couldn't open file \"" + exportMECsFilename + "\" for output");
-			}
+			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.MECS, exportMECsFilename, Prism.convertExportType(exportType)));
 		}
 	}
 
