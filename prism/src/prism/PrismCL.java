@@ -1355,8 +1355,8 @@ public class PrismCL implements PrismModelListener
 					.when("gzip", "gz",  () -> pendingExportOptions.setZipped(true).setCompressionFormat(ModelExportOptions.CompressionFormat.GZIP))
 					.when("xz",          () -> pendingExportOptions.setZipped(true).setCompressionFormat(ModelExportOptions.CompressionFormat.XZ)))
 				.flag("text",       "show binary formats in textual form",                          () -> pendingExportOptions.setBinaryAsText(true))
-				.flag("matlab",     "same as format=matlab",                                        () -> { pendingExportOptions.setFormat(ModelExportFormat.MATLAB); exportFormat = ModelExportFormat.MATLAB; })
-				.flag("rows",       "export matrices with one row/distribution on each line",       () -> { pendingExportOptions.setExplicitRows(true); exportFormat = ModelExportFormat.EXPLICIT; })
+				.flag("matlab",     "same as format=matlab",                                        () -> pendingExportOptions.setFormat(ModelExportFormat.MATLAB))
+				.flag("rows",       "export matrices with one row/distribution on each line",       () -> pendingExportOptions.setExplicitRows(true))
 				.flag("proplabels", "also export labels from a properties file into the same file, too", () -> {
 					for (ModelExportTask t : pendingExportTasks)
 						if (t.getEntity() == ModelExportTask.ModelExportEntity.LABELS || t.getEntity() == ModelExportTask.ModelExportEntity.MODEL)

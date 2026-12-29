@@ -2,3 +2,4 @@
 -exportsccs components.prism.sccs.txt -exportbsccs components.prism.bsccs.txt -s
 -exportsccs components.prism.sccs.txt -exportbsccs components.prism.bsccs.txt -m
 -exportsccs components.prism.sccs.ex.txt -exportbsccs components.prism.bsccs.txt -ex
+-h -exportmodel components.prism.m:matlab -exportbsccs components.prism.bsccs.txt
