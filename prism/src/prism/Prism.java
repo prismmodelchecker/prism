@@ -2655,14 +2655,15 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				getBuiltModelExplicit().getDeadlockStates().forEach(deadlocksExpl::set);
 				deadlocks = new explicit.StateSet(deadlocksExpl, getBuiltModelExplicit());
 			}
-			int numDeadlocks = deadlocks.size();
-			if (numDeadlocks > 0) {
+			// (there may be too many to count as an integer, in which case size() is -1)
+			if (deadlocks.size() != 0) {
+				String numDeadlocks = deadlocks.sizeString();
 				if (getFixDeadlocks()) {
 					mainLog.printWarning("Deadlocks detected and fixed in " + numDeadlocks + " states");
 				} else {
 					printBuiltModelStats();
 					mainLog.print("\n" + numDeadlocks + " deadlock states found");
-					if (!getVerbose() && numDeadlocks > 10) {
+					if (!getVerbose() && (deadlocks.size() == -1 || deadlocks.size() > 10)) {
 						mainLog.print(". The first 10 are below. Use verbose mode to view them all.\n");
 						deadlocks.print(mainLog, new StateExportOptions().setLimit(10));
 					} else {
@@ -2775,7 +2776,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	{
 		// For digital clocks, by construction, deadlocks can only occur from timelocks (and are not allowed)
 		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
-			if (getBuiltModelSymbolic().getDeadlockStates().size() > 0) {
+			if (getBuiltModelSymbolic().getDeadlockStates().size() != 0) {
 				throw new PrismException("Timelock in PTA, e.g. in state (" + getBuiltModelSymbolic().getDeadlockStates().getFirstAsValues() + ")");
 			}
 		} else {

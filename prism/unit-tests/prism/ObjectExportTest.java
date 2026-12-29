@@ -236,6 +236,22 @@ public class ObjectExportTest
 	}
 
 	/**
+	 * A model with 2^33 deadlock states, i.e., too many for an int (MTBDD engine only).
+	 */
+	@Test
+	public void testManyDeadlocks() throws PrismException
+	{
+		StringBuilder model = new StringBuilder("dtmc\nmodule flag f : bool init false; [a] !f -> 0.5:(f'=false) + 0.5:(f'=true); endmodule\n");
+		for (int i = 0; i < 33; i++) {
+			model.append("module m" + i + " b" + i + " : bool init false; [a] !f -> 0.5:(b" + i + "'=true) + 0.5:(b" + i + "'=false); endmodule\n");
+		}
+		prism.setFixDeadlocks(false);
+		load(model.toString(), Prism.MTBDD);
+		PrismException e = assertThrows(PrismException.class, () -> prism.buildModel());
+		assertEquals("Model contains 8589934592 deadlock states", e.getMessage());
+	}
+
+	/**
 	 * Read values from a file of exported probabilities. If required, each should have an index.
 	 */
 	private void checkProbs(String filename, boolean indices, double... expected) throws IOException
