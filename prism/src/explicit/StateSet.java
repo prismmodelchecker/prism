@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
+import io.ModelExportFormat;
 import io.StateExportOptions;
 import parser.State;
 import prism.PrismLog;
@@ -112,11 +113,21 @@ public class StateSet implements prism.StateSet
 	public void print(PrismLog log, StateExportOptions exportOptions) throws PrismNotSupportedException
 	{
 		exportOptions.checkFormatSupported("set of states");
-		// Print as a vector of Booleans, only showing those that are true
-		boolean showStates = exportOptions.getShowStates() && model.getStatesList() != null;
-		boolean showIndices = exportOptions.getShowIndices() || !showStates;
-		StateExportOptions vectorOptions = exportOptions.clone().setNonZeroOnly(true).setShowStates(showStates).setShowIndices(showIndices);
-		StateValues.createFromBitSet(states, model).print(log, vectorOptions);
+		List<State> statesList = model.getStatesList();
+		if (exportOptions.getFormat() == ModelExportFormat.MATLAB) {
+			// One row of variable values for each state (or just its index, if these are not known)
+			long count = 0;
+			for (int i = states.nextSetBit(0); i >= 0 && count < exportOptions.getLimit(); i = states.nextSetBit(i + 1)) {
+				log.println(statesList == null ? Integer.toString(i) : statesList.get(i).toStringNoParentheses());
+				count++;
+			}
+		} else {
+			// Print as a vector of Booleans, only showing those that are true
+			boolean showStates = exportOptions.getShowStates() && statesList != null;
+			boolean showIndices = exportOptions.getShowIndices() || !showStates;
+			StateExportOptions vectorOptions = exportOptions.clone().setNonZeroOnly(true).setShowStates(showStates).setShowIndices(showIndices);
+			StateValues.createFromBitSet(states, model).print(log, vectorOptions);
+		}
 	}
 
 	@Override

@@ -72,7 +72,8 @@ public interface StateSet
 	public void print(PrismLog log);
 
 	/**
-	 * Print the states to a log, one on each line.
+	 * Print the states to a log, one on each line. In Matlab format, these are the rows
+	 * of a matrix, containing the values of the variables for each state.
 	 * If states are not to be shown, or are not known, their indices are, and vice versa.
 	 * @param log The log
 	 * @param exportOptions The options for printing

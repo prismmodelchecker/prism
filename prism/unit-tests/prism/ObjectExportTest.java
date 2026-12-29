@@ -146,12 +146,20 @@ public class ObjectExportTest
 		assertEquals(MECS, exportPlain(Component.MEC, "s"));
 	}
 
-	@Test
-	public void testComponentsMatlabSymbolic() throws PrismException, IOException
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testComponentsMatlab(int engine) throws PrismException, IOException
 	{
-		load("dtmc\n" + CHAIN, Prism.HYBRID);
-		assertEquals(List.of("% Variables: (s,b)", "", "% BSCC 1/2:", "bscc1=[", "3,true", "4,true", "];", "", "% BSCC 2/2:", "bscc2=[", "5,false", "];"),
-				export(Component.BSCC, Prism.EXPORT_MATLAB));
+		load("dtmc\n" + CHAIN, engine);
+		// The order of the BSCCs is not specified
+		List<String> lines = export(Component.BSCC, Prism.EXPORT_MATLAB);
+		boolean first = lines.get(4).equals("3,true");
+		List<String> expected = new ArrayList<>(List.of("% Variables: (s,b)", "", "% BSCC 1/2:", "bscc1=["));
+		expected.addAll(first ? List.of("3,true", "4,true") : List.of("5,false"));
+		expected.addAll(List.of("];", "", "% BSCC 2/2:", "bscc2=["));
+		expected.addAll(first ? List.of("5,false") : List.of("3,true", "4,true"));
+		expected.add("];");
+		assertEquals(expected, lines);
 	}
 
 	@ParameterizedTest
@@ -205,6 +213,8 @@ public class ObjectExportTest
 				assertEquals(List.of("4", "5"), print(states, new StateExportOptions().setShowStates(false)));
 				assertEquals(List.of("4", "5"), print(states, new StateExportOptions().setShowStates(false).setShowIndices(false)));
 				assertEquals(List.of("4:(3,true)"), print(states, new StateExportOptions().setLimit(1)));
+				assertEquals(List.of("3,true", "4,true"), print(states, new StateExportOptions(ModelExportFormat.MATLAB)));
+				assertEquals(List.of("3,true"), print(states, new StateExportOptions(ModelExportFormat.MATLAB).setLimit(1)));
 				assertThrows(PrismNotSupportedException.class, () -> print(states, new StateExportOptions(ModelExportFormat.DOT)));
 			}
 			states.clear();
