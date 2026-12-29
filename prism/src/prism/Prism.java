@@ -42,11 +42,7 @@ import java.util.regex.Pattern;
 
 import common.iterable.Range;
 import explicit.AppliedStrategyExplicit;
-import explicit.CTMC;
-import explicit.CTMCModelChecker;
 import explicit.ConstructModel;
-import explicit.DTMC;
-import explicit.DTMCModelChecker;
 import explicit.ExplicitFiles2Model;
 import explicit.ExplicitFiles2Rewards;
 import explicit.FastAdaptiveUniformisation;
@@ -97,14 +93,11 @@ import symbolic.build.MTBDD2ExplicitModel;
 import symbolic.build.ModelGenerator2MTBDD;
 import symbolic.build.Modules2MTBDD;
 import symbolic.comp.ModelChecker;
-import symbolic.comp.ProbModelChecker;
 import symbolic.comp.StateModelChecker;
-import symbolic.comp.StochModelChecker;
 import symbolic.model.Model;
 import symbolic.model.ModelSymbolic;
 import symbolic.model.NondetModel;
 import symbolic.states.StateList;
-import symbolic.states.StateValues;
 
 /**
  * Main class for all PRISM's core functionality.
@@ -4363,12 +4356,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public prism.StateVector computeSteadyStateProbabilities(File initDistFile) throws PrismException
 	{
-		if (!(getModelType() == ModelType.CTMC || getModelType() == ModelType.DTMC)) {
-			throw new PrismException("Steady-state probabilities only computed for DTMCs/CTMCs");
-		}
-		if (getCurrentEngine() == PrismEngine.EXACT || getCurrentEngine() == PrismEngine.PARAM) {
-			throw new PrismException("Steady-state probabilities cannot be computed with " + getCurrentEngine().description() + " engine");
-		}
+		checkDistributionsSupported("Steady-state");
 		mainLog.printSeparator();
 		mainLog.println("\nComputing steady-state probabilities...");
 		// Build model, if necessary
@@ -4378,59 +4366,16 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		prism.StateVector probs;
 		switch (getBuiltModelType()) {
 			case SYMBOLIC:
-				probs = computeSteadyStateProbabilities(getBuiltModelSymbolic(), initDistFile);
+				probs = StateModelChecker.createModelChecker(getModelType(), this, getBuiltModelSymbolic(), null).computeSteadyStateProbabilities(initDistFile);
 				break;
 			case EXPLICIT:
-				probs = computeSteadyStateProbabilitiesExplicit(getBuiltModelExplicit(), initDistFile);
+				probs = explicit.StateModelChecker.createModelChecker(getModelType(), this).computeSteadyStateProbabilities(getBuiltModelExplicit(), initDistFile);
 				break;
 			default:
 				throw new PrismException("Steady-state probability computation not supported for " + getBuiltModelType().description() + " models");
 		}
 		l = System.currentTimeMillis() - l;
 		mainLog.println("\nTime for steady-state probability computation: " + l / 1000.0 + " seconds.");
-		return probs;
-	}
-
-	/**
-	 * Compute steady-state probabilities (for a DTMC or CTMC) using symbolic engines.
-	 * Optionally (if non-null), read in the initial probability distribution from a file.
-	 * If null, start from initial state (or uniform distribution over multiple initial states).
-	 */
-	protected StateValues computeSteadyStateProbabilities(Model model, File fileIn) throws PrismException
-	{
-		ProbModelChecker mc;
-		if (model.getModelType() == ModelType.DTMC) {
-			mc = new ProbModelChecker(this, model, null);
-		} else if (model.getModelType() == ModelType.CTMC) {
-			mc = new StochModelChecker(this, model, null);
-		} else {
-			throw new PrismException("Steady-state probabilities only computed for DTMCs/CTMCs");
-		}
-		return mc.doSteadyState(fileIn);
-	}
-
-	/**
-	 * Compute steady-state probabilities (for a DTMC or CTMC) using the explicit engine.
-	 * Optionally (if non-null), read in the initial probability distribution from a file.
-	 * If null, start from initial state (or uniform distribution over multiple initial states).
-	 */
-	protected explicit.StateValues computeSteadyStateProbabilitiesExplicit(explicit.Model<?> model, File fileIn) throws PrismException
-	{
-		explicit.StateValues probs;
-		switch (model.getModelType()) {
-		case DTMC: {
-			DTMCModelChecker mcDTMC = new DTMCModelChecker(this);
-			probs = mcDTMC.doSteadyState((DTMC<Double>) model, fileIn);
-			break;
-		}
-		case CTMC: {
-			CTMCModelChecker mcCTMC = new CTMCModelChecker(this);
-			probs = mcCTMC.doSteadyState((CTMC<Double>) model, fileIn);
-			break;
-		}
-		default:
-			throw new PrismException("Steady-state probabilities only computed for DTMCs/CTMCs");
-		}
 		return probs;
 	}
 
@@ -4518,18 +4463,28 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public prism.StateVector computeTransientProbabilities(double time, File initDistFile) throws PrismException
 	{
-		if (!(getModelType() == ModelType.CTMC || getModelType() == ModelType.DTMC)) {
-			throw new PrismException("Transient probabilities only computed for DTMCs/CTMCs");
-		}
-		if (getCurrentEngine() == PrismEngine.EXACT || getCurrentEngine() == PrismEngine.PARAM) {
-			throw new PrismException("Transient probabilities cannot be computed with " + getCurrentEngine().description() + " engine");
-		}
+		checkDistributionsSupported("Transient");
+		return computeTransientProbabilities(time, initDistFile, 0, null);
+	}
+
+	/**
+	 * Compute transient probabilities (forwards) for the current model, building it first if needed,
+	 * optionally starting from the probabilities computed (by this method) for an earlier time instant.
+	 * For a discrete-time model, the times will be cast to integers.
+	 * @param time Time instant for transient probabilities
+	 * @param initDistFile Initial distribution (ignored if null, or if {@code prevProbs} is given)
+	 * @param prevTime Time instant for {@code prevProbs}
+	 * @param prevProbs Probabilities for an earlier time instant (null if none); this is used up, so should not be cleared afterwards
+	 */
+	private prism.StateVector computeTransientProbabilities(double time, File initDistFile, double prevTime, prism.StateVector prevProbs) throws PrismException
+	{
 		if (time < 0) {
 			throw new PrismException("Cannot compute transient probabilities for negative time value");
 		}
+		boolean continuousTime = getModelType().continuousTime();
 		mainLog.printSeparator();
-		String strTime = getModelType().continuousTime() ? Double.toString(time) : Integer.toString((int) time);
-		mainLog.println("\nComputing transient probabilities (time = " + strTime + ")...");
+		mainLog.println("\nComputing transient probabilities (time = " + (continuousTime ? Double.toString(time) : Integer.toString((int) time)) + ")...");
+		double timeDiff = continuousTime ? time - prevTime : (int) time - (int) prevTime;
 		// Do computation
 		long l = System.currentTimeMillis();
 		prism.StateVector probs;
@@ -4541,7 +4496,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			ModulesFileModelGenerator<Double> prismModelGen = ModulesFileModelGenerator.createForDoubles(getPRISMModel(), this);
 			FastAdaptiveUniformisation fau = new FastAdaptiveUniformisation(this, prismModelGen);
 			fau.setConstantValues(getPRISMModel().getConstantValues());
-			probs = fau.doTransient(time);
+			probs = fau.doTransient(timeDiff, (explicit.StateValues) prevProbs);
 		}
 		// Non-FAU
 		else {
@@ -4549,24 +4504,24 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			buildModelIfRequired();
 			// Then solve
 			switch (getBuiltModelType()) {
-				case SYMBOLIC:
-					if (getModelType() == ModelType.DTMC) {
-						ModelChecker mcDTMC = new ProbModelChecker(this, getBuiltModelSymbolic(), null);
-						probs = ((ProbModelChecker) mcDTMC).doTransient((int) time, initDistFile);
+				case SYMBOLIC: {
+					StateModelChecker mc = StateModelChecker.createModelChecker(getModelType(), this, getBuiltModelSymbolic(), null);
+					if (prevProbs == null) {
+						probs = mc.computeTransientProbabilities(timeDiff, initDistFile);
 					} else {
-						ModelChecker mcCTMC = new StochModelChecker(this, getBuiltModelSymbolic(), null);
-						probs = ((StochModelChecker) mcCTMC).doTransient(time, initDistFile);
+						probs = mc.computeTransientProbabilities(timeDiff, prevProbs);
 					}
 					break;
-				case EXPLICIT:
-					if (getModelType() == ModelType.DTMC) {
-						DTMCModelChecker mcDTMC = new DTMCModelChecker(this);
-						probs = mcDTMC.doTransient((DTMC<Double>) getBuiltModelExplicit(), (int) time, initDistFile);
+				}
+				case EXPLICIT: {
+					explicit.StateModelChecker mc = explicit.StateModelChecker.createModelChecker(getModelType(), this);
+					if (prevProbs == null) {
+						probs = mc.computeTransientProbabilities(getBuiltModelExplicit(), timeDiff, initDistFile);
 					} else {
-						CTMCModelChecker mcCTMC = new CTMCModelChecker(this);
-						probs = mcCTMC.doTransient((CTMC<Double>) getBuiltModelExplicit(), time, initDistFile);
+						probs = mc.computeTransientProbabilities(getBuiltModelExplicit(), timeDiff, prevProbs);
 					}
 					break;
+				}
 				default:
 					throw new PrismException("Transient probability computation not supported for " + getBuiltModelType().description() + " models");
 			}
@@ -4587,101 +4542,16 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportTransientProbabilities(UndefinedConstants times, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
 	{
-		if (!(getModelType() == ModelType.CTMC || getModelType() == ModelType.DTMC)) {
-			throw new PrismException("Transient probabilities only computed for DTMCs/CTMCs");
-		}
-		if (getCurrentEngine() == PrismEngine.EXACT || getCurrentEngine() == PrismEngine.PARAM) {
-			throw new PrismException("Transient probabilities cannot be computed with " + getCurrentEngine().description() + " engine");
-		}
-		// Step through required time points
+		checkDistributionsSupported("Transient");
+		// Step through required time points, each time starting from the probabilities for the previous one
 		prism.StateVector probs = null;
-		symbolic.states.StateValues probsSym = null, initDistSym = null;
-		explicit.StateValues probsExpl = null, initDistExpl = null;
-		int timeInt = 0, initTimeInt = 0;
-		double timeDouble = 0, initTimeDouble = 0;
+		double prevTime = 0;
 		for (int i = 0; i < times.getNumPropertyIterations(); i++) {
 
-			// Get time, check non-negative
+			// Get time and do computation
 			Object time = times.getPFConstantValues().getValue(0);
-			if (getModelType().continuousTime()) {
-				timeDouble = ((Double) time).doubleValue();
-			} else {
-				timeInt = ((Integer) time).intValue();
-			}
-			if (getModelType().continuousTime() ? (((Double) time).doubleValue() < 0) : (((Integer) time).intValue() < 0)) {
-				throw new PrismException("Cannot compute transient probabilities for negative time value");
-			}
-			mainLog.printSeparator();
-			mainLog.println("\nComputing transient probabilities (time = " + time + ")...");
-			// Do computation
-			long l = System.currentTimeMillis();
-			// FAU
-			if (getModelType() == ModelType.CTMC && settings.getString(PrismSettings.PRISM_TRANSIENT_METHOD).equals("Fast adaptive uniformisation")) {
-				if (initDistFile != null) {
-					throw new PrismException("Fast adaptive uniformisation cannot read an initial distribution from a file");
-				}
-				ModulesFileModelGenerator<Double> prismModelGen = ModulesFileModelGenerator.createForDoubles(getPRISMModel(), this);
-				FastAdaptiveUniformisation fau = new FastAdaptiveUniformisation(this, prismModelGen);
-				fau.setConstantValues(getPRISMModel().getConstantValues());
-				if (i == 0) {
-					probs = probsExpl = fau.doTransient(timeDouble);
-					initTimeDouble = 0.0;
-				} else {
-					probs = probsExpl = fau.doTransient(timeDouble - initTimeDouble, probsExpl);
-				}
-			}
-			// Non-FAU
-			else {
-				// Build model, if necessary
-				buildModelIfRequired();
-				// Then solve
-				switch (getBuiltModelType()) {
-					case SYMBOLIC:
-						if (getModelType().continuousTime()) {
-							StochModelChecker mc = new StochModelChecker(this, getBuiltModelSymbolic(), null);
-							if (i == 0) {
-								initDistSym = mc.readDistributionFromFile(initDistFile);
-								initTimeDouble = 0;
-							}
-							probs = probsSym = ((StochModelChecker) mc).doTransient(timeDouble - initTimeDouble, initDistSym);
-						} else {
-							ProbModelChecker mc = new ProbModelChecker(this, getBuiltModelSymbolic(), null);
-							if (i == 0) {
-								initDistSym = mc.readDistributionFromFile(initDistFile);
-								initTimeInt = 0;
-							}
-							probs = probsSym = ((ProbModelChecker) mc).doTransient(timeInt - initTimeInt, initDistSym);
-						}
-						// No need to clear initDistSym: the symbolic transient methods take
-						// ownership of the passed-in vector (the native code frees/derefs it,
-						// or it is returned as the result itself if the time is 0)
-						break;
-					case EXPLICIT:
-						if (getModelType().continuousTime()) {
-							CTMCModelChecker mc = new CTMCModelChecker(this);
-							if (i == 0) {
-								initDistExpl = mc.readDistributionFromFile(initDistFile, getBuiltModelExplicit());
-								initTimeDouble = 0;
-							}
-							probs = probsExpl = mc.doTransient((CTMC<Double>) getBuiltModelExplicit(), timeDouble - initTimeDouble, initDistExpl);
-						} else {
-							DTMCModelChecker mc = new DTMCModelChecker(this);
-							if (i == 0) {
-								initDistExpl = mc.readDistributionFromFile(initDistFile, getBuiltModelExplicit());
-								initTimeInt = 0;
-							}
-							probs = probsExpl = mc.doTransient((DTMC<Double>) getBuiltModelExplicit(), timeInt - initTimeInt, initDistExpl);
-						}
-						if (initDistExpl != null) {
-							initDistExpl.clear();
-						}
-						break;
-					default:
-						throw new PrismException("Transient probability computation not supported for " + getBuiltModelType().description() + " models");
-				}
-			}
-			l = System.currentTimeMillis() - l;
-			mainLog.println("\nTime for transient probability computation: " + l / 1000.0 + " seconds.");
+			double timeDouble = ((Number) time).doubleValue();
+			probs = computeTransientProbabilities(timeDouble, initDistFile, prevTime, probs);
 
 			// If output is to a file and there are multiple points, change filename
 			File fileOutActual;
@@ -4703,13 +4573,25 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			}
 
 			// Prepare for next iteration
-			initDistSym = probsSym;
-			initDistExpl = probsExpl;
-			initTimeInt = timeInt;
-			initTimeDouble = timeDouble;
+			prevTime = timeDouble;
 			times.iterateProperty();
 		}
 		probs.clear();
+	}
+
+	/**
+	 * Check that computing distributions over states (steady-state/transient probabilities)
+	 * is supported for the current model and engine, and throw an exception if not.
+	 * @param type Which type ("Steady-state" or "Transient"), for the error message
+	 */
+	private void checkDistributionsSupported(String type) throws PrismException
+	{
+		if (!(getModelType() == ModelType.CTMC || getModelType() == ModelType.DTMC)) {
+			throw new PrismException(type + " probabilities only computed for DTMCs/CTMCs");
+		}
+		if (getCurrentEngine() == PrismEngine.EXACT || getCurrentEngine() == PrismEngine.PARAM) {
+			throw new PrismException(type + " probabilities cannot be computed with " + getCurrentEngine().description() + " engine");
+		}
 	}
 
 	public void explicitBuildTest() throws PrismException

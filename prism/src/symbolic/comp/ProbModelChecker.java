@@ -73,6 +73,7 @@ import prism.PrismNative;
 import prism.PrismNotSupportedException;
 import prism.PrismSettings;
 import prism.PrismUtils;
+import prism.StateVector;
 import symbolic.states.StateValues;
 import symbolic.states.StateValuesDV;
 import symbolic.states.StateValuesMTBDD;
@@ -1363,6 +1364,12 @@ public class ProbModelChecker extends NonProbModelChecker
 		return computeSteadyStateProbs(trans, initDistNew);
 	}
 
+	@Override
+	public StateVector computeSteadyStateProbabilities(File initDistFile) throws PrismException
+	{
+		return doSteadyState(initDistFile);
+	}
+
 	// -----------------------------------------------------------------------------------
 	// do transient computation
 	// -----------------------------------------------------------------------------------
@@ -1398,6 +1405,18 @@ public class ProbModelChecker extends NonProbModelChecker
 	{
 		StateValues initDistNew = (initDist == null) ? buildInitialDistribution() : initDist;
 		return computeTransientProbs(trans, initDistNew, time);
+	}
+
+	@Override
+	public StateVector computeTransientProbabilities(double time, File initDistFile) throws PrismException
+	{
+		return doTransient((int) time, initDistFile);
+	}
+
+	@Override
+	public StateVector computeTransientProbabilities(double time, StateVector initDist) throws PrismException
+	{
+		return doTransient((int) time, (StateValues) initDist);
 	}
 
 	// -----------------------------------------------------------------------------------

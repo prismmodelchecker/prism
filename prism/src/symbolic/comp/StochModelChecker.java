@@ -33,6 +33,7 @@ import dv.*;
 import mtbdd.*;
 import prism.Prism;
 import prism.PrismException;
+import prism.StateVector;
 import symbolic.states.StateValues;
 import symbolic.states.StateValuesDV;
 import symbolic.states.StateValuesMTBDD;
@@ -382,20 +383,7 @@ public class StochModelChecker extends ProbModelChecker
 	 */
 	public StateValues doTransient(double time, File initDistFile) throws PrismException
 	{
-		StateValues initDist = null;
-
-		if (initDistFile != null) {
-			mainLog.println("\nImporting initial probability distribution from file \"" + initDistFile + "\"...");
-			// Build an empty vector of the appropriate type 
-			if (engine == Prism.MTBDD) {
-				initDist = new StateValuesMTBDD(JDD.Constant(0), model);
-			} else {
-				initDist = new StateValuesDV(new DoubleVector(model.getNumStates()), model);
-			}
-			// Populate vector from file
-			initDist.readFromFile(initDistFile);
-		}
-		
+		StateValues initDist = readDistributionFromFile(initDistFile);
 		return doTransient(time, initDist);
 	}
 
@@ -438,6 +426,18 @@ public class StochModelChecker extends ProbModelChecker
 		probs = computeTransientProbs(trans, initDistNew, time);
 
 		return probs;
+	}
+
+	@Override
+	public StateVector computeTransientProbabilities(double time, File initDistFile) throws PrismException
+	{
+		return doTransient(time, initDistFile);
+	}
+
+	@Override
+	public StateVector computeTransientProbabilities(double time, StateVector initDist) throws PrismException
+	{
+		return doTransient(time, (StateValues) initDist);
 	}
 
 	// -----------------------------------------------------------------------------------

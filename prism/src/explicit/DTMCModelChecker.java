@@ -59,6 +59,7 @@ import prism.PrismLog;
 import prism.PrismNotSupportedException;
 import prism.PrismSettings;
 import prism.PrismUtils;
+import prism.StateVector;
 
 /**
  * Explicit-state model checker for discrete-time Markov chains (DTMCs).
@@ -506,6 +507,29 @@ public class DTMCModelChecker extends ProbModelChecker
 		StateValues initDistNew = (initDist == null) ? buildInitialDistribution(dtmc) : initDist;
 		ModelCheckerResult res = computeTransientProbs(dtmc, k, initDistNew.getDoubleArray());
 		return StateValues.createFromDoubleArray(res.soln, dtmc);
+	}
+
+	// Methods to do these for any model, via StateModelChecker
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public StateVector computeSteadyStateProbabilities(Model<?> model, File initDistFile) throws PrismException
+	{
+		return doSteadyState((DTMC<Double>) model, initDistFile);
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public StateVector computeTransientProbabilities(Model<?> model, double time, File initDistFile) throws PrismException
+	{
+		return doTransient((DTMC<Double>) model, (int) time, initDistFile);
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public StateVector computeTransientProbabilities(Model<?> model, double time, StateVector initDist) throws PrismException
+	{
+		return doTransient((DTMC<Double>) model, (int) time, (StateValues) initDist);
 	}
 
 	// Numerical computation functions

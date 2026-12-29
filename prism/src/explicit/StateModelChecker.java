@@ -2295,4 +2295,44 @@ public class StateModelChecker extends PrismComponent
 				throw new PrismException("Cannot compute components of type " + type);
 		}
 	}
+
+	/**
+	 * Compute steady-state probabilities (forwards) for a model.
+	 * Only available for DTMCs and CTMCs.
+	 * Optionally (if non-null), read in the initial probability distribution from a file.
+	 * If null, start from initial state (or uniform distribution over multiple initial states).
+	 * @param model The model
+	 * @param initDistFile Initial distribution (ignored if null)
+	 */
+	public StateVector computeSteadyStateProbabilities(Model<?> model, File initDistFile) throws PrismException
+	{
+		throw new PrismNotSupportedException("Steady-state probabilities only computed for DTMCs/CTMCs");
+	}
+
+	/**
+	 * Compute transient probabilities (forwards) for a model.
+	 * Only available for DTMCs and CTMCs. For a DTMC, {@code time} is cast to an integer.
+	 * Optionally (if non-null), read in the initial probability distribution from a file.
+	 * If null, start from initial state (or uniform distribution over multiple initial states).
+	 * @param model The model
+	 * @param time Time instant
+	 * @param initDistFile Initial distribution (ignored if null)
+	 */
+	public StateVector computeTransientProbabilities(Model<?> model, double time, File initDistFile) throws PrismException
+	{
+		throw new PrismNotSupportedException("Transient probabilities only computed for DTMCs/CTMCs");
+	}
+
+	/**
+	 * Compute transient probabilities (forwards) for a model, from a given distribution,
+	 * which should be one that was computed by the same engine for the same model.
+	 * Only available for DTMCs and CTMCs. For a DTMC, {@code time} is cast to an integer.
+	 * @param model The model
+	 * @param time Time instant (relative to the one of the initial distribution)
+	 * @param initDist Initial distribution (this is used up, i.e., should not be used, or cleared, afterwards)
+	 */
+	public StateVector computeTransientProbabilities(Model<?> model, double time, StateVector initDist) throws PrismException
+	{
+		throw new PrismNotSupportedException("Transient probabilities only computed for DTMCs/CTMCs");
+	}
 }

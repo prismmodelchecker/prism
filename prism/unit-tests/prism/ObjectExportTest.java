@@ -284,6 +284,28 @@ public class ObjectExportTest
 		assertEquals(9, lines.size());
 	}
 
+	/**
+	 * Several times (each one computed from the previous) give the same as each one separately.
+	 */
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testTransientContinuousTime(int engine) throws PrismException, IOException
+	{
+		load("ctmc\n" + CHAIN, engine);
+		prism.exportTransientProbabilities("0:0.5:1", dir.resolve("p.txt").toFile(), new ModelExportOptions(), null);
+		for (double time : new double[] { 0, 0.5, 1 }) {
+			StateVector probs = prism.computeTransientProbabilities(time, null);
+			double[] expected = probs.getDoubleArray();
+			probs.clear();
+			checkProbs("p" + time + ".txt", true, expected);
+		}
+		// Similarly, from a file
+		prism.exportTransientProbabilities(0.5, dir.resolve("q.txt").toFile(), new ModelExportOptions(), dir.resolve("p0.5.txt").toFile());
+		StateVector probs = prism.computeTransientProbabilities(1, null);
+		checkProbs("q.txt", false, probs.getDoubleArray());
+		probs.clear();
+	}
+
 	@Test
 	public void testFastAdaptiveUniformisation() throws PrismException, IOException
 	{

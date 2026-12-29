@@ -313,6 +313,29 @@ public class CTMCModelChecker extends ProbModelChecker
 		return StateValues.createFromDoubleArray(res.soln, ctmc);
 	}
 
+	// Methods to do these for any model, via StateModelChecker
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public StateVector computeSteadyStateProbabilities(Model<?> model, File initDistFile) throws PrismException
+	{
+		return doSteadyState((CTMC<Double>) model, initDistFile);
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public StateVector computeTransientProbabilities(Model<?> model, double time, File initDistFile) throws PrismException
+	{
+		return doTransient((CTMC<Double>) model, time, initDistFile);
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public StateVector computeTransientProbabilities(Model<?> model, double time, StateVector initDist) throws PrismException
+	{
+		return doTransient((CTMC<Double>) model, time, (StateValues) initDist);
+	}
+
 	// Numerical computation functions
 
 	/**
