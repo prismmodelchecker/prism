@@ -98,7 +98,8 @@ public class PrismCL implements PrismModelListener
 	private boolean exportresults = false;
 	private ResultsExportShape exportShape = ResultsExportShape.LIST_PLAIN;
 	private boolean exportvector = false;
-	private int exportType = Prism.EXPORT_PLAIN;
+	/** Format to use when exporting things other than the model, e.g. (B)SCCs or steady-state probabilities */
+	private ModelExportFormat exportFormat = ModelExportFormat.EXPLICIT;
 	private boolean exportstrat = false;
 	private boolean simulate = false;
 	private boolean simpath = false;
@@ -918,17 +919,17 @@ public class PrismCL implements PrismModelListener
 
 		// export SCCs to a file
 		if (exportsccs) {
-			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.SCCS, exportSCCsFilename, Prism.convertExportType(exportType)));
+			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.SCCS, exportSCCsFilename, new ModelExportOptions(exportFormat)));
 		}
 
 		// export BSCCs to a file
 		if (exportbsccs) {
-			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.BSCCS, exportBSCCsFilename, Prism.convertExportType(exportType)));
+			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.BSCCS, exportBSCCsFilename, new ModelExportOptions(exportFormat)));
 		}
 
 		// export MECs to a file
 		if (exportmecs) {
-			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.MECS, exportMECsFilename, Prism.convertExportType(exportType)));
+			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.MECS, exportMECsFilename, new ModelExportOptions(exportFormat)));
 		}
 	}
 
@@ -947,7 +948,7 @@ public class PrismCL implements PrismModelListener
 				else
 					exportSteadyStateFile = new File(exportSteadyStateFilename);
 				// Compute steady-state probabilities
-				prism.exportSteadyStateProbabilities(exportSteadyStateFile, Prism.convertExportType(exportType), importinitdist ? new File(importInitDistFilename) : null);
+				prism.exportSteadyStateProbabilities(exportSteadyStateFile, new ModelExportOptions(exportFormat), importinitdist ? new File(importInitDistFilename) : null);
 			} catch (PrismException e) {
 				// In case of error, report it and proceed
 				error(e);
@@ -971,7 +972,7 @@ public class PrismCL implements PrismModelListener
 				else
 					exportTransientFile = new File(exportTransientFilename);
 				// Compute transient probabilities
-				prism.exportTransientProbabilities(transientTime, exportTransientFile, Prism.convertExportType(exportType), importinitdist ? new File(importInitDistFilename) : null);
+				prism.exportTransientProbabilities(transientTime, exportTransientFile, new ModelExportOptions(exportFormat), importinitdist ? new File(importInitDistFilename) : null);
 			}
 			// In case of error, report it and proceed
 			catch (PrismException e) {
@@ -1354,8 +1355,8 @@ public class PrismCL implements PrismModelListener
 					.when("gzip", "gz",  () -> pendingExportOptions.setZipped(true).setCompressionFormat(ModelExportOptions.CompressionFormat.GZIP))
 					.when("xz",          () -> pendingExportOptions.setZipped(true).setCompressionFormat(ModelExportOptions.CompressionFormat.XZ)))
 				.flag("text",       "show binary formats in textual form",                          () -> pendingExportOptions.setBinaryAsText(true))
-				.flag("matlab",     "same as format=matlab",                                        () -> { pendingExportOptions.setFormat(ModelExportFormat.MATLAB); exportType = Prism.EXPORT_MATLAB; })
-				.flag("rows",       "export matrices with one row/distribution on each line",       () -> { pendingExportOptions.setExplicitRows(true); exportType = Prism.EXPORT_ROWS; })
+				.flag("matlab",     "same as format=matlab",                                        () -> { pendingExportOptions.setFormat(ModelExportFormat.MATLAB); exportFormat = ModelExportFormat.MATLAB; })
+				.flag("rows",       "export matrices with one row/distribution on each line",       () -> { pendingExportOptions.setExplicitRows(true); exportFormat = ModelExportFormat.EXPLICIT; })
 				.flag("proplabels", "also export labels from a properties file into the same file, too", () -> {
 					for (ModelExportTask t : pendingExportTasks)
 						if (t.getEntity() == ModelExportTask.ModelExportEntity.LABELS || t.getEntity() == ModelExportTask.ModelExportEntity.MODEL)
@@ -1522,11 +1523,11 @@ public class PrismCL implements PrismModelListener
 				exportStratSwitch.printOptions(log);
 			});
 		registry.addSwitch("exportmatlab", new FlagSwitch(() -> {
-			exportType = Prism.EXPORT_MATLAB;
+			exportFormat = ModelExportFormat.MATLAB;
 			modelExportOptionsGlobal.setFormat(ModelExportFormat.MATLAB);
 		}), "", "When exporting matrices/vectors/labels/etc., use Matlab format");
 		registry.addSwitch("exportrows", new FlagSwitch(() -> {
-			exportType = Prism.EXPORT_ROWS;
+			exportFormat = ModelExportFormat.EXPLICIT;
 			modelExportOptionsGlobal.setExplicitRows(true);
 		}), "", "When exporting matrices, put a whole row on one line");
 		registry.addSwitch("exporttransdot", new StringSwitch(s -> {
