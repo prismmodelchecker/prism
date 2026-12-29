@@ -33,6 +33,8 @@ import io.StateExportOptions;
 import parser.ast.RelOp;
 import jdd.JDDNode;
 import jdd.JDDVars;
+import parser.type.Type;
+import parser.type.TypeVoid;
 import prism.Accuracy;
 import prism.PrismException;
 import prism.PrismLog;
@@ -94,6 +96,12 @@ public class StateValuesVoid implements StateValues
 	public void setAccuracy(Accuracy accuracy)
 	{
 		throw new UnsupportedOperationException();
+	}
+
+	@Override
+	public Type getType()
+	{
+		return TypeVoid.getInstance();
 	}
 	
 	@Override

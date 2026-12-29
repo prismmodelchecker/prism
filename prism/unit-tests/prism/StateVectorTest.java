@@ -7,12 +7,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -34,8 +41,11 @@ public class StateVectorTest
 	// Some combinations of values are not reachable: just (0,false), (2,true), (3,false) and (5,true)
 	private static final String MODEL = "dtmc\n"
 			+ "module m s : [0..6] init 0; b : bool init false;\n"
-			+ "[] s=0 -> 0.25:(s'=2)&(b'=true) + 0.75:(s'=3); [] s=2 -> true; [] s=3 -> 0.5:(s'=5)&(b'=true) + 0.5:(s'=2)&(b'=true); [] s=5 -> true; endmodule\n";
+			+ "[] s=0 -> 0.25:(s'=2)&(b'=true) + 0.75:(s'=3); [] s=2 -> true; [] s=3 -> 0.5:(s'=5)&(b'=true) + 0.5:(s'=2)&(b'=true); [] s=5 -> true; endmodule\nrewards s=6 : 1; endrewards\n";
 	private static final double[] PROBS = { 0.625, 1.0, 0.5, 0.0 };
+
+	@TempDir
+	Path dir;
 
 	private Prism prism;
 	private PropertiesFile propertiesFile;
@@ -143,6 +153,97 @@ public class StateVectorTest
 		log.flush();
 		assertEquals(List.of("1=1.0", "2=1.5", "3=2.5"), List.of(out.toString().split("\\R")));
 		vector.clear();
+	}
+
+	/**
+	 * The type of the values should be that of the property, for all engines.
+	 */
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testTypes(int engine) throws PrismException, IOException
+	{
+		setEngine(engine);
+		checkTypes("s+1", 1, 3, 4, 6);
+		checkTypes("s-3", -3, -1, 0, 2);
+		checkTypes("s*0.5", 0.0, 1.0, 1.5, 2.5);
+		checkTypes("b ? s : 0.5", 0.5, 2.0, 0.5, 5.0);
+		checkTypes("b", false, true, false, true);
+		checkTypes("!b", true, false, true, false);
+		checkTypes("s>2 & b", false, false, false, true);
+		checkTypes("P>=1 [ F s=2|s=5 ]", true, true, true, true);
+		checkTypes("P>=1 [ F s=5 ]", false, false, false, true);
+		checkTypes("E [ F s=5 ]", true, false, true, true);
+		checkTypes("filter(count, b)", 2, 2, 2, 2);
+		checkTypes("filter(max, s)", 5, 5, 5, 5);
+		checkTypes("filter(avg, s)", 2.5, 2.5, 2.5, 2.5);
+		checkTypes("filter(argmax, s)", false, false, false, true);
+		checkTypes("filter(exists, s=2)", true, true, true, true);
+		checkTypes("filter(range, s, true)", 0, 2, 3, 5);
+		checkTypes("filter(print, s)", 0, 2, 3, 5);
+		checkTypes("-s", 0, -2, -3, -5);
+		checkTypes("floor(s/2)", 0, 1, 1, 2);
+		checkTypes("max(s, 2.5)", 2.5, 2.5, 3.0, 5.0);
+		checkTypes("\"init\"", true, false, false, false);
+		checkTypes("P>=0 [ F s=5 ]", true, true, true, true);
+		checkTypes("R>=0 [ C<=2 ]", true, true, true, true);
+		checkTypes("S>=0 [ b ]", true, true, true, true);
+		// Probabilities and rewards are always doubles
+		checkTypes("P=? [ X s=5 ]", 0.0, 0.0, 0.5, 1.0);
+		checkTypes("R=? [ C<=2 ]", 0.0, 0.0, 0.0, 0.0);
+	}
+
+	private void checkTypes(String property, Object... expected) throws PrismException, IOException
+	{
+		PropertiesFile pf = prism.parsePropertiesString(property);
+		StateVector vector = prism.modelCheck(pf, pf.getPropertyObject(0)).getVector();
+		File file = dir.resolve("vector.txt").toFile();
+		prism.exportStateVector(vector, file, new StateExportOptions());
+		assertEquals(Arrays.stream(expected).map(Object::toString).collect(Collectors.toList()), Files.readAllLines(file.toPath()), property);
+		for (int i = 0; i < expected.length; i++) {
+			assertEquals(expected[i], vector.getValue(i), property);
+		}
+		vector.clear();
+	}
+
+	/**
+	 * Multi-objective queries are for a single state. They are Boolean if all objectives are.
+	 */
+	@Test
+	public void testTypesMultiObjective() throws PrismException
+	{
+		setEngine(Prism.SPARSE);
+		ModulesFile mdp = prism.parseModelString("mdp module M s:[0..2]; [] s=0 -> 0.5:(s'=1) + 0.5:(s'=2); [] s=0 -> (s'=1); [] s>0 -> true; endmodule");
+		prism.loadPRISMModel(mdp);
+		checkInitialValue(mdp, "multi(P>=0.9 [ F s=1 ], P>=0 [ F s=2 ])", true);
+		checkInitialValue(mdp, "multi(P>=0.9 [ F s=1 ], P>=0.9 [ F s=2 ])", false);
+		checkInitialValue(mdp, "multi(Pmax=? [ F s=1 ], P>=0 [ F s=2 ])", 1.0);
+	}
+
+	private void checkInitialValue(ModulesFile mdp, String property, Object expected) throws PrismException
+	{
+		PropertiesFile pf = prism.parsePropertiesString(mdp, "filter(print, " + property + ", \"init\")");
+		StateVector vector = prism.modelCheck(pf, pf.getPropertyObject(0)).getVector();
+		Object value = vector.getValue(0);
+		assertEquals(expected.getClass(), value.getClass(), property);
+		if (expected instanceof Double) {
+			assertEquals((Double) expected, (Double) value, 1e-4, property);
+		} else {
+			assertEquals(expected, value, property);
+		}
+		vector.clear();
+	}
+
+	/**
+	 * For states not in a filter, integers might not be valid (e.g. due to overflow).
+	 * If so, they should not be shown as if they were.
+	 */
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID })
+	public void testInvalidIntegers(int engine) throws PrismException, IOException
+	{
+		setEngine(engine);
+		checkTypes("filter(print, mod(5,s), s>0)", Double.NaN, 1, 2, 0);
+		checkTypes("filter(print, s*1000000000, s<3)", 0, 2000000000, 3e9, 5e9);
 	}
 
 	@Test

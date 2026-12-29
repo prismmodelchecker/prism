@@ -290,11 +290,11 @@ public class NondetModelChecker extends NonProbModelChecker
 			mainLog.printWarning("Checking for probability " + opInfo.relOpBoundString() + " - formula trivially satisfies all states");
 			JDD.Ref(reach);
 			JDD.Deref(statesOfInterest);
-			return new StateValuesMTBDD(reach, model, AccuracyFactory.doublesFromQualitative());
+			return new StateValuesMTBDD(TypeBool.getInstance(), reach, model, AccuracyFactory.doublesFromQualitative());
 		} else if (opInfo.isTriviallyFalse()) {
 			mainLog.printWarning("Checking for probability " + opInfo.relOpBoundString() + " - formula trivially satisfies no states");
 			JDD.Deref(statesOfInterest);
-			return new StateValuesMTBDD(JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
+			return new StateValuesMTBDD(TypeBool.getInstance(), JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
 		}
 
 		// Compute probabilities
@@ -319,7 +319,7 @@ public class NondetModelChecker extends NonProbModelChecker
 			sol = JDD.And(sol, reach);
 			// free vector
 			probs.clear();
-			return new StateValuesMTBDD(sol, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), sol, model);
 		}
 	}
 
@@ -409,7 +409,7 @@ public class NondetModelChecker extends NonProbModelChecker
 			sol = JDD.And(sol, reach);
 			// free vector
 			rewards.clear();
-			return new StateValuesMTBDD(sol, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), sol, model);
 		}
 	}
 
@@ -794,7 +794,8 @@ public class NondetModelChecker extends NonProbModelChecker
 				value = 1 - (Double) value;
 			}
 	
-			return new StateValuesMTBDD(JDD.Constant((Double) value), model);
+			// (its type is that of the first objective: double if that is numerical, otherwise Boolean)
+			return new StateValuesMTBDD(exprs.get(0).getType(), JDD.Constant((Double) value), model);
 		}
 		else throw new PrismException("Do not know how to treat the returned value " + value);
 			
@@ -1120,7 +1121,7 @@ public class NondetModelChecker extends NonProbModelChecker
 			// the trivial case: windowSize = 0
 			// prob is 1 in b2 states, 0 otherwise
 			JDD.Ref(b2);
-			probs = new StateValuesMTBDD(b2, model, AccuracyFactory.doublesFromQualitative());
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), b2, model, AccuracyFactory.doublesFromQualitative());
 		} else {
 			try {
 				probs = computeBoundedUntilProbs(trans, trans01, b1, b2, windowSize, min);
@@ -1428,7 +1429,7 @@ public class NondetModelChecker extends NonProbModelChecker
 
 		// a trivial case: "<=0"
 		if (time == 0) {
-			rewards = new StateValuesMTBDD(JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
 		} else {
 			// compute rewards
 			if (disc == 0.0) {
@@ -1762,7 +1763,7 @@ public class NondetModelChecker extends NonProbModelChecker
 			// max
 			tmp = JDD.MaxAbstract(tmp, allDDNondetVars);
 		}
-		probs = new StateValuesMTBDD(tmp, model);
+		probs = new StateValuesMTBDD(TypeDouble.getInstance(), tmp, model);
 		probs.setAccuracy(AccuracyFactory.boundedNumericalIterations());
 
 		return probs;
@@ -1809,7 +1810,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		tmp = JDD.Apply(JDD.MIN, tmp, a);
 
 		ddX.clear();
-		probs = new StateValuesMTBDD(tmp, model);
+		probs = new StateValuesMTBDD(TypeDouble.getInstance(), tmp, model);
 		probs.setAccuracy(AccuracyFactory.boundedNumericalIterations());
 		return probs;
 	}
@@ -1872,7 +1873,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		// if maybe is empty, we have the probabilities already
 		if (maybe.equals(JDD.ZERO)) {
 			JDD.Ref(yes);
-			probs = new StateValuesMTBDD(yes, model);
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), yes, model);
 			probs.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// otherwise explicitly compute the remaining probabilities
@@ -1884,15 +1885,15 @@ public class NondetModelChecker extends NonProbModelChecker
 				switch (engine) {
 				case Prism.MTBDD:
 					probsMTBDD = PrismMTBDD.NondetBoundedUntil(tr, odd, nondetMask, allDDRowVars, allDDColVars, allDDNondetVars, yes, maybe, time, min);
-					probs = new StateValuesMTBDD(probsMTBDD, model);
+					probs = new StateValuesMTBDD(TypeDouble.getInstance(), probsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					probsDV = PrismSparse.NondetBoundedUntil(tr, odd, allDDRowVars, allDDColVars, allDDNondetVars, yes, maybe, time, min);
-					probs = new StateValuesDV(probsDV, model);
+					probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 					break;
 				case Prism.HYBRID:
 					probsDV = PrismHybrid.NondetBoundedUntil(tr, odd, allDDRowVars, allDDColVars, allDDNondetVars, yes, maybe, time, min);
-					probs = new StateValuesDV(probsDV, model);
+					probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 					break;
 				default:
 					throw new PrismException("Unknown engine");
@@ -1971,7 +1972,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		// if maybe is empty, we have the answer already...
 		if (maybe.equals(JDD.ZERO)) {
 			JDD.Ref(yes);
-			probs = new StateValuesMTBDD(yes, model);
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), yes, model);
 			probs.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// otherwise we set the probabilities for maybe states to be 0.5
@@ -1986,7 +1987,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		else {
 			JDD.Ref(yes);
 			JDD.Ref(maybe);
-			probs = new StateValuesMTBDD(JDD.Apply(JDD.PLUS, yes, JDD.Apply(JDD.TIMES, maybe, JDD.Constant(0.5))), model);
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Apply(JDD.PLUS, yes, JDD.Apply(JDD.TIMES, maybe, JDD.Constant(0.5))), model);
 			// No accuracy info, but should end up as a Boolean, not numerical, value anyway 
 		}
 
@@ -2118,7 +2119,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		// if maybe is empty, we have the answer already...
 		if (maybe.equals(JDD.ZERO)) {
 			JDD.Ref(yes);
-			probs = new StateValuesMTBDD(yes, model);
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), yes, model);
 			probs.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// otherwise we compute the actual probabilities
@@ -2207,7 +2208,7 @@ public class NondetModelChecker extends NonProbModelChecker
 							probsMTBDD = PrismMTBDD.NondetUntil(tr, odd, nondetMask, allDDRowVars, allDDColVars, allDDNondetVars, yes, maybe, min);
 						}
 					}
-					probs = new StateValuesMTBDD(probsMTBDD, model);
+					probs = new StateValuesMTBDD(TypeDouble.getInstance(), probsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					IntegerVector strat = null;
@@ -2238,10 +2239,10 @@ public class NondetModelChecker extends NonProbModelChecker
 							                                          min,
 							                                          strat,
 							                                          prism.getIntervalIterationFlags());
-							probs = new StateValuesDV(probsDV, transformed);
+							probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, transformed);
 						} else {
 							probsDV = PrismSparse.NondetUntilInterval(tr, tra, model.getSynchs(), odd, allDDRowVars, allDDColVars, allDDNondetVars, yes, maybe, min, strat, prism.getIntervalIterationFlags());
-							probs = new StateValuesDV(probsDV, model);
+							probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 						}
 					} else {
 						if (transform != null) {
@@ -2261,10 +2262,10 @@ public class NondetModelChecker extends NonProbModelChecker
 							                                  maybeInQuotient,
 							                                  min,
 							                                  strat);
-							probs = new StateValuesDV(probsDV, transformed);
+							probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, transformed);
 						} else {
 							probsDV = PrismSparse.NondetUntil(tr, tra, model.getSynchs(), odd, allDDRowVars, allDDColVars, allDDNondetVars, yes, maybe, min, strat);
-							probs = new StateValuesDV(probsDV, model);
+							probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 						}
 					}
 					if (genStrat && strat != null && result != null) {
@@ -2283,10 +2284,10 @@ public class NondetModelChecker extends NonProbModelChecker
 							                                          maybeInQuotient,
 							                                          min,
 							                                          prism.getIntervalIterationFlags());
-							probs = new StateValuesDV(probsDV, transformed);
+							probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, transformed);
 						} else {
 							probsDV = PrismHybrid.NondetUntilInterval(tr, odd, allDDRowVars, allDDColVars, allDDNondetVars, yes, maybe, min, prism.getIntervalIterationFlags());
-							probs = new StateValuesDV(probsDV, model);
+							probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 						}
 					} else {
 						if (transform != null) {
@@ -2298,10 +2299,10 @@ public class NondetModelChecker extends NonProbModelChecker
 							                                  yesInQuotient,
 							                                  maybeInQuotient,
 							                                  min);
-							probs = new StateValuesDV(probsDV, transformed);
+							probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, transformed);
 						} else {
 							probsDV = PrismHybrid.NondetUntil(tr, odd, allDDRowVars, allDDColVars, allDDNondetVars, yes, maybe, min);
-							probs = new StateValuesDV(probsDV, model);
+							probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 						}
 					}
 					break;
@@ -2355,15 +2356,15 @@ public class NondetModelChecker extends NonProbModelChecker
 			switch (engine) {
 			case Prism.MTBDD:
 				rewardsMTBDD = PrismMTBDD.NondetCumulReward(tr, sr, trr, odd, nondetMask, allDDRowVars, allDDColVars, allDDNondetVars, time, min);
-				rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+				rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 				break;
 			case Prism.SPARSE:
 				rewardsDV = PrismSparse.NondetCumulReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, allDDNondetVars, time, min);
-				rewards = new StateValuesDV(rewardsDV, model);
+				rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 				break;
 			case Prism.HYBRID:
 				rewardsDV = PrismHybrid.NondetCumulReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, allDDNondetVars, time, min);
-				rewards = new StateValuesDV(rewardsDV, model);
+				rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 				break;
 			default:
 				throw new PrismException("Unknown engine");
@@ -2563,7 +2564,7 @@ public class NondetModelChecker extends NonProbModelChecker
 
 		// if maybe is empty, we have the rewards already
 		if (maybe.equals(JDD.ZERO)) {
-			rewards = new StateValuesMTBDD(JDD.ITE(inf.copy(), JDD.PlusInfinity(), JDD.Constant(0)), model);
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.ITE(inf.copy(), JDD.PlusInfinity(), JDD.Constant(0)), model);
 			rewards.setAccuracy(AccuracyFactory.doublesFromQualitative());
 			JDD.Deref(maybe, inf);
 		}
@@ -2581,7 +2582,7 @@ public class NondetModelChecker extends NonProbModelChecker
 					                                            inf,
 					                                            maybe,
 					                                            false);  // max
-					rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+					rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					rewardsDV = PrismSparse.NondetReachReward(tr, tra, model.getSynchs(), sr, trr, odd,
@@ -2590,7 +2591,7 @@ public class NondetModelChecker extends NonProbModelChecker
 					                                          inf,
 					                                          maybe,
 					                                          false);  // max
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				case Prism.HYBRID:
 					rewardsDV = PrismHybrid.NondetReachReward(tr, sr, trr, odd,
@@ -2599,7 +2600,7 @@ public class NondetModelChecker extends NonProbModelChecker
 					                                          inf,
 					                                          maybe,
 					                                          false);  // max
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				default:
 					throw new PrismException("Unknown engine");
@@ -2631,7 +2632,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		// a trivial case: "=0"
 		if (time == 0) {
 			JDD.Ref(sr);
-			rewards = new StateValuesMTBDD(sr, model);
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), sr, model);
 			rewards.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// otherwise we compute the actual rewards
@@ -2643,15 +2644,15 @@ public class NondetModelChecker extends NonProbModelChecker
 				switch (engine) {
 				case Prism.MTBDD:
 					rewardsMTBDD = PrismMTBDD.NondetInstReward(tr, sr, odd, nondetMask, allDDRowVars, allDDColVars, allDDNondetVars, time, min, start);
-					rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+					rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					rewardsDV = PrismSparse.NondetInstReward(tr, sr, odd, allDDRowVars, allDDColVars, allDDNondetVars, time, min, start);
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				case Prism.HYBRID:
 					rewardsDV = PrismHybrid.NondetInstReward(tr, sr, odd, allDDRowVars, allDDColVars, allDDNondetVars, time, min);
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				default:
 					throw new PrismException("Unknown engine");
@@ -2760,7 +2761,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		// if maybe is empty, we have the rewards already
 		if (maybe.equals(JDD.ZERO)) {
 			JDD.Ref(inf);
-			rewards = new StateValuesMTBDD(JDD.ITE(inf, JDD.PlusInfinity(), JDD.Constant(0)), model);
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.ITE(inf, JDD.PlusInfinity(), JDD.Constant(0)), model);
 			rewards.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// otherwise we compute the actual rewards
@@ -2853,31 +2854,31 @@ public class NondetModelChecker extends NonProbModelChecker
 				case Prism.MTBDD:
 					if (doIntervalIteration) {
 						rewardsMTBDD = PrismMTBDD.NondetReachRewardInterval(tr, sr, trr, odd, nondetMask, allDDRowVars, allDDColVars, allDDNondetVars, b, inf, maybe, lower, upper, min, prism.getIntervalIterationFlags());
-						rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+						rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 					} else if (zeroRewQuotient != null) {
 						rewardsMTBDD = PrismMTBDD.NondetReachReward(zeroRewModel.getTrans(), srQ, trrQ, zeroRewModel.getODD(), zeroRewModel.getNondetMask(),
 						                                            zeroRewModel.getAllDDRowVars(), zeroRewModel.getAllDDColVars(), zeroRewModel.getAllDDNondetVars(),
 						                                            bQ, infQ, maybeQ, min);
-						rewards = new StateValuesMTBDD(rewardsMTBDD, zeroRewModel);
+						rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, zeroRewModel);
 					} else {
 						rewardsMTBDD = PrismMTBDD.NondetReachReward(tr, sr, trr, odd, nondetMask, allDDRowVars, allDDColVars, allDDNondetVars, b, inf, maybe, min);
-						rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+						rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 					}
 					break;
 				case Prism.SPARSE:
 					if (doIntervalIteration) {
 						rewardsDV = PrismSparse.NondetReachRewardInterval(tr, tra, model.getSynchs(), sr, trr, odd, allDDRowVars, allDDColVars, allDDNondetVars, b, inf,
 								maybe, lower, upper, min, prism.getIntervalIterationFlags());
-						rewards = new StateValuesDV(rewardsDV, model);
+						rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					} else if (zeroRewQuotient != null) {
 						rewardsDV = PrismSparse.NondetReachReward(zeroRewModel.getTrans(), zeroRewModel.getTransActions(), zeroRewModel.getSynchs(), srQ, trrQ, zeroRewModel.getODD(),
 						                                          zeroRewModel.getAllDDRowVars(), zeroRewModel.getAllDDColVars(), zeroRewModel.getAllDDNondetVars(),
 						                                          bQ, infQ, maybeQ, min);
-						rewards = new StateValuesDV(rewardsDV, zeroRewModel);
+						rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, zeroRewModel);
 					} else {
 						rewardsDV = PrismSparse.NondetReachReward(tr, tra, model.getSynchs(), sr, trr, odd, allDDRowVars, allDDColVars, allDDNondetVars, b, inf,
 								maybe, min);
-						rewards = new StateValuesDV(rewardsDV, model);
+						rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					}
 					break;
 				case Prism.HYBRID:
@@ -2885,10 +2886,10 @@ public class NondetModelChecker extends NonProbModelChecker
 						rewardsDV = PrismHybrid.NondetReachReward(zeroRewModel.getTrans(), srQ, trrQ, zeroRewModel.getODD(),
 						                                          zeroRewModel.getAllDDRowVars(), zeroRewModel.getAllDDColVars(), zeroRewModel.getAllDDNondetVars(),
 						                                          bQ, infQ, maybeQ, min);
-						rewards = new StateValuesDV(rewardsDV, zeroRewModel);
+						rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, zeroRewModel);
 					} else {
 						rewardsDV = PrismHybrid.NondetReachReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, allDDNondetVars, b, inf, maybe, min);
-						rewards = new StateValuesDV(rewardsDV, model);
+						rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					}
 					break;
 				default:

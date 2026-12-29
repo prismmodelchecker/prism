@@ -29,7 +29,9 @@ package prism;
 import io.ModelExportFormat;
 import io.StateExportOptions;
 import parser.VarList;
+import parser.type.Type;
 import parser.type.TypeBool;
+import parser.type.TypeInt;
 
 /**
  * StateValueConsumer that formats the state/value pairs
@@ -41,6 +43,9 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 	private PrismLog outputLog;
 	/** The VarList (for the type information on the variables) */
 	private VarList varList;
+
+	/** The type of the values */
+	private Type type;
 
 	/** Flag: printSparse (only non-zero values) */
 	boolean printSparse = true;
@@ -61,15 +66,17 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 	 * Constructor.
 	 * @param outputLog The log for output
 	 * @param varList The VarList (for the type information)
+	 * @param type The type of the values (provided as doubles)
 	 * @param printSparse Print only non-zero values?
 	 * @param printMatlab Print in Matlab format?
 	 * @param printStates Print the state variable values?
 	 * @param printIndices Print the state indices?
 	 */
-	public StateAndValuePrinter(PrismLog outputLog, VarList varList, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
+	public StateAndValuePrinter(PrismLog outputLog, VarList varList, Type type, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
 	{
 		this.outputLog = outputLog;
 		this.varList = varList;
+		this.type = type;
 
 		this.printSparse = printSparse;
 		this.printMatlab = printMatlab;
@@ -81,11 +88,12 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 	 * Constructor.
 	 * @param outputLog The log for output
 	 * @param varList The VarList (for the type information)
+	 * @param type The type of the values (provided as doubles)
 	 * @param exportOptions The options for printing
 	 */
-	public StateAndValuePrinter(PrismLog outputLog, VarList varList, StateExportOptions exportOptions)
+	public StateAndValuePrinter(PrismLog outputLog, VarList varList, Type type, StateExportOptions exportOptions)
 	{
-		this(outputLog, varList, exportOptions.getNonZeroOnly(), exportOptions.getFormat() == ModelExportFormat.MATLAB, exportOptions.getShowStates(), exportOptions.getShowIndices());
+		this(outputLog, varList, type, exportOptions.getNonZeroOnly(), exportOptions.getFormat() == ModelExportFormat.MATLAB, exportOptions.getShowStates(), exportOptions.getShowIndices());
 		this.limit = exportOptions.getLimit();
 	}
 
@@ -108,9 +116,12 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 		// Matlab
 		if (printMatlab) {
 			if (printSparse) {
-				outputLog.println("v(" + (stateIndex + 1) + ")=" + value + ";");
+				outputLog.print("v(" + (stateIndex + 1) + ")=");
+				printValue(value);
+				outputLog.println(";");
 			} else {
-				outputLog.println(value);
+				printValue(value);
+				outputLog.println();
 			}
 			return;
 		}
@@ -137,10 +148,29 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 			}
 			outputLog.print(")");
 		}
-		if (printIndices || printStates) {
-			outputLog.print("=");
+		// (for Booleans, if only printing those that are true, there is no need for the value)
+		if (!(printSparse && type instanceof TypeBool)) {
+			if (printIndices || printStates) {
+				outputLog.print("=");
+			}
+			printValue(value);
 		}
-		outputLog.println(value);
+		outputLog.println();
+	}
+
+	/**
+	 * Print a value, provided as a double, according to its type.
+	 * Any that are not valid integers (see {@link symbolic.states.StateValues#getValue(int)}) are shown unchanged.
+	 */
+	private void printValue(double value)
+	{
+		if (type instanceof TypeInt && value == (int) value) {
+			outputLog.print((int) value);
+		} else if (type instanceof TypeBool) {
+			outputLog.print(value > 0);
+		} else {
+			outputLog.print(value);
+		}
 	}
 
 	/** Return true if we printed at least one state/value pair. */

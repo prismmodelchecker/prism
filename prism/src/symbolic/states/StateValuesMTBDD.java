@@ -31,6 +31,7 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.util.List;
+import java.util.Objects;
 
 import io.ModelExportFormat;
 import io.StateExportOptions;
@@ -41,6 +42,9 @@ import odd.*;
 import parser.State;
 import parser.VarList;
 import parser.ast.RelOp;
+import parser.type.Type;
+import parser.type.TypeBool;
+import parser.type.TypeDouble;
 import prism.Accuracy;
 import prism.AccuracyFactory;
 import prism.PrismException;
@@ -61,6 +65,9 @@ public class StateValuesMTBDD implements StateValues
 
 	/** Accuracy info */
 	Accuracy accuracy;
+
+	/** Type of the values */
+	private final Type type;
 	
 	// info from model
 	/** The underlying model */
@@ -83,25 +90,28 @@ public class StateValuesMTBDD implements StateValues
 	 * Constructor from a JDDNode (which is stored, not copied).
 	 * Also set the accuracy info.
 	 * <br>[ STORES: values, derefed on later call to clear() ]
+	 * @param type the type of the values (double, integer or Boolean)
 	 * @param values the JddNode for the values
 	 * @param model the underlying model
 	 */
-	public StateValuesMTBDD(JDDNode values, Model model)
+	public StateValuesMTBDD(Type type, JDDNode values, Model model)
 	{
-		this (values, model, null);
+		this(type, values, model, null);
 	}
 
 	/**
 	 * Constructor from a JDDNode (which is stored, not copied).
 	 * Also set the accuracy info.
 	 * <br>[ STORES: values, derefed on later call to clear() ]
+	 * @param type the type of the values (double, integer or Boolean)
 	 * @param values the JddNode for the values
 	 * @param model the underlying model
 	 * @param accuracy result accuracy info
 	 */
-	public StateValuesMTBDD(JDDNode values, Model model, Accuracy accuracy)
+	public StateValuesMTBDD(Type type, JDDNode values, Model model, Accuracy accuracy)
 	{
-		// store values vector mtbdd and accuracy
+		// store type, values vector mtbdd and accuracy
+		this.type = Objects.requireNonNull(type);
 		this.values = values;
 		setAccuracy(accuracy);
 		// get info from model
@@ -131,6 +141,12 @@ public class StateValuesMTBDD implements StateValues
 	{
 		this.accuracy = accuracy;
 	}
+
+	@Override
+	public Type getType()
+	{
+		return type;
+	}
 	
 	// CONVERSION METHODS
 	
@@ -138,7 +154,7 @@ public class StateValuesMTBDD implements StateValues
 	public StateValuesDV convertToStateValuesDV() throws PrismException
 	{
 		// convert to StateValuesDV, destroy (clear) old vector
-		StateValuesDV res = new StateValuesDV(values, model, accuracy);
+		StateValuesDV res = new StateValuesDV(type, values, model, accuracy);
 		clear();
 		return res;
 	}
@@ -329,8 +345,7 @@ public class StateValuesMTBDD implements StateValues
 				ptr = ptr.getThen();
 			}
 		}
-		// TODO: cast to Integer or Double as required?
-		return dd.getValue();
+		return StateValues.toObject(type, dd.getValue());
 	}
 
 	@Override
@@ -531,7 +546,7 @@ public class StateValuesMTBDD implements StateValues
 		JDD.Ref(values);
 		tmp = JDD.SumAbstract(values, sumVars);
 		
-		return new StateValuesMTBDD(tmp, newModel, accuracy);
+		return new StateValuesMTBDD(type, tmp, newModel, accuracy);
 	}
 
 	@Override
@@ -638,7 +653,7 @@ public class StateValuesMTBDD implements StateValues
 	{
 		StateValuesMTBDD sv = null;
 		try {
-			sv = new StateValuesMTBDD(values, model);
+			sv = new StateValuesMTBDD(TypeDouble.getInstance(), values, model);
 			if (description != null) log.println(description);
 			sv.print(log);
 		} finally {
@@ -668,12 +683,12 @@ public class StateValuesMTBDD implements StateValues
 
 		// check if all zero
 		if (printSparse && !printMatlab && values.equals(JDD.ZERO)) {
-			log.println("(all zero)");
+			log.println(type instanceof TypeBool ? "(none)" : "(all zero)");
 			return;
 		}
 
 		// set up and call recursive print
-		StateIterator it = new StateIterator(new StateAndValuePrinter(log, varList, exportOptions));
+		StateIterator it = new StateIterator(new StateAndValuePrinter(log, varList, type, exportOptions));
 		if (printSparse) {
 			it.iterateSparse(values);
 		} else {
@@ -912,12 +927,12 @@ public class StateValuesMTBDD implements StateValues
 		// check if all zero
 		if (printSparse && !printMatlab && tmp.equals(JDD.ZERO)) {
 			JDD.Deref(tmp);
-			log.println("(all zero)");
+			log.println(type instanceof TypeBool ? "(none)" : "(all zero)");
 			return;
 		}
 
 		// set up and call recursive print
-		StateIterator it = new StateIterator(new StateAndValuePrinter(log, varList, printSparse, printMatlab, printStates, printIndices));
+		StateIterator it = new StateIterator(new StateAndValuePrinter(log, varList, type, printSparse, printMatlab, printStates, printIndices));
 		if (printSparse) {
 			it.iterateSparse(tmp);
 		} else {
@@ -938,6 +953,6 @@ public class StateValuesMTBDD implements StateValues
 	public StateValuesMTBDD deepCopy() throws PrismException
 	{
 		JDD.Ref(values);
-		return new StateValuesMTBDD(values, model, accuracy);
+		return new StateValuesMTBDD(type, values, model, accuracy);
 	}
 }

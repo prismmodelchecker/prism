@@ -57,6 +57,7 @@ import parser.ast.ExpressionUnaryOp;
 import parser.ast.PropertiesFile;
 import parser.ast.RelOp;
 import parser.type.TypeBool;
+import parser.type.TypeDouble;
 import parser.type.TypePathBool;
 import parser.type.TypePathDouble;
 import prism.AccuracyFactory;
@@ -199,11 +200,11 @@ public class ProbModelChecker extends NonProbModelChecker
 			mainLog.printWarning("Checking for probability " + opInfo.relOpBoundString() + " - formula trivially satisfies all states");
 			JDD.Ref(reach);
 			JDD.Deref(statesOfInterest);
-			return new StateValuesMTBDD(reach, model, AccuracyFactory.doublesFromQualitative());
+			return new StateValuesMTBDD(TypeBool.getInstance(), reach, model, AccuracyFactory.doublesFromQualitative());
 		} else if (opInfo.isTriviallyFalse()) {
 			mainLog.printWarning("Checking for probability " + opInfo.relOpBoundString() + " - formula trivially satisfies no states");
 			JDD.Deref(statesOfInterest);
-			return new StateValuesMTBDD(JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
+			return new StateValuesMTBDD(TypeBool.getInstance(), JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
 		}
 
 		// Print a warning if Pmin/Pmax used
@@ -233,7 +234,7 @@ public class ProbModelChecker extends NonProbModelChecker
 			sol = JDD.And(sol, reach);
 			// free vector
 			probs.clear();
-			return new StateValuesMTBDD(sol, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), sol, model);
 		}
 	}
 
@@ -317,7 +318,7 @@ public class ProbModelChecker extends NonProbModelChecker
 			sol = JDD.And(sol, reach);
 			// free vector
 			rewards.clear();
-			return new StateValuesMTBDD(sol, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), sol, model);
 		}
 	}
 
@@ -349,10 +350,10 @@ public class ProbModelChecker extends NonProbModelChecker
 		if (opInfo.isTriviallyTrue()) {
 			mainLog.printWarning("Checking for probability " + opInfo.relOpBoundString() + " - formula trivially satisfies all states");
 			JDD.Ref(reach);
-			return new StateValuesMTBDD(reach, model, AccuracyFactory.doublesFromQualitative());
+			return new StateValuesMTBDD(TypeBool.getInstance(), reach, model, AccuracyFactory.doublesFromQualitative());
 		} else if (opInfo.isTriviallyFalse()) {
 			mainLog.printWarning("Checking for probability " + opInfo.relOpBoundString() + " - formula trivially satisfies no states");
-			return new StateValuesMTBDD(JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
+			return new StateValuesMTBDD(TypeBool.getInstance(), JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
 		}
 
 		try {
@@ -410,7 +411,7 @@ public class ProbModelChecker extends NonProbModelChecker
 					JDD.Ref(bscc);
 					tmp = JDD.Apply(JDD.PLUS, tmp, JDD.Apply(JDD.TIMES, JDD.Constant(probBSCCs[i]), bscc));
 				}
-				totalProbs = new StateValuesMTBDD(tmp, model);
+				totalProbs = new StateValuesMTBDD(TypeDouble.getInstance(), tmp, model);
 			}
 			// Otherwise we have to do more work...
 			else {
@@ -418,13 +419,13 @@ public class ProbModelChecker extends NonProbModelChecker
 				// Initialise total probabilities vector
 				switch (engine) {
 				case Prism.MTBDD:
-					totalProbs = new StateValuesMTBDD(JDD.Constant(0), model);
+					totalProbs = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Constant(0), model);
 					break;
 				case Prism.SPARSE:
-					totalProbs = new StateValuesDV(new DoubleVector(model.getNumStates()), model);
+					totalProbs = new StateValuesDV(TypeDouble.getInstance(), new DoubleVector(model.getNumStates()), model);
 					break;
 				case Prism.HYBRID:
-					totalProbs = new StateValuesDV(new DoubleVector(model.getNumStates()), model);
+					totalProbs = new StateValuesDV(TypeDouble.getInstance(), new DoubleVector(model.getNumStates()), model);
 					break;
 				}
 
@@ -491,7 +492,7 @@ public class ProbModelChecker extends NonProbModelChecker
 			sol = JDD.And(sol, reach);
 			// free vector
 			totalProbs.clear();
-			return new StateValuesMTBDD(sol, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), sol, model);
 		}
 	}
 
@@ -761,7 +762,7 @@ public class ProbModelChecker extends NonProbModelChecker
 			// the trivial case: windowSize = 0
 			// prob is 1 in b2 states, 0 otherwise
 			JDD.Ref(b2);
-			probs = new StateValuesMTBDD(b2, model, AccuracyFactory.doublesFromQualitative());
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), b2, model, AccuracyFactory.doublesFromQualitative());
 		} else {
 			try {
 				probs = computeBoundedUntilProbs(trans, trans01, b1, b2, windowSize);
@@ -884,7 +885,7 @@ public class ProbModelChecker extends NonProbModelChecker
 
 		// a trivial case: "<=0"
 		if (time == 0) {
-			rewards = new StateValuesMTBDD(JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Constant(0), model, AccuracyFactory.doublesFromQualitative());
 		} else {
 			// compute rewards
 			if (disc == 0.0) {
@@ -1269,7 +1270,7 @@ public class ProbModelChecker extends NonProbModelChecker
 				JDD.Ref(bscc);
 				tmp = JDD.Apply(JDD.PLUS, tmp, JDD.Apply(JDD.TIMES, JDD.Constant(rewBSCCs[i]), bscc));
 			}
-			rewards = new StateValuesMTBDD(tmp, model);
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), tmp, model);
 		}
 		// otherwise we have to do more work...
 		else {
@@ -1277,13 +1278,13 @@ public class ProbModelChecker extends NonProbModelChecker
 			// initialise rewards vector
 			switch (engine) {
 			case Prism.MTBDD:
-				rewards = new StateValuesMTBDD(JDD.Constant(0), model);
+				rewards = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Constant(0), model);
 				break;
 			case Prism.SPARSE:
-				rewards = new StateValuesDV(new DoubleVector(model.getNumStates()), model);
+				rewards = new StateValuesDV(TypeDouble.getInstance(), new DoubleVector(model.getNumStates()), model);
 				break;
 			case Prism.HYBRID:
-				rewards = new StateValuesDV(new DoubleVector(model.getNumStates()), model);
+				rewards = new StateValuesDV(TypeDouble.getInstance(), new DoubleVector(model.getNumStates()), model);
 				break;
 			}
 
@@ -1436,9 +1437,9 @@ public class ProbModelChecker extends NonProbModelChecker
 			mainLog.println("\nImporting probability distribution from file \"" + distFile + "\"...");
 			// Build an empty vector of the appropriate type 
 			if (engine == Prism.MTBDD) {
-				dist = new StateValuesMTBDD(JDD.Constant(0), model);
+				dist = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Constant(0), model);
 			} else {
-				dist = new StateValuesDV(new DoubleVector(model.getNumStates()), model);
+				dist = new StateValuesDV(TypeDouble.getInstance(), new DoubleVector(model.getNumStates()), model);
 			}
 			// Populate vector from file
 			dist.readFromFile(distFile);
@@ -1466,11 +1467,11 @@ public class ProbModelChecker extends NonProbModelChecker
 		init = JDD.Apply(JDD.DIVIDE, start, JDD.Constant(JDD.GetNumMinterms(start, allDDRowVars.n())));
 		// if using MTBDD engine, distribution needs to be an MTBDD
 		if (engine == Prism.MTBDD) {
-			dist = new StateValuesMTBDD(init, model);
+			dist = new StateValuesMTBDD(TypeDouble.getInstance(), init, model);
 		}
 		// for sparse/hybrid engines, distribution needs to be a double vector
 		else {
-			dist = new StateValuesDV(init, model);
+			dist = new StateValuesDV(TypeDouble.getInstance(), init, model);
 			JDD.Deref(init);
 		}
 
@@ -1493,7 +1494,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		tmp = JDD.PermuteVariables(b, allDDRowVars, allDDColVars);
 		JDD.Ref(tr);
 		tmp = JDD.MatrixMultiply(tr, tmp, allDDColVars, JDD.BOULDER);
-		probs = new StateValuesMTBDD(tmp, model);
+		probs = new StateValuesMTBDD(TypeDouble.getInstance(), tmp, model);
 		probs.setAccuracy(AccuracyFactory.boundedNumericalIterations());
 
 		return probs;
@@ -1529,7 +1530,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		tmp = JDD.Apply(JDD.MIN, tmp, a);
 
 		ddX.clear();
-		probs = new StateValuesMTBDD(tmp, model);
+		probs = new StateValuesMTBDD(TypeDouble.getInstance(), tmp, model);
 		probs.setAccuracy(AccuracyFactory.boundedNumericalIterations());
 		return probs;
 	}
@@ -1586,7 +1587,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		// if maybe is empty, we have the probabilities already
 		if (maybe.equals(JDD.ZERO)) {
 			JDD.Ref(yes);
-			probs = new StateValuesMTBDD(yes, model);
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), yes, model);
 			probs.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// otherwise explicitly compute the remaining probabilities
@@ -1598,15 +1599,15 @@ public class ProbModelChecker extends NonProbModelChecker
 				switch (engine) {
 				case Prism.MTBDD:
 					probsMTBDD = PrismMTBDD.ProbBoundedUntil(tr, odd, allDDRowVars, allDDColVars, yes, maybe, time);
-					probs = new StateValuesMTBDD(probsMTBDD, model);
+					probs = new StateValuesMTBDD(TypeDouble.getInstance(), probsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					probsDV = PrismSparse.ProbBoundedUntil(tr, odd, allDDRowVars, allDDColVars, yes, maybe, time);
-					probs = new StateValuesDV(probsDV, model);
+					probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 					break;
 				case Prism.HYBRID:
 					probsDV = PrismHybrid.ProbBoundedUntil(tr, odd, allDDRowVars, allDDColVars, yes, maybe, time);
-					probs = new StateValuesDV(probsDV, model);
+					probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 					break;
 				default:
 					throw new PrismException("Unknown engine");
@@ -1671,7 +1672,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		// if maybe is empty, we have the probabilities already
 		if (maybe.equals(JDD.ZERO)) {
 			JDD.Ref(yes);
-			probs = new StateValuesMTBDD(yes, model);
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), yes, model);
 		}
 		// otherwise we set the probabilities for maybe states to be 0.5
 		// (actual probabilities for these states are unknown but definitely >0
@@ -1684,7 +1685,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		else {
 			JDD.Ref(yes);
 			JDD.Ref(maybe);
-			probs = new StateValuesMTBDD(JDD.Apply(JDD.PLUS, yes, JDD.Apply(JDD.TIMES, maybe, JDD.Constant(0.5))), model);
+			probs = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Apply(JDD.PLUS, yes, JDD.Apply(JDD.TIMES, maybe, JDD.Constant(0.5))), model);
 			// No accuracy info, but should end up as a Boolean, not numerical, value anyway 
 		}
 
@@ -1769,11 +1770,11 @@ public class ProbModelChecker extends NonProbModelChecker
 			switch (engine) {
 			case Prism.MTBDD:
 				JDD.Ref(yes);
-				probs = new StateValuesMTBDD(yes, model);
+				probs = new StateValuesMTBDD(TypeDouble.getInstance(), yes, model);
 				break;
 			case Prism.SPARSE:
 			case Prism.HYBRID:
-				probs = new StateValuesDV(yes, model);
+				probs = new StateValuesDV(TypeDouble.getInstance(), yes, model);
 				break;
 			}
 			// Set accuracy info
@@ -1792,7 +1793,7 @@ public class ProbModelChecker extends NonProbModelChecker
 					} else {
 						probsMTBDD = PrismMTBDD.ProbUntil(tr, odd, allDDRowVars, allDDColVars, yes, maybe);
 					}
-					probs = new StateValuesMTBDD(probsMTBDD, model);
+					probs = new StateValuesMTBDD(TypeDouble.getInstance(), probsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					if (doIntervalIteration) {
@@ -1800,7 +1801,7 @@ public class ProbModelChecker extends NonProbModelChecker
 					} else {
 						probsDV = PrismSparse.ProbUntil(tr, odd, allDDRowVars, allDDColVars, yes, maybe);
 					}
-					probs = new StateValuesDV(probsDV, model);
+					probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 					break;
 				case Prism.HYBRID:
 					if (doIntervalIteration) {
@@ -1808,7 +1809,7 @@ public class ProbModelChecker extends NonProbModelChecker
 					} else {
 						probsDV = PrismHybrid.ProbUntil(tr, odd, allDDRowVars, allDDColVars, yes, maybe);
 					}
-					probs = new StateValuesDV(probsDV, model);
+					probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 					break;
 				default:
 					throw new PrismException("Unknown engine");
@@ -1850,15 +1851,15 @@ public class ProbModelChecker extends NonProbModelChecker
 			switch (engine) {
 			case Prism.MTBDD:
 				rewardsMTBDD = PrismMTBDD.ProbCumulReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, time);
-				rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+				rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 				break;
 			case Prism.SPARSE:
 				rewardsDV = PrismSparse.ProbCumulReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, time);
-				rewards = new StateValuesDV(rewardsDV, model);
+				rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 				break;
 			case Prism.HYBRID:
 				rewardsDV = PrismHybrid.ProbCumulReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, time);
-				rewards = new StateValuesDV(rewardsDV, model);
+				rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 				break;
 			default:
 				throw new PrismException("Unknown engine");
@@ -1927,7 +1928,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		// If maybe is empty, we have the rewards already
 		if (maybe.equals(JDD.ZERO)) {
 			JDD.Ref(inf);
-			rewards = new StateValuesMTBDD(JDD.ITE(inf, JDD.PlusInfinity(), JDD.Constant(0)), model);
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.ITE(inf, JDD.PlusInfinity(), JDD.Constant(0)), model);
 			rewards.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// Otherwise we compute the actual rewards
@@ -1940,15 +1941,15 @@ public class ProbModelChecker extends NonProbModelChecker
 				switch (engine) {
 				case Prism.MTBDD:
 					rewardsMTBDD = PrismMTBDD.ProbReachReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, JDD.ZERO, inf, maybe);
-					rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+					rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					rewardsDV = PrismSparse.ProbReachReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, JDD.ZERO, inf, maybe);
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				case Prism.HYBRID:
 					rewardsDV = PrismHybrid.ProbReachReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, JDD.ZERO, inf, maybe);
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				default:
 					throw new PrismException("Unknown engine");
@@ -1986,7 +1987,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		// a trivial case: "=0"
 		if (time == 0) {
 			JDD.Ref(sr);
-			rewards = new StateValuesMTBDD(sr, model);
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), sr, model);
 			rewards.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// otherwise we compute the actual rewards
@@ -1998,15 +1999,15 @@ public class ProbModelChecker extends NonProbModelChecker
 				switch (engine) {
 				case Prism.MTBDD:
 					rewardsMTBDD = PrismMTBDD.ProbInstReward(tr, sr, odd, allDDRowVars, allDDColVars, time);
-					rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+					rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					rewardsDV = PrismSparse.ProbInstReward(tr, sr, odd, allDDRowVars, allDDColVars, time);
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				case Prism.HYBRID:
 					rewardsDV = PrismHybrid.ProbInstReward(tr, sr, odd, allDDRowVars, allDDColVars, time);
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				default:
 					throw new PrismException("Unknown engine");
@@ -2482,7 +2483,7 @@ public class ProbModelChecker extends NonProbModelChecker
 		// if maybe is empty, we have the rewards already
 		if (maybe.equals(JDD.ZERO)) {
 			JDD.Ref(inf);
-			rewards = new StateValuesMTBDD(JDD.ITE(inf, JDD.PlusInfinity(), JDD.Constant(0)), model);
+			rewards = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.ITE(inf, JDD.PlusInfinity(), JDD.Constant(0)), model);
 			rewards.setAccuracy(AccuracyFactory.doublesFromQualitative());
 		}
 		// otherwise we compute the actual rewards
@@ -2521,7 +2522,7 @@ public class ProbModelChecker extends NonProbModelChecker
 					} else {
 						rewardsMTBDD = PrismMTBDD.ProbReachReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, b, inf, maybe);
 					}
-					rewards = new StateValuesMTBDD(rewardsMTBDD, model);
+					rewards = new StateValuesMTBDD(TypeDouble.getInstance(), rewardsMTBDD, model);
 					break;
 				case Prism.SPARSE:
 					if (doIntervalIteration) {
@@ -2529,7 +2530,7 @@ public class ProbModelChecker extends NonProbModelChecker
 					} else {
 						rewardsDV = PrismSparse.ProbReachReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, b, inf, maybe);
 					}
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				case Prism.HYBRID:
 					if (doIntervalIteration) {
@@ -2537,7 +2538,7 @@ public class ProbModelChecker extends NonProbModelChecker
 					} else {
 						rewardsDV = PrismHybrid.ProbReachReward(tr, sr, trr, odd, allDDRowVars, allDDColVars, b, inf, maybe);
 					}
-					rewards = new StateValuesDV(rewardsDV, model);
+					rewards = new StateValuesDV(TypeDouble.getInstance(), rewardsDV, model);
 					break;
 				default:
 					throw new PrismException("Unknown engine");
@@ -2643,13 +2644,13 @@ public class ProbModelChecker extends NonProbModelChecker
 				// Initialise total probabilities vector
 				switch (engine) {
 				case Prism.MTBDD:
-					solnProbs = new StateValuesMTBDD(JDD.Constant(0), model);
+					solnProbs = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Constant(0), model);
 					break;
 				case Prism.SPARSE:
-					solnProbs = new StateValuesDV(new DoubleVector(model.getNumStates()), model);
+					solnProbs = new StateValuesDV(TypeDouble.getInstance(), new DoubleVector(model.getNumStates()), model);
 					break;
 				case Prism.HYBRID:
-					solnProbs = new StateValuesDV(new DoubleVector(model.getNumStates()), model);
+					solnProbs = new StateValuesDV(TypeDouble.getInstance(), new DoubleVector(model.getNumStates()), model);
 					break;
 				}
 
@@ -2749,11 +2750,11 @@ public class ProbModelChecker extends NonProbModelChecker
 			switch (engine) {
 			case Prism.MTBDD:
 				JDD.Ref(bscc);
-				return new StateValuesMTBDD(bscc, model);
+				return new StateValuesMTBDD(TypeDouble.getInstance(), bscc, model);
 			case Prism.SPARSE:
-				return new StateValuesDV(bscc, model);
+				return new StateValuesDV(TypeDouble.getInstance(), bscc, model);
 			case Prism.HYBRID:
-				return new StateValuesDV(bscc, model);
+				return new StateValuesDV(TypeDouble.getInstance(), bscc, model);
 			}
 		}
 
@@ -2780,15 +2781,15 @@ public class ProbModelChecker extends NonProbModelChecker
 			switch (engine) {
 			case Prism.MTBDD:
 				probsMTBDD = PrismMTBDD.StochSteadyState(trf, odd, init, allDDRowVars, allDDColVars);
-				probs = new StateValuesMTBDD(probsMTBDD, model);
+				probs = new StateValuesMTBDD(TypeDouble.getInstance(), probsMTBDD, model);
 				break;
 			case Prism.SPARSE:
 				probsDV = PrismSparse.StochSteadyState(trf, odd, init, allDDRowVars, allDDColVars);
-				probs = new StateValuesDV(probsDV, model);
+				probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 				break;
 			case Prism.HYBRID:
 				probsDV = PrismHybrid.StochSteadyState(trf, odd, init, allDDRowVars, allDDColVars);
-				probs = new StateValuesDV(probsDV, model);
+				probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 				break;
 			default:
 				throw new PrismException("Unknown engine");
@@ -2840,15 +2841,15 @@ public class ProbModelChecker extends NonProbModelChecker
 			switch (engine) {
 			case Prism.MTBDD:
 				probsMTBDD = PrismMTBDD.ProbTransient(tr, odd, ((StateValuesMTBDD) initDist).getJDDNode(), allDDRowVars, allDDColVars, time);
-				probs = new StateValuesMTBDD(probsMTBDD, model);
+				probs = new StateValuesMTBDD(TypeDouble.getInstance(), probsMTBDD, model);
 				break;
 			case Prism.SPARSE:
 				probsDV = PrismSparse.ProbTransient(tr, odd, ((StateValuesDV) initDist).getDoubleVector(), allDDRowVars, allDDColVars, time);
-				probs = new StateValuesDV(probsDV, model);
+				probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 				break;
 			case Prism.HYBRID:
 				probsDV = PrismHybrid.ProbTransient(tr, odd, ((StateValuesDV) initDist).getDoubleVector(), allDDRowVars, allDDColVars, time);
-				probs = new StateValuesDV(probsDV, model);
+				probs = new StateValuesDV(TypeDouble.getInstance(), probsDV, model);
 				break;
 			default:
 				throw new PrismException("Unknown engine");

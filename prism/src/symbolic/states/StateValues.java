@@ -33,6 +33,8 @@ import io.StateExportOptions;
 import jdd.JDDNode;
 import jdd.JDDVars;
 import parser.ast.RelOp;
+import parser.type.Type;
+import parser.type.TypeInt;
 import prism.Accuracy;
 import prism.Accuracy.AccuracyType;
 import prism.PrismException;
@@ -41,6 +43,7 @@ import prism.PrismNotSupportedException;
 import prism.ResultTesting;
 import prism.StateAndValueConsumer;
 import prism.StateVector;
+import symbolic.comp.StateModelChecker;
 import symbolic.model.Model;
 
 /**
@@ -72,6 +75,13 @@ public interface StateValues extends StateVector
 	 * Set the accuracy of the result.
 	 */
 	void setAccuracy(Accuracy accuracy);
+
+	/**
+	 * Get the type of the values in this vector: double, integer or Boolean.
+	 * They are always stored as doubles (with 1 and 0 for Booleans),
+	 * but this affects how they are accessed by {@link #getValue(int)} and printed.
+	 */
+	Type getType();
 	
 	/**
 	 * Set the elements of this vector by reading them in from a file.
@@ -189,7 +199,11 @@ public interface StateValues extends StateVector
 	*/
 	StateValues sumOverDDVars(JDDVars sumVars, Model newModel) throws PrismException;
 
-	/** Returns an Object with the value of the i-th entry in this vector. */
+	/**
+	 * Returns an Object with the value of the i-th entry in this vector, according to its type.
+	 * For integers, an invalid value (NaN or outside the range of int) is returned unchanged, as a Double.
+	 * These can only occur for states that were not of interest, e.g. those not in a filter.
+	 */
 	Object getValue(int i) throws PrismNotSupportedException;
 
 	/**
@@ -326,4 +340,15 @@ public interface StateValues extends StateVector
 	 * Make a (deep) copy of this vector
 	 */
 	StateValues deepCopy() throws PrismException; 
+
+	/**
+	 * Convert a stored value, of a given type, to an Object, for {@link #getValue(int)}.
+	 */
+	static Object toObject(Type type, double value)
+	{
+		if (type instanceof TypeInt && value != (int) value) {
+			return value;
+		}
+		return StateModelChecker.decodeFromDouble(type, value);
+	}
 }

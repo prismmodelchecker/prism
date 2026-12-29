@@ -38,6 +38,7 @@ import parser.ast.ExpressionForAll;
 import parser.ast.ExpressionTemporal;
 import parser.ast.ExpressionUnaryOp;
 import parser.ast.PropertiesFile;
+import parser.type.TypeBool;
 import cex.CexPathAsBDDs;
 import cex.CexPathStates;
 import prism.ModelType;
@@ -283,7 +284,7 @@ public class NonProbModelChecker extends StateModelChecker
 		JDD.Deref(b);
 		JDD.Deref(transRel);
 
-		return new StateValuesMTBDD(pre, model);
+		return new StateValuesMTBDD(TypeBool.getInstance(), pre, model);
 	}
 
 	/**
@@ -452,7 +453,7 @@ public class NonProbModelChecker extends StateModelChecker
 		JDD.Deref(statesOfInterest);
 		JDD.DerefNonNull(init);
 
-		return new StateValuesMTBDD(tmp, model);
+		return new StateValuesMTBDD(TypeBool.getInstance(), tmp, model);
 	}
 
 	/**
@@ -550,7 +551,7 @@ public class NonProbModelChecker extends StateModelChecker
 		if (notInSCCs != null)
 			JDD.Deref(notInSCCs);
 
-		return new StateValuesMTBDD(tmp, model);
+		return new StateValuesMTBDD(TypeBool.getInstance(), tmp, model);
 	}
 }
 

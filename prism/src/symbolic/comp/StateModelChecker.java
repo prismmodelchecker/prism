@@ -347,7 +347,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			JDD.Deref(statesOfInterest);
 			if (res instanceof StateValuesMTBDD) {
 				JDDNode dd = JDD.ITE(inRange, ((StateValuesMTBDD) res).getJDDNode(), JDD.Constant(Double.NaN));
-				return new StateValuesMTBDD(dd, model);
+				return new StateValuesMTBDD(res.getType(), dd, model);
 			}
 			JDD.Deref(inRange);
 			return res;
@@ -539,7 +539,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			dd2 = ((StateValuesMTBDD) res2).getJDDNode();
 			dd3 = ((StateValuesMTBDD) res3).getJDDNode();
 			dd = JDD.ITE(dd1, dd2, dd3);
-			return new StateValuesMTBDD(dd, model);
+			return new StateValuesMTBDD(expr.getType(), dd, model);
 		}
 		// Otherwise result will be explicit
 		else {
@@ -551,7 +551,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			dv2.add(dv3);
 			dv3.clear();
 			JDD.Deref(dd1);
-			return new StateValuesDV(dv2, model);
+			return new StateValuesDV(expr.getType(), dv2, model);
 		}
 	}
 
@@ -665,7 +665,10 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			default:
 				throw new PrismException("Unknown binary operator");
 			}
-			return new StateValuesMTBDD(dd, model);
+			// (for Boolean operators, don't rely on expr.getType():
+			// it is null for expressions created during model checking, and not type checked)
+			boolean isBool = op == ExpressionBinaryOp.IMPLIES || op == ExpressionBinaryOp.IFF || op == ExpressionBinaryOp.OR || op == ExpressionBinaryOp.AND;
+			return new StateValuesMTBDD(isBool ? TypeBool.getInstance() : expr.getType(), dd, model);
 		}
 		// Otherwise result will be explicit
 		else {
@@ -716,7 +719,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				throw new PrismException("Unknown binary operator");
 			}
 			dv2.clear();
-			return new StateValuesDV(dv1, model);
+			return new StateValuesDV(expr.getType(), dv1, model);
 		}
 	}
 
@@ -783,7 +786,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				JDD.Deref(statesOfInterest);
 			}
 			if (iObj == null) {
-				return new StateValuesMTBDD(JDD.Constant(0), model);
+				return new StateValuesMTBDD(TypeBool.getInstance(), JDD.Constant(0), model);
 			}
 			i = iObj;
 			// create dd
@@ -817,7 +820,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			default:
 				throw new PrismException("Unknown relational operator");
 			}
-			return new StateValuesMTBDD(dd, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), dd, model);
 		}
 		// int relop var
 		else if (expr1.isConstant() && expr1.getType() instanceof TypeInt && expr2 instanceof ExpressionVar) {
@@ -845,7 +848,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				JDD.Deref(statesOfInterest);
 			}
 			if (iObj == null) {
-				return new StateValuesMTBDD(JDD.Constant(0), model);
+				return new StateValuesMTBDD(TypeBool.getInstance(), JDD.Constant(0), model);
 			}
 			i = iObj;
 			// create dd
@@ -879,7 +882,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			default:
 				throw new PrismException("Unknown relational operator");
 			}
-			return new StateValuesMTBDD(dd, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), dd, model);
 		}
 
 		// General case.
@@ -920,7 +923,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		default:
 			throw new PrismException("Unknown relational operator");
 		}
-		return new StateValuesMTBDD(dd, model);
+		return new StateValuesMTBDD(TypeBool.getInstance(), dd, model);
 	}
 
 	/**
@@ -956,7 +959,9 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			default:
 				throw new PrismException("Unknown unary operator");
 			}
-			return new StateValuesMTBDD(dd, model);
+			// (for !, don't rely on expr.getType():
+			// it is null for expressions created during model checking, and not type checked)
+			return new StateValuesMTBDD(op == ExpressionUnaryOp.NOT ? TypeBool.getInstance() : expr.getType(), dd, model);
 		}
 		// Otherwise result will be explicit
 		else {
@@ -974,7 +979,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			default:
 				throw new PrismException("Unknown unary operator");
 			}
-			return new StateValuesDV(dv1, model);
+			return new StateValuesDV(expr.getType(), dv1, model);
 		}
 	}
 
@@ -1037,7 +1042,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				dd1 = JDD.MonadicApply(JDD.ROUND, dd1);
 				break;
 			}
-			return new StateValuesMTBDD(dd1, model);
+			return new StateValuesMTBDD(expr.getType(), dd1, model);
 		}
 		// Explicit
 		else {
@@ -1060,7 +1065,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 					dv1.setElement(i, roundHalfUp(dv1.getElement(i)));
 				break;
 			}
-			return new StateValuesDV(dv1, model);
+			return new StateValuesDV(expr.getType(), dv1, model);
 		}
 	}
 
@@ -1129,7 +1134,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				dd = JDD.Apply(JDD.LOGXY, dd1, dd2);
 				break;
 			}
-			return new StateValuesMTBDD(dd, model);
+			return new StateValuesMTBDD(expr.getType(), dd, model);
 		}
 		// Otherwise result will be explicit
 		else {
@@ -1167,7 +1172,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				break;
 			}
 			dv2.clear();
-			return new StateValuesDV(dv1, model);
+			return new StateValuesDV(expr.getType(), dv1, model);
 		}
 	}
 
@@ -1216,7 +1221,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 					break;
 				}
 				dv2.clear();
-				res1 = new StateValuesDV(dv1, model);
+				res1 = new StateValuesDV(expr.getType(), dv1, model);
 			}
 			// Symbolic
 			else {
@@ -1230,7 +1235,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 					dd1 = JDD.Apply(JDD.MAX, dd1, dd2);
 					break;
 				}
-				res1 = new StateValuesMTBDD(dd1, model);
+				res1 = new StateValuesMTBDD(expr.getType(), dd1, model);
 			}
 		}
 
@@ -1251,7 +1256,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		JDD.Deref(statesOfInterest);
 
 		double d = encodeToDouble(expr.getType(), expr.evaluate());
-		return new StateValuesMTBDD(JDD.Constant(d), model);
+		return new StateValuesMTBDD(expr.getType(), JDD.Constant(d), model);
 	}
 
 	/**
@@ -1267,7 +1272,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		JDD.Deref(statesOfInterest);
 
 		double d = encodeToDouble(expr.getType(), expr.evaluate(constantValues));
-		return new StateValuesMTBDD(JDD.Constant(d), model);
+		return new StateValuesMTBDD(expr.getType(), JDD.Constant(d), model);
 	}
 
 	/**
@@ -1300,7 +1305,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			dd = JDD.SetVectorElement(dd, ddVarsFor(expr, v), j - l, j);
 		}
 
-		return new StateValuesMTBDD(dd, model);
+		return new StateValuesMTBDD(expr.getType(), dd, model);
 	}
 
 	/**
@@ -1319,16 +1324,16 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			JDD.Deref(statesOfInterest);
 			dd = model.getDeadlocks();
 			JDD.Ref(dd);
-			return new StateValuesMTBDD(dd, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), dd, model);
 		} else if (expr.isInitLabel()) {
 			JDD.Deref(statesOfInterest);
 			dd = start;
 			JDD.Ref(dd);
-			return new StateValuesMTBDD(dd, model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), dd, model);
 		} else if (model.hasLabelDD(expr.getName())) {
 			JDD.Deref(statesOfInterest);
 			dd = model.getLabelDD(expr.getName());
-			return new StateValuesMTBDD(dd.copy(), model);
+			return new StateValuesMTBDD(TypeBool.getInstance(), dd.copy(), model);
 		} else {
 			// get expression associated with label
 			ll = getLabelList();
@@ -1460,7 +1465,6 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				new StateListMTBDD(dd, model).print(mainLog);
 				JDD.Deref(dd);
 			} else {
-				// TODO: integer-typed case: either add to print method or store in StateValues
 				if (op == FilterOperator.PRINT) {
 					mainLog.println("\nResults (non-zero only) for filter " + filter + ":");
 					vals.printFiltered(mainLog, ddFilter);
@@ -1488,7 +1492,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			d = vals.minOverBDD(ddFilter);
 			// Store as object/vector (note crazy Object cast to avoid Integer->int auto conversion)
 			resObj = decodeFromDouble(expr.getType(), d);
-			resVals = new StateValuesMTBDD(JDD.Constant(d), model);
+			resVals = new StateValuesMTBDD(expr.getType(), JDD.Constant(d), model);
 			// Create explanation of result and print some details to log
 			resultExpl = "Minimum value over " + filterStatesString;
 			mainLog.println("\n" + resultExpl + ": " + resObj);
@@ -1502,7 +1506,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			d = vals.maxOverBDD(ddFilter);
 			// Store as object/vector (note crazy Object cast to avoid Integer->int auto conversion)
 			resObj = decodeFromDouble(expr.getType(), d);
-			resVals = new StateValuesMTBDD(JDD.Constant(d), model);
+			resVals = new StateValuesMTBDD(expr.getType(), JDD.Constant(d), model);
 			// Create explanation of result and print some details to log
 			resultExpl = "Maximum value over " + filterStatesString;
 			mainLog.println("\n" + resultExpl + ": " + resObj);
@@ -1522,7 +1526,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			ddMatch = JDD.And(ddMatch, ddFilter);
 			// Store states in vector; for ARGMIN, don't store a single value (in resObj)
 			// Also, don't bother with explanation string
-			resVals = new StateValuesMTBDD(ddMatch, model);
+			resVals = new StateValuesMTBDD(TypeBool.getInstance(), ddMatch, model);
 			// Print out number of matching states, but not the actual states
 			mainLog.println("\nNumber of states with minimum value: " + resVals.getNNZString());
 			ddMatch = null;
@@ -1538,7 +1542,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			ddMatch = JDD.And(ddMatch, ddFilter);
 			// Store states in vector; for ARGMAX, don't store a single value (in resObj)
 			// Also, don't bother with explanation string
-			resVals = new StateValuesMTBDD(ddMatch, model);
+			resVals = new StateValuesMTBDD(TypeBool.getInstance(), ddMatch, model);
 			// Print out number of matching states, but not the actual states
 			mainLog.println("\nNumber of states with maximum value: " + resVals.getNNZString());
 			ddMatch = null;
@@ -1556,7 +1560,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			}
 			// Store as object/vector
 			resObj = Integer.valueOf((int) d);
-			resVals = new StateValuesMTBDD(JDD.Constant(d), model);
+			resVals = new StateValuesMTBDD(TypeInt.getInstance(), JDD.Constant(d), model);
 			// Create explanation of result and print some details to log
 			resultExpl = filterTrue ? "Count of satisfying states" : "Count of satisfying states also in filter";
 			mainLog.println("\n" + resultExpl + ": " + resObj);
@@ -1571,7 +1575,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			}
 			// Store as object/vector (note crazy Object cast to avoid Integer->int auto conversion)
 			resObj = decodeFromDouble(expr.getType(), d);
-			resVals = new StateValuesMTBDD(JDD.Constant(d), model);
+			resVals = new StateValuesMTBDD(expr.getType(), JDD.Constant(d), model);
 			// Create explanation of result and print some details to log
 			resultExpl = "Sum over " + filterStatesString;
 			mainLog.println("\n" + resultExpl + ": " + resObj);
@@ -1581,7 +1585,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			d = vals.sumOverBDD(ddFilter) / JDD.GetNumMinterms(ddFilter, allDDRowVars.n());
 			// Store as object/vector
 			resObj = Double.valueOf(d);
-			resVals = new StateValuesMTBDD(JDD.Constant(d), model);
+			resVals = new StateValuesMTBDD(TypeDouble.getInstance(), JDD.Constant(d), model);
 			// Create explanation of result and print some details to log
 			resultExpl = "Average over " + filterStatesString;
 			mainLog.println("\n" + resultExpl + ": " + resObj);
@@ -1591,7 +1595,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			d = vals.firstFromBDD(ddFilter);
 			// Store as object/vector
 			resObj = decodeFromDouble(expr.getType(), d);
-			resVals = new StateValuesMTBDD(JDD.Constant(d), model);
+			resVals = new StateValuesMTBDD(expr.getType(), JDD.Constant(d), model);
 			// Create explanation of result and print some details to log
 			resultExpl = "Value in ";
 			if (filterInit) {
@@ -1630,7 +1634,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			b = dd.equals(ddFilter);
 			// Store as object/vector
 			resObj = Boolean.valueOf(b);
-			resVals = new StateValuesMTBDD(JDD.Constant(b ? 1.0 : 0.0), model);
+			resVals = new StateValuesMTBDD(TypeBool.getInstance(), JDD.Constant(b ? 1.0 : 0.0), model);
 			// Set vals to null so that is not clear()-ed twice
 			vals = null;
 			// Create explanation of result and print some details to log
@@ -1664,7 +1668,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 			b = !dd.equals(JDD.ZERO);
 			// Store as object/vector
 			resObj = Boolean.valueOf(b);
-			resVals = new StateValuesMTBDD(JDD.Constant(b ? 1.0 : 0.0), model);
+			resVals = new StateValuesMTBDD(TypeBool.getInstance(), JDD.Constant(b ? 1.0 : 0.0), model);
 			// Set vals to null so that is not clear()-ed twice
 			vals = null;
 			// Create explanation of result and print some details to log
@@ -1693,7 +1697,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 				// Store as object/vector
 				resObj = decodeFromDouble(expr.getType(), d);
 				resAcc = vals.getAccuracy();
-				resVals = new StateValuesMTBDD(JDD.Constant(d), model);
+				resVals = new StateValuesMTBDD(expr.getType(), JDD.Constant(d), model);
 			}
 			// Create explanation of result and print some details to log
 			resultExpl = "Value in ";

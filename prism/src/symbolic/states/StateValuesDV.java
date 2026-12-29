@@ -28,6 +28,7 @@ package symbolic.states;
 
 import java.io.*;
 import java.util.List;
+import java.util.Objects;
 
 import io.ModelExportFormat;
 import io.StateExportOptions;
@@ -38,6 +39,8 @@ import odd.*;
 import parser.State;
 import parser.VarList;
 import parser.ast.RelOp;
+import parser.type.Type;
+import parser.type.TypeBool;
 import prism.Accuracy;
 import prism.AccuracyFactory;
 import prism.PrismException;
@@ -57,6 +60,9 @@ public class StateValuesDV implements StateValues
 
 	/** Accuracy info */
 	Accuracy accuracy;
+
+	/** Type of the values */
+	private final Type type;
 	
 	// info from model
 	/** The underlying model */
@@ -74,24 +80,27 @@ public class StateValuesDV implements StateValues
 
 	/**
 	 * Constructor from a double vector (which is stored, not copied).
+	 * @param type the type of the values (double, integer or Boolean)
 	 * @param values the double vector
 	 * @param model the underlying model
 	 */
-	public StateValuesDV(DoubleVector values, Model model)
+	public StateValuesDV(Type type, DoubleVector values, Model model)
 	{
-		this (values, model, null);
+		this(type, values, model, null);
 	}
 
 	/**
 	 * Constructor from a double vector (which is stored, not copied).
 	 * Also set the accuracy info.
+	 * @param type the type of the values (double, integer or Boolean)
 	 * @param values the double vector
 	 * @param model the underlying model
 	 * @param accuracy result accuracy info
 	 */
-	public StateValuesDV(DoubleVector values, Model model, Accuracy accuracy)
+	public StateValuesDV(Type type, DoubleVector values, Model model, Accuracy accuracy)
 	{
-		// store values vector and accuracy
+		// store type, values vector and accuracy
+		this.type = Objects.requireNonNull(type);
 		this.values = values;
 		setAccuracy(accuracy);
 		// get info from model
@@ -104,13 +113,14 @@ public class StateValuesDV implements StateValues
 	 * Note: The JDDNode dd must only be non-zero for reachable states
 	 * (otherwise bad things happen)
 	 * <br>[ DEREFS: <i>none</i> ]
+	 * @param type the type of the values (double, integer or Boolean)
 	 * @param dd the double vector
 	 * @param model the underlying model
 	 */
-	public StateValuesDV(JDDNode dd, Model model) throws PrismException
+	public StateValuesDV(Type type, JDDNode dd, Model model) throws PrismException
 	{
 		// TODO: Enforce/check that dd is zero for all non-reachable states
-		this(dd, model, null);
+		this(type, dd, model, null);
 	}
 
 	/**
@@ -120,14 +130,15 @@ public class StateValuesDV implements StateValues
 	 * Note: The JDDNode dd must only be non-zero for reachable states
 	 * (otherwise bad things happen)
 	 * <br>[ DEREFS: <i>none</i> ]
+	 * @param type the type of the values (double, integer or Boolean)
 	 * @param dd the double vector
 	 * @param model the underlying model
 	 * @param accuracy result accuracy info
 	 */
-	public StateValuesDV(JDDNode dd, Model model, Accuracy accuracy) throws PrismException
+	public StateValuesDV(Type type, JDDNode dd, Model model, Accuracy accuracy) throws PrismException
 	{
 		// TODO: Enforce/check that dd is zero for all non-reachable states
-		this(new DoubleVector(dd, model.getAllDDRowVars(), model.getODD()), model, accuracy);
+		this(type, new DoubleVector(dd, model.getAllDDRowVars(), model.getODD()), model, accuracy);
 	}
 
 	/** Helper method: Store information about the underlying model */
@@ -151,6 +162,12 @@ public class StateValuesDV implements StateValues
 	{
 		this.accuracy = accuracy;
 	}
+
+	@Override
+	public Type getType()
+	{
+		return type;
+	}
 	
 	// CONVERSION METHODS
 
@@ -165,7 +182,7 @@ public class StateValuesDV implements StateValues
 	public StateValuesMTBDD convertToStateValuesMTBDD()
 	{
 		// convert to StateValuesMTBDD, destroy (clear) old vector
-		StateValuesMTBDD res = new StateValuesMTBDD(values.convertToMTBDD(vars, odd), model, accuracy);
+		StateValuesMTBDD res = new StateValuesMTBDD(type, values.convertToMTBDD(vars, odd), model, accuracy);
 		clear();
 		return res;
 	}
@@ -296,8 +313,7 @@ public class StateValuesDV implements StateValues
 	@Override
 	public Object getValue(int i)
 	{
-		// TODO: cast to Integer or Double as required?
-		return values.getElement(i);
+		return StateValues.toObject(type, values.getElement(i));
 	}
 
 	@Override
@@ -375,7 +391,7 @@ public class StateValuesDV implements StateValues
 
 		tmp = values.sumOverDDVars(model.getAllDDRowVars(), odd, newModel.getODD(), sumVars.getMinVarIndex(), sumVars.getMaxVarIndex());
 
-		return (StateValues) new StateValuesDV(tmp, newModel, accuracy);
+		return new StateValuesDV(type, tmp, newModel, accuracy);
 	}
 
 	@Override
@@ -441,13 +457,13 @@ public class StateValuesDV implements StateValues
 
 		// check if all zero
 		if (printSparse && !printMatlab && values.getNNZ() == 0) {
-			log.println("(all zero)");
+			log.println(type instanceof TypeBool ? "(none)" : "(all zero)");
 			return;
 		}
 
 		// set up and call recursive print
 		// (the printer skips any zeros itself)
-		iterate(new StateAndValuePrinter(log, varList, exportOptions), false);
+		iterate(new StateAndValuePrinter(log, varList, type, exportOptions), false);
 
 		// footer for matlab format
 		if (printMatlab && !printSparse)
@@ -470,12 +486,12 @@ public class StateValuesDV implements StateValues
 		if (printMatlab)
 			log.println(!printSparse ? "v = [" : "v = sparse(" + values.getSize() + ",1);");
 
-		StateAndValuePrinter printer = new StateAndValuePrinter(log, varList, printSparse, printMatlab, printStates, printIndices);
+		StateAndValuePrinter printer = new StateAndValuePrinter(log, varList, type, printSparse, printMatlab, printStates, printIndices);
 		iterateFiltered(filter, printer, printSparse);
 
 		// check if all zero
 		if (printSparse && !printMatlab && !printer.hadOutput()) {
-			log.println("(all zero)");
+			log.println(type instanceof TypeBool ? "(none)" : "(all zero)");
 			return;
 		}
 
@@ -686,6 +702,6 @@ public class StateValuesDV implements StateValues
 		DoubleVector dv = new DoubleVector(values.getSize());
 		dv.add(values);
 		// Return copy
-		return new StateValuesDV(dv, model, accuracy);
+		return new StateValuesDV(type, dv, model, accuracy);
 	}
 }

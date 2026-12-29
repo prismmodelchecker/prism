@@ -108,8 +108,8 @@ public class FilterReferencesTest
 	{
 		check(engine,
 				List.of("P>=0.6 [ F s=1 ]", "P>=0.4 [ F s=1 ]", "s<2", "filter(exists, s=1)", "P=? [ F s=1 ]", "filter(exists, s=1) & s=0"),
-				List.of("false [0.0, 1.0, 0.0]", "true [1.0, 1.0, 0.0]", "true [1.0, 1.0, 0.0]", "true [1.0, 1.0, 1.0]", "0.5 [0.5, 1.0, 0.0]",
-						"true [1.0, 0.0, 0.0]"));
+				List.of("false [false, true, false]", "true [true, true, false]", "true [true, true, false]", "true [true, true, true]", "0.5 [0.5, 1.0, 0.0]",
+						"true [true, false, false]"));
 	}
 
 	@ParameterizedTest

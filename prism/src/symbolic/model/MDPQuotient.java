@@ -33,6 +33,7 @@ import jdd.JDD;
 import jdd.JDDNode;
 import jdd.JDDVars;
 import jdd.SanityJDD;
+import parser.type.Type;
 import symbolic.comp.ECComputer;
 import prism.Accuracy;
 import prism.PrismComponent;
@@ -120,11 +121,12 @@ public class MDPQuotient implements ModelTransformation<NondetModel,NondetModel>
 		JDDNode v = sv.getJDDNode().copy();
 		// Values are copied from representatives, so the accuracy is unchanged
 		Accuracy accuracy = sv.getAccuracy();
+		Type type = sv.getType();
 		sv.clear();
 
 		v = transform.liftFromRepresentatives(v);
 
-		return new StateValuesMTBDD(v, transform.originalModel, accuracy);
+		return new StateValuesMTBDD(type, v, transform.originalModel, accuracy);
 	}
 
 	/** Map the given state set from the original model to the quotient model */
