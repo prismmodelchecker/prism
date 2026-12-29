@@ -4339,13 +4339,15 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportSteadyStateProbabilities(File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
 	{
+		String description = "steady-state probabilities " + exportOptions.getFormat().description();
+		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file, exportOptions);
+		stateExportOptions.checkFormatSupported("steady-state probabilities");
 		prism.StateVector probs = computeSteadyStateProbabilities(initDistFile);
-		mainLog.print("\nExporting steady-state probabilities ");
-		mainLog.println(exportOptions.getFormat().description() + " " + getDestinationStringForFile(file));
-		try (PrismLog out = getPrismLogForFile(file)) {
-			probs.print(out, file == null, exportOptions.getFormat() == ModelExportFormat.MATLAB, file == null, file == null);
+		try {
+			doExportStateVector(probs, description, file, stateExportOptions);
+		} finally {
+			probs.clear();
 		}
-		probs.clear();
 	}
 
 	/**
@@ -4445,13 +4447,15 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportTransientProbabilities(double time, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
 	{
+		String description = "transient probabilities " + exportOptions.getFormat().description();
+		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file, exportOptions);
+		stateExportOptions.checkFormatSupported("transient probabilities");
 		prism.StateVector probs = computeTransientProbabilities(time, initDistFile);
-		mainLog.print("\nExporting transient probabilities ");
-		mainLog.println(exportOptions.getFormat().description() + " " + getDestinationStringForFile(file));
-		try (PrismLog out = getPrismLogForFile(file)) {
-			probs.print(out, file == null, exportOptions.getFormat() == ModelExportFormat.MATLAB, file == null, file == null);
+		try {
+			doExportStateVector(probs, description, file, stateExportOptions);
+		} finally {
+			probs.clear();
 		}
-		probs.clear();
 	}
 
 	/**
@@ -4543,6 +4547,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	public void exportTransientProbabilities(UndefinedConstants times, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
 	{
 		checkDistributionsSupported("Transient");
+		String description = "transient probabilities " + exportOptions.getFormat().description();
+		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file, exportOptions);
+		stateExportOptions.checkFormatSupported("transient probabilities");
 		// Step through required time points, each time starting from the probabilities for the previous one
 		prism.StateVector probs = null;
 		double prevTime = 0;
@@ -4561,15 +4568,14 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				fileOutActual = file;
 			}
 			// Print/export probabilities
-			mainLog.print("\nExporting transient probabilities ");
-			mainLog.println(exportOptions.getFormat().description() + " " + getDestinationStringForFile(fileOutActual));
-			try (PrismLog out = getPrismLogForFile(fileOutActual)) {
-				if (!settings.getString(PrismSettings.PRISM_TRANSIENT_METHOD).equals("Fast adaptive uniformisation")) {
-					probs.print(out, file == null, exportOptions.getFormat() == ModelExportFormat.MATLAB, file == null, true);
-				} else {
-					// If full state space not computed, don't print vectors and always show states
-					probs.print(out, file == null, exportOptions.getFormat() == ModelExportFormat.MATLAB, true, false);
-				}
+			// (for FAU, the full state space is not computed, so always show states, not indices)
+			boolean fau = settings.getString(PrismSettings.PRISM_TRANSIENT_METHOD).equals("Fast adaptive uniformisation");
+			stateExportOptions.setShowStates(file == null || fau).setShowIndices(!fau);
+			try {
+				doExportStateVector(probs, description, fileOutActual, stateExportOptions);
+			} catch (PrismException e) {
+				probs.clear();
+				throw e;
 			}
 
 			// Prepare for next iteration
@@ -4591,6 +4597,55 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		}
 		if (getCurrentEngine() == PrismEngine.EXACT || getCurrentEngine() == PrismEngine.PARAM) {
 			throw new PrismException(type + " probabilities cannot be computed with " + getCurrentEngine().description() + " engine");
+		}
+	}
+
+	/**
+	 * Get the options to export steady-state or transient probabilities:
+	 * just the probabilities if exporting to a file, or non-zero ones, with states and their indices, for the log.
+	 * @param file File to export to (null for the log)
+	 * @param exportOptions The options for export (only the format is used)
+	 */
+	private static StateExportOptions newProbabilitiesExportOptions(File file, ModelExportOptions exportOptions)
+	{
+		boolean toLog = file == null;
+		return new StateExportOptions(exportOptions.getFormat()).setNonZeroOnly(toLog).setShowStates(toLog).setShowIndices(toLog);
+	}
+
+	/**
+	 * Export a vector of values for the states of a model, e.g. one from a {@link Result}
+	 * or from {@link #computeSteadyStateProbabilities(File)}.
+	 * There is one value on each line, for all states, in order of their index.
+	 * Unless specified in the options, states and their indices are only shown if exporting to the log.
+	 * The vector is not cleared.
+	 * @param vector The vector
+	 * @param file File to export to (if null, print to the log instead)
+	 * @param exportOptions The options for export
+	 */
+	public void exportStateVector(StateVector vector, File file, StateExportOptions exportOptions) throws PrismException
+	{
+		String description = "vector of results for all states";
+		exportOptions.checkFormatSupported(description);
+		// (the format is only mentioned if it is not the default one)
+		if (exportOptions.getFormat() != ModelExportFormat.EXPLICIT) {
+			description += " " + exportOptions.getFormat().description();
+		}
+		StateExportOptions newExportOptions = new StateExportOptions().setShowStates(file == null).setShowIndices(file == null);
+		doExportStateVector(vector, description, file, newExportOptions.apply(exportOptions));
+	}
+
+	/**
+	 * Export a vector of values for the states of a model.
+	 * @param vector The vector
+	 * @param description What is being exported (and the format), for the log
+	 * @param file File to export to (if null, print to the log instead)
+	 * @param exportOptions The options for export
+	 */
+	private void doExportStateVector(StateVector vector, String description, File file, StateExportOptions exportOptions) throws PrismException
+	{
+		mainLog.println("\nExporting " + description + " " + getDestinationStringForFile(file));
+		try (PrismLog out = getPrismLogForFile(file)) {
+			vector.print(out, exportOptions);
 		}
 	}
 

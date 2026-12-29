@@ -1,7 +1,9 @@
 package prism;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.ByteArrayOutputStream;
@@ -306,6 +308,29 @@ public class ObjectExportTest
 		probs.clear();
 	}
 
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testExportStateVector(int engine) throws PrismException, IOException
+	{
+		load("dtmc\n" + CHAIN, engine);
+		StateVector probs = prism.computeTransientProbabilities(3, null);
+		File file = dir.resolve("v.txt").toFile();
+		prism.exportStateVector(probs, file, new StateExportOptions());
+		checkProbs("v.txt", false, probs.getDoubleArray());
+		// The vector can still be used
+		prism.exportStateVector(probs, file, new StateExportOptions(ModelExportFormat.MATLAB));
+		List<String> lines = Files.readAllLines(file.toPath());
+		assertEquals("v = [", lines.get(0));
+		assertEquals(9, lines.size());
+		// States can be shown too, if asked for
+		prism.exportStateVector(probs, file, new StateExportOptions().setShowStates(true).setLimit(1));
+		lines = Files.readAllLines(file.toPath());
+		assertEquals(1, lines.size());
+		assertTrue(lines.get(0).startsWith("(0,false)="), lines.get(0));
+		assertThrows(PrismNotSupportedException.class, () -> prism.exportStateVector(probs, file, new StateExportOptions(ModelExportFormat.DRN)));
+		probs.clear();
+	}
+
 	@Test
 	public void testFastAdaptiveUniformisation() throws PrismException, IOException
 	{
@@ -319,6 +344,24 @@ public class ObjectExportTest
 			assertEquals("(0,false)", lines.get(0).substring(0, lines.get(0).indexOf('=')));
 			assertEquals(1.0, lines.stream().mapToDouble(s -> Double.parseDouble(s.substring(s.indexOf('=') + 1))).sum(), 1e-5);
 		}
+	}
+
+	/**
+	 * Formats that are not supported should be rejected before doing any computation.
+	 */
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testProbabilitiesFormatNotSupported(int engine) throws PrismException
+	{
+		load("dtmc\n" + CHAIN, engine);
+		File file = dir.resolve("p.txt").toFile();
+		ModelExportOptions options = new ModelExportOptions(ModelExportFormat.DOT);
+		assertThrows(PrismNotSupportedException.class, () -> prism.exportSteadyStateProbabilities(file, options, null));
+		assertThrows(PrismNotSupportedException.class, () -> prism.exportTransientProbabilities(3, file, options, null));
+		assertThrows(PrismNotSupportedException.class, () -> prism.exportTransientProbabilities("0:3", file, options, null));
+		// So the model has not been built either
+		assertFalse(prism.modelIsBuilt());
+		assertFalse(file.exists());
 	}
 
 	@Test
