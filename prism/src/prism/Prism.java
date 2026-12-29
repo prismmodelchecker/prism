@@ -4485,7 +4485,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		long l = System.currentTimeMillis();
 		prism.StateVector probs;
 		// FAU
-		if (getModelType() == ModelType.CTMC && settings.getString(PrismSettings.PRISM_TRANSIENT_METHOD).equals("Fast adaptive uniformisation")) {
+		if (useFastAdaptiveUniformisation()) {
 			if (initDistFile != null) {
 				throw new PrismException("Fast adaptive uniformisation cannot read an initial distribution from a file");
 			}
@@ -4561,7 +4561,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			}
 			// Print/export probabilities
 			// (for FAU, the full state space is not computed, so always show states, not indices)
-			boolean fau = settings.getString(PrismSettings.PRISM_TRANSIENT_METHOD).equals("Fast adaptive uniformisation");
+			boolean fau = useFastAdaptiveUniformisation();
 			stateExportOptions.setShowStates(file == null || fau).setShowIndices(!fau);
 			try {
 				doExportStateVector(probs, description, fileOutActual, stateExportOptions);
@@ -4590,6 +4590,15 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		if (getCurrentEngine() == PrismEngine.EXACT || getCurrentEngine() == PrismEngine.PARAM) {
 			throw new PrismException(type + " probabilities cannot be computed with " + getCurrentEngine().description() + " engine");
 		}
+	}
+
+	/**
+	 * Is fast adaptive uniformisation used to compute transient probabilities for the current model?
+	 * It is only used for CTMCs, so the setting is ignored for other models.
+	 */
+	private boolean useFastAdaptiveUniformisation()
+	{
+		return getModelType() == ModelType.CTMC && settings.getString(PrismSettings.PRISM_TRANSIENT_METHOD).equals("Fast adaptive uniformisation");
 	}
 
 	/**

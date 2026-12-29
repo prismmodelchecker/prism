@@ -390,6 +390,18 @@ public class ObjectExportTest
 		assertFalse(file.exists());
 	}
 
+	/**
+	 * Fast adaptive uniformisation is not used for DTMCs, so selecting it makes no difference.
+	 */
+	@Test
+	public void testFastAdaptiveUniformisationIgnored() throws PrismException, IOException
+	{
+		load("dtmc\n" + CHAIN, Prism.EXPLICIT);
+		prism.getSettings().set(PrismSettings.PRISM_TRANSIENT_METHOD, "Fast adaptive uniformisation");
+		prism.exportTransientProbabilities("3", dir.resolve("p.txt").toFile(), new ModelExportOptions(), null);
+		checkProbs("p.txt", true, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
+	}
+
 	@Test
 	public void testProbabilitiesNotSupported() throws PrismException
 	{
