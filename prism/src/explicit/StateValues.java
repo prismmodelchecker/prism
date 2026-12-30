@@ -36,6 +36,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.function.IntFunction;
 
+import io.ModelExportFormat;
+import io.StateExportOptions;
+
 import common.IterableStateSet;
 import common.iterable.FunctionalPrimitiveIterator;
 import parser.State;
@@ -49,6 +52,7 @@ import prism.AccuracyFactory;
 import prism.PrismException;
 import prism.PrismLangException;
 import prism.PrismLog;
+import prism.PrismNotSupportedException;
 import prism.ResultTesting;
 import prism.StateVector;
 
@@ -877,11 +881,12 @@ public class StateValues implements StateVector, Iterable<Object>
 	// Printing methods
 
 	/**
-	 * Print vector to a log/file (non-zero/non-false entries only).
+	 * Print vector to a log/file (non-zero/non-false entries only,
+	 * unlike {@link #print(PrismLog, StateExportOptions)} with default options).
 	 */
 	public void print(PrismLog log)
 	{
-		doPrinting(log, -1, null, true, false, true, true);
+		doPrinting(log, Long.MAX_VALUE, null, true, false, true, true);
 	}
 
 	/**
@@ -892,17 +897,11 @@ public class StateValues implements StateVector, Iterable<Object>
 		doPrinting(log, limit, null, true, false, true, true);
 	}
 
-	/**
-	 * Print vector to a log/file.
-	 * @param log The log
-	 * @param printSparse Print non-zero/non-false elements only? 
-	 * @param printMatlab Print in Matlab format?
-	 * @param printStates Print states (variable values) for each element? 
-	 * @param printIndices Print state indices for each element? 
-	 */
-	public void print(PrismLog log, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
+	@Override
+	public void print(PrismLog log, StateExportOptions exportOptions) throws PrismNotSupportedException
 	{
-		doPrinting(log, -1, null, printSparse, printMatlab, printStates, printIndices);
+		exportOptions.checkFormatSupported("vector");
+		doPrinting(log, exportOptions.getLimit(), null, exportOptions.getNonZeroOnly(), exportOptions.getFormat() == ModelExportFormat.MATLAB, exportOptions.getShowStates(), exportOptions.getShowIndices());
 	}
 
 	/**
@@ -912,7 +911,7 @@ public class StateValues implements StateVector, Iterable<Object>
 	 */
 	public void printFiltered(PrismLog log, BitSet filter)
 	{
-		doPrinting(log, -1, filter, true, false, true, true);
+		doPrinting(log, Long.MAX_VALUE, filter, true, false, true, true);
 	}
 
 	/**
@@ -926,25 +925,22 @@ public class StateValues implements StateVector, Iterable<Object>
 	 */
 	public void printFiltered(PrismLog log, BitSet filter, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
 	{
-		doPrinting(log, -1, filter, printSparse, printMatlab, printStates, printIndices);
+		doPrinting(log, Long.MAX_VALUE, filter, printSparse, printMatlab, printStates, printIndices);
 	}
 
 	/**
 	 * Print part of vector to a log/file.
 	 * @param log The log
-	 * @param limit Maximum number of entries to print (-1 = no limit)
+	 * @param limit Maximum number of entries to print
 	 * @param filter A BitSet specifying which states to print for (null if all).
 	 * @param printSparse Print non-zero/non-false elements only? 
 	 * @param printMatlab Print in Matlab format?
 	 * @param printStates Print states (variable values) for each element? 
 	 * @param printIndices Print state indices for each element? 
 	 */
-	private void doPrinting(PrismLog log, int limit, BitSet filter, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
+	private void doPrinting(PrismLog log, long limit, BitSet filter, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
 	{
 		int i, count = 0;
-
-		if (limit == -1)
-			limit = Integer.MAX_VALUE;
 
 		// Header for Matlab format
 		if (printMatlab)

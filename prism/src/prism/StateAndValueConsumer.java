@@ -45,4 +45,12 @@ public interface StateAndValueConsumer
 	 */
 	void accept(int[] varValues, double value, long stateIndex);
 
+	/**
+	 * Returns true if no more state/value pairs are needed, so iteration can stop.
+	 */
+	default boolean isFinished()
+	{
+		return false;
+	}
+
 }

@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +18,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import explicit.DTMCSimple;
 import explicit.StateValues;
+import io.ModelExportFormat;
+import io.StateExportOptions;
 import param.BigRational;
 import parser.State;
 import parser.ast.ModulesFile;
@@ -98,6 +102,47 @@ public class StateVectorTest
 			assertArrayEquals(PROBS, vector2.getDoubleArray(), 1e-5);
 			vector2.clear();
 		}
+	}
+
+	/**
+	 * Print a vector and get the output, as a list of lines.
+	 */
+	private static List<String> print(StateVector vector, StateExportOptions exportOptions) throws PrismException
+	{
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		PrismLog log = new PrismPrintStreamLog(new PrintStream(out));
+		vector.print(log, exportOptions);
+		log.flush();
+		return List.of(out.toString().split("\\R"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	@SuppressWarnings("deprecation")
+	public void testPrint(int engine) throws PrismException
+	{
+		setEngine(engine);
+		propertiesFile = prism.parsePropertiesString("s/2;");
+		StateVector vector = check(0);
+		// Default options, and each one of them
+		assertEquals(List.of("0:(0,false)=0.0", "1:(2,true)=1.0", "2:(3,false)=1.5", "3:(5,true)=2.5"), print(vector, new StateExportOptions()));
+		assertEquals(List.of("(0,false)=0.0", "(2,true)=1.0", "(3,false)=1.5", "(5,true)=2.5"), print(vector, new StateExportOptions().setShowIndices(false)));
+		assertEquals(List.of("0=0.0", "1=1.0", "2=1.5", "3=2.5"), print(vector, new StateExportOptions().setShowStates(false)));
+		assertEquals(List.of("1:(2,true)=1.0", "2:(3,false)=1.5", "3:(5,true)=2.5"), print(vector, new StateExportOptions().setNonZeroOnly(true)));
+		assertEquals(List.of("v = [", "0.0", "1.0", "1.5", "2.5", "];"), print(vector, new StateExportOptions(ModelExportFormat.MATLAB)));
+		assertEquals(List.of("v = sparse(4,1);", "v(2)=1.0;", "v(3)=1.5;", "v(4)=2.5;"), print(vector, new StateExportOptions(ModelExportFormat.MATLAB).setNonZeroOnly(true)));
+		// The limit is for the values that are shown
+		assertEquals(List.of("0:(0,false)=0.0", "1:(2,true)=1.0"), print(vector, new StateExportOptions().setLimit(2)));
+		assertEquals(List.of("1:(2,true)=1.0", "2:(3,false)=1.5"), print(vector, new StateExportOptions().setLimit(2).setNonZeroOnly(true)));
+		// Other formats
+		assertThrows(PrismNotSupportedException.class, () -> print(vector, new StateExportOptions(ModelExportFormat.DOT)));
+		// Old version of the method
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		PrismLog log = new PrismPrintStreamLog(new PrintStream(out));
+		vector.print(log, true, false, false, true);
+		log.flush();
+		assertEquals(List.of("1=1.0", "2=1.5", "3=2.5"), List.of(out.toString().split("\\R")));
+		vector.clear();
 	}
 
 	@Test

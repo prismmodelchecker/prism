@@ -32,6 +32,9 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.util.List;
 
+import io.ModelExportFormat;
+import io.StateExportOptions;
+
 import dv.DoubleVector;
 import jdd.*;
 import odd.*;
@@ -645,14 +648,18 @@ public class StateValuesMTBDD implements StateValues
 	}
 
 	@Override
-	public void print(PrismLog log, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices) throws PrismException
+	public void print(PrismLog log, StateExportOptions exportOptions) throws PrismException
 	{
+		exportOptions.checkFormatSupported("vector");
+		boolean printSparse = exportOptions.getNonZeroOnly();
+		boolean printMatlab = exportOptions.getFormat() == ModelExportFormat.MATLAB;
+
 		if (odd == null) {
 			if (printMatlab && printSparse) {
 				throw new PrismNotSupportedException("Cannot print in sparse Matlab format, as there is no ODD");
 			}
 			// we have no index information -> can't print state index
-			printIndices = false;
+			exportOptions = exportOptions.clone().setShowIndices(false);
 		}
 
 		// header for matlab format
@@ -666,7 +673,7 @@ public class StateValuesMTBDD implements StateValues
 		}
 
 		// set up and call recursive print
-		StateIterator it = new StateIterator(new StateAndValuePrinter(log, varList, printSparse, printMatlab, printStates, printIndices));
+		StateIterator it = new StateIterator(new StateAndValuePrinter(log, varList, exportOptions));
 		if (printSparse) {
 			it.iterateSparse(values);
 		} else {
@@ -747,6 +754,9 @@ public class StateValuesMTBDD implements StateValues
 			// zero constant - bottom out of recursion
 			if (dd.equals(JDD.ZERO)) return;
 
+			// stop if no more are needed
+			if (consumer.isFinished()) return;
+
 			// base case - at bottom (nonzero terminal)
 			if (level == numVars) {
 				consumer.accept(varValues, dd.getValue(), stateIndex);
@@ -805,6 +815,9 @@ public class StateValuesMTBDD implements StateValues
 
 			// ddFilter is zero - bottom out of recursion
 			if (ddFilter.equals(JDD.ZERO)) return;
+
+			// stop if no more are needed
+			if (consumer.isFinished()) return;
 
 			// base case - at bottom (nonzero terminal)
 			if (level == numVars) {

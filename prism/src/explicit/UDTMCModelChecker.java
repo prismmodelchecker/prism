@@ -30,6 +30,8 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.PrimitiveIterator;
 
+import io.StateExportOptions;
+
 import acceptance.AcceptanceReach;
 import acceptance.AcceptanceType;
 import common.IntSet;
@@ -97,7 +99,7 @@ public class UDTMCModelChecker extends ProbModelChecker
 		if (getExportProductVector()) {
 			mainLog.println("\nExporting product solution vector matrix to file \"" + getExportProductVectorFilename() + "\"...");
 			PrismFileLog out = new PrismFileLog(getExportProductVectorFilename());
-			probsProduct.print(out, false, false, false, false);
+			probsProduct.print(out, new StateExportOptions().setShowStates(false).setShowIndices(false));
 			out.close();
 		}
 
@@ -130,7 +132,7 @@ public class UDTMCModelChecker extends ProbModelChecker
 		if (getExportProductVector()) {
 				mainLog.println("\nExporting product solution vector matrix to file \"" + getExportProductVectorFilename() + "\"...");
 				PrismFileLog out = new PrismFileLog(getExportProductVectorFilename());
-				rewardsProduct.print(out, false, false, false, false);
+				rewardsProduct.print(out, new StateExportOptions().setShowStates(false).setShowIndices(false));
 				out.close();
 		}
 

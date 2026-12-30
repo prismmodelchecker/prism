@@ -28,6 +28,8 @@ package symbolic.states;
 
 import java.io.File;
 
+import io.StateExportOptions;
+
 import parser.ast.RelOp;
 import jdd.JDDNode;
 import jdd.JDDVars;
@@ -263,7 +265,7 @@ public class StateValuesVoid implements StateValues
 	}
 	
 	@Override
-	public void print(PrismLog log, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices) throws PrismException
+	public void print(PrismLog log, StateExportOptions exportOptions) throws PrismException
 	{
 		throw new UnsupportedOperationException();
 	}

@@ -26,6 +26,8 @@
 
 package prism;
 
+import io.ModelExportFormat;
+import io.StateExportOptions;
 import parser.VarList;
 import parser.type.TypeBool;
 
@@ -49,8 +51,11 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 	/** Flag: printIndizes (indizes for the states) */
 	boolean printIndices = true;
 
-	/** Flag: Did we print at least one line? */
-	private boolean hadOutput = false;
+	/** Maximum number of state/value pairs to print */
+	private long limit = Long.MAX_VALUE;
+
+	/** Number of state/value pairs printed so far */
+	private long count = 0;
 
 	/**
 	 * Constructor.
@@ -72,15 +77,33 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 		this.printIndices = printIndices;
 	}
 
+	/**
+	 * Constructor.
+	 * @param outputLog The log for output
+	 * @param varList The VarList (for the type information)
+	 * @param exportOptions The options for printing
+	 */
+	public StateAndValuePrinter(PrismLog outputLog, VarList varList, StateExportOptions exportOptions)
+	{
+		this(outputLog, varList, exportOptions.getNonZeroOnly(), exportOptions.getFormat() == ModelExportFormat.MATLAB, exportOptions.getShowStates(), exportOptions.getShowIndices());
+		this.limit = exportOptions.getLimit();
+	}
+
+	@Override
+	public boolean isFinished()
+	{
+		return count >= limit;
+	}
+
 	@Override
 	public void accept(int[] varValues, double value, long stateIndex)
 	{
-		if (printSparse && value == 0) {
-			// skip zeroes
+		if (isFinished() || (printSparse && value == 0)) {
+			// skip zeroes, and any beyond the limit
 			return;
 		}
 
-		hadOutput = true;
+		count++;
 
 		// Matlab
 		if (printMatlab) {
@@ -123,7 +146,7 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 	/** Return true if we printed at least one state/value pair. */
 	public boolean hadOutput()
 	{
-		return hadOutput;
+		return count > 0;
 	}
 
 }

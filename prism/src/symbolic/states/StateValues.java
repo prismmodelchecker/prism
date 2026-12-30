@@ -28,6 +28,8 @@ package symbolic.states;
 
 import java.io.File;
 
+import io.StateExportOptions;
+
 import jdd.JDDNode;
 import jdd.JDDVars;
 import parser.ast.RelOp;
@@ -258,34 +260,13 @@ public interface StateValues extends StateVector
 	Accuracy getAccuracy();
 	
 	/**
-	 * Print vector to a log/file (non-zero entries only)
+	 * Print vector to a log/file (non-zero entries only,
+	 * unlike {@link #print(PrismLog, StateExportOptions)} with default options)
 	 */
 	default void print(PrismLog log) throws PrismException
 	{
-		print(log, true, false, true, true);
+		print(log, new StateExportOptions().setNonZeroOnly(true));
 	}
-
-	/**
-	 * Print vector to a log/file.
-	 * @param log The log
-	 * @param printSparse Print non-zero elements only?
-	 * @param printMatlab Print in Matlab format?
-	 * @param printStates Print states (variable values) for each element?
-	 */
-	default void print(PrismLog log, boolean printSparse, boolean printMatlab, boolean printStates) throws PrismException
-	{
-		print(log, printSparse, printMatlab, printStates, true);
-	}
-
-	/**
-	 * Print vector to a log/file.
-	 * @param log The log
-	 * @param printSparse Print non-zero elements only?
-	 * @param printMatlab Print in Matlab format?
-	 * @param printStates Print states (variable values) for each element?
-	 * @param printIndices Print state indices for each element?
-	 */
-	void print(PrismLog log, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices) throws PrismException;
 
 	/**
 	 * Print part of a vector to a log/file (non-zero entries only).

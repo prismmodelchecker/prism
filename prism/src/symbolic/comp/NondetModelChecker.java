@@ -42,6 +42,7 @@ import java.util.Vector;
 
 import io.ModelExportFormat;
 import io.ModelExportOptions;
+import io.StateExportOptions;
 import jdd.JDD;
 import jdd.JDDNode;
 import jdd.JDDVars;
@@ -1374,7 +1375,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		if (prism.getExportProductVector()) {
 				mainLog.println("\nExporting product solution vector matrix to file \"" + prism.getExportProductVectorFilename() + "\"...");
 				PrismFileLog out = new PrismFileLog(prism.getExportProductVectorFilename());
-				probsProduct.print(out, false, false, false, false);
+				probsProduct.print(out, new StateExportOptions().setShowStates(false).setShowIndices(false));
 				out.close();
 		}
 		

@@ -28,6 +28,8 @@ package prism;
 
 import java.util.List;
 
+import io.ModelExportFormat;
+import io.StateExportOptions;
 import param.BigRational;
 import parser.State;
 
@@ -80,9 +82,28 @@ public interface StateVector
 	public void clear();
 	
 	/**
-	 * Print vector to a log/file (non-zero/non-false entries only).
+	 * Print vector to a log/file. By default, all values are shown, including zero/false
+	 * (see {@link StateExportOptions}).
+	 * @param log The log
+	 * @param exportOptions The options for printing
 	 */
-	public void print(PrismLog log, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices) throws PrismException;
+	public void print(PrismLog log, StateExportOptions exportOptions) throws PrismException;
+
+	/**
+	 * Print vector to a log/file.
+	 * @param log The log
+	 * @param printSparse Print non-zero/non-false elements only?
+	 * @param printMatlab Print in Matlab format?
+	 * @param printStates Print states (variable values) for each element?
+	 * @param printIndices Print state indices for each element?
+	 * @deprecated Use {@link #print(PrismLog, StateExportOptions)}
+	 */
+	@Deprecated
+	public default void print(PrismLog log, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices) throws PrismException
+	{
+		print(log, new StateExportOptions(printMatlab ? ModelExportFormat.MATLAB : ModelExportFormat.EXPLICIT)
+				.setNonZeroOnly(printSparse).setShowStates(printStates).setShowIndices(printIndices));
+	}
 
 	/**
 	 * Convert an element of a vector to a double, for {@link #getDoubleArray()}.

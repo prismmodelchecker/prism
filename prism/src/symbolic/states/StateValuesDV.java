@@ -29,6 +29,9 @@ package symbolic.states;
 import java.io.*;
 import java.util.List;
 
+import io.ModelExportFormat;
+import io.StateExportOptions;
+
 import dv.*;
 import jdd.*;
 import odd.*;
@@ -426,8 +429,12 @@ public class StateValuesDV implements StateValues
 	// PRINTING STUFF
 
 	@Override
-	public void print(PrismLog log, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices) throws PrismException
+	public void print(PrismLog log, StateExportOptions exportOptions) throws PrismException
 	{
+		exportOptions.checkFormatSupported("vector");
+		boolean printSparse = exportOptions.getNonZeroOnly();
+		boolean printMatlab = exportOptions.getFormat() == ModelExportFormat.MATLAB;
+
 		// header for matlab format
 		if (printMatlab)
 			log.println(!printSparse ? "v = [" : "v = sparse(" + values.getSize() + ",1);");
@@ -439,7 +446,8 @@ public class StateValuesDV implements StateValues
 		}
 
 		// set up and call recursive print
-		iterate(new StateAndValuePrinter(log, varList, printSparse, printMatlab, printStates, printIndices), printSparse);
+		// (the printer skips any zeros itself)
+		iterate(new StateAndValuePrinter(log, varList, exportOptions), false);
 
 		// footer for matlab format
 		if (printMatlab && !printSparse)
@@ -564,6 +572,9 @@ public class StateValuesDV implements StateValues
 		private void iterateRec(int level, ODDNode o, int n)
 		{
 			double d;
+
+			// stop if no more are needed
+			if (consumer.isFinished()) return;
 
 			// base case - at bottom
 			if (level == numVars) {
