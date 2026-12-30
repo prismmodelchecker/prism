@@ -1,0 +1,10 @@
+// Bug fix: a strict lower time bound of 0 on a CTMC was treated as non-strict (U>0 as U>=0).
+// A path satisfies "a U>0 b" if b holds at some time t>0 and a holds at all times before t,
+// including time 0. So this only differs from "a U>=0 b" in states where b is true and a is false.
+
+ctmc
+
+module m
+	x : [0..2] init 0;
+	[] x=0 -> 1:(x'=1) + 3:(x'=2);
+endmodule

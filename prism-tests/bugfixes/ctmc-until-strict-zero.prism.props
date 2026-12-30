@@ -1,0 +1,42 @@
+// Properties whose value is the same for all paths (so also usable for simulation)
+
+// U: left false and right true at time 0
+
+// RESULT: 0
+P=? [ false U>0 x=0 ];
+// RESULT: 0
+P=? [ x>0 U>0 x<2 ];
+// RESULT: 1
+P=? [ false U>=0 x=0 ];
+// RESULT: 1
+P=? [ false U[0,1] x=0 ];
+
+// U: left and right both true at time 0
+
+// RESULT: 1
+P=? [ x=0 U>0 x=0 ];
+
+// U: right only becomes true when left becomes false
+
+// RESULT: 1
+P=? [ x=0 U>0 x>0 ];
+
+// F, G
+
+// RESULT: 1
+P=? [ F>0 x=0 ];
+// RESULT: 0
+P=? [ G>0 x>0 ];
+// RESULT: 0
+P=? [ G>0 x=0 ];
+
+// R (the dual of U)
+
+// RESULT: 1
+P=? [ true R>0 false ];
+// RESULT: 1
+P=? [ x=0 R>0 x>0 ];
+// RESULT: 0
+P=? [ x=0 R>=0 x>0 ];
+// RESULT: 0
+P=? [ false R>0 x>0 ];

@@ -229,6 +229,12 @@ public class StochModelChecker extends ProbModelChecker
 			}
 		}
 
+		// for a strict lower bound of 0 (U>0), the left operand must be true at time 0,
+		// even in b2 states (for other lower bounds, strictness does not affect the probability)
+		if (lTime == 0 && expr.lowerBoundIsStrict()) {
+			probs.filter(b1);
+		}
+
 		// derefs
 		JDD.Deref(b1);
 		JDD.Deref(b2);

@@ -201,8 +201,9 @@ public class CTMCModelChecker extends ProbModelChecker
 			// <= uTime
 			else if (lTime == 0) {
 				// nb: uTime != 0 since would be caught above (trivial case)
-				b1.andNot(b2);
-				res = computeTransientBackwardsProbs((CTMC<Double>) model, b2, b1, uTime, null);
+				tmp = (BitSet) b1.clone();
+				tmp.andNot(b2);
+				res = computeTransientBackwardsProbs((CTMC<Double>) model, b2, tmp, uTime, null);
 				probs = StateValues.createFromDoubleArray(res.soln, model);
 				// set values to exactly 1 for target (b2) states
 				// (these are computed inexactly during uniformisation)
@@ -219,6 +220,15 @@ public class CTMCModelChecker extends ProbModelChecker
 				tmpRes = computeTransientBackwardsProbs((CTMC<Double>) model, b2, tmp, uTime - lTime, null);
 				res = computeTransientBackwardsProbs((CTMC<Double>) model, b1, b1, lTime, tmpRes.soln);
 				probs = StateValues.createFromDoubleArray(res.soln, model);
+			}
+		}
+
+		// for a strict lower bound of 0 (U>0), the left operand must be true at time 0,
+		// even in b2 states (for other lower bounds, strictness does not affect the probability)
+		if (lTime == 0 && expr.lowerBoundIsStrict()) {
+			int n = model.getNumStates();
+			for (int i = b1.nextClearBit(0); i < n; i = b1.nextClearBit(i + 1)) {
+				probs.setValue(i, 0.0);
 			}
 		}
 

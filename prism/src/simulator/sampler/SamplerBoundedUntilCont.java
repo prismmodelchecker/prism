@@ -40,6 +40,7 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 	private Expression left;
 	private Expression right;
 	private double lb;
+	private boolean lbStrict;
 	private double ub;
 
 	/**
@@ -60,6 +61,7 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 		if (lb < 0) {
 			throw new PrismException("Invalid lower bound " + lb + " in time-bounded until formula");
 		}
+		lbStrict = expr.lowerBoundIsStrict();
 
 		if (expr.getUpperBound() == null) {
 			ub = Double.POSITIVE_INFINITY;
@@ -93,7 +95,9 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 		if (path.size() == 0) {
 			// Initially, zero time has elapsed so to satisfy the until,
 			// we need a lower time bound of 0 and the RHS to be satisfied 
-			if (lb == 0.0 && path.evaluateBooleanInCurrentState(right, modelGen)) {
+			// (and, if the bound is strict, i.e. U>0, the LHS too, since it must hold at time 0)
+			if (lb == 0.0 && path.evaluateBooleanInCurrentState(right, modelGen)
+					&& (!lbStrict || path.evaluateBooleanInCurrentState(left, modelGen))) {
 				valueKnown = true;
 				value = true;
 			}

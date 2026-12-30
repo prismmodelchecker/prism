@@ -1,0 +1,20 @@
+// Properties whose value depends on the path or that look at several states
+
+// RESULT: 1/4
+P=? [ x=0 U>0 x=1 ];
+// RESULT: 3/4
+P=? [ G>0 x!=1 ];
+// RESULT: 1
+P=? [ G>0 x<=2 ];
+// RESULT: 3/4
+P=? [ x=1 R>0 x!=1 ];
+
+// Only x=0 satisfies the left operand
+// RESULT: 0
+filter(max, P=? [ x=0 U>0 x>0 ], x>0);
+// RESULT: 1
+filter(min, P=? [ x=0 U>=0 x>0 ], x>0);
+// RESULT: 1
+filter(count, P>0 [ x=0 U>0 true ]);
+// RESULT: 3
+filter(count, P>0 [ x=0 U>=0 true ]);
