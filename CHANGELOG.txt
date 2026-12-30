@@ -1,7 +1,7 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to 64fc780b3)
+Latest changes (up to bc93fd2f2)
 -----------------------------------------------------------------------------
 
 * New syntax for updates in the PRISM modelling language
@@ -27,7 +27,7 @@ Latest changes (up to 64fc780b3)
 
 * User manual: new reference material
   - full grammar for the PRISM modelling and property languages
-  - semantics of PRISM models and of expressions
+  - semantics of PRISM models, expressions and properties
 
 * Better, more consistent error reporting in model construction
   - out-of-range variable values reported by explicit engine/simulator
@@ -46,6 +46,8 @@ Latest changes (up to 64fc780b3)
 
 * Various model checking fixes and improvements
   - symbolic engines: fix MDP Rmin with zero-reward end components
+  - symbolic engines: fix wrong values for some LTL properties of MDPs
+    (Pmax too low, Pmin too high)
   - more reliable checking of negative rewards
   - models induced by strategies keep their transition rewards
   - PTAs: unsupported cases that could give wrong answers are now errors,
