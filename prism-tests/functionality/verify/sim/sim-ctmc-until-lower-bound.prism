@@ -1,0 +1,11 @@
+// Bug fix: for a CTMC until with a lower time bound above 0, simulation ignored the right
+// operand being true in the state occupied when the lower bound passes, if the left operand
+// was then false in the next state. It also failed if that next state was a deadlock.
+
+ctmc
+
+module m
+	x : [0..2] init 0;
+	[] x=0 -> 4:(x'=1);
+	[] x=1 -> 2:(x'=0) + 2:(x'=2);
+endmodule

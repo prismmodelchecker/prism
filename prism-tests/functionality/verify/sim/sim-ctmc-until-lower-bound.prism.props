@@ -1,0 +1,36 @@
+// The lower bound is so small that these are (almost) certain, so not flaky for simulation
+
+// RESULT: 1
+P=? [ x=0 U>=0.000000001 x=0 ];
+// RESULT: 1
+P=? [ x=0 U>0.000000001 x=0 ];
+// RESULT: 1
+P=? [ x=0 U[0.000000001,100] x=0 ];
+// RESULT: 1
+P=? [ F>=0.000000001 x=0 ];
+// RESULT: [0,0.00001]
+P=? [ G>=0.000000001 x>0 ];
+// RESULT: [0,0.00001]
+P=? [ x>0 R>=0.000000001 x>0 ];
+
+// Intervals for simulation are more than 6 standard deviations wide each side (1000 samples)
+
+// RESULT: [0.57,0.77]
+P=? [ x=0 U>=0.1 x=0 ];
+// RESULT: [0.57,0.77]
+P=? [ x=0 U[0.1,0.6] x=0 ];
+// RESULT: [0.57,0.77]
+P=? [ x=0 U=0.1 x=0 ];
+// RESULT: [0.23,0.43]
+P=? [ x>0 R>=0.1 x>0 ];
+
+// Built-in labels, also needing to be evaluated in the state before the bound passes
+
+// RESULT: 1
+P=? [ F>=0.000000001 "init" ];
+// RESULT: 1
+P=? [ x=0 U>=0.000000001 "init" ];
+// RESULT: 0
+P=? [ x=0 U>=0.1 "deadlock" ];
+// RESULT: 1
+P=? [ F>=0.1 "deadlock" ];

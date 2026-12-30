@@ -42,6 +42,8 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 	private double lb;
 	private boolean lbStrict;
 	private double ub;
+	// Was the RHS of the until satisfied in the previous state?
+	private boolean rightInPrevious;
 
 	/**
 	 * Construct a sampler for a (continuous) time-bounded until formula.
@@ -88,6 +90,8 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 		if (valueKnown)
 			return true;
 		
+		boolean rightInCurrent = path.evaluateBooleanInCurrentState(right, modelGen);
+		
 		// For continuous-time bounded until, we may need to look back at previous state.
 		// So, treat first/subsequent calls to update() differently. 
 
@@ -96,7 +100,7 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 			// Initially, zero time has elapsed so to satisfy the until,
 			// we need a lower time bound of 0 and the RHS to be satisfied 
 			// (and, if the bound is strict, i.e. U>0, the LHS too, since it must hold at time 0)
-			if (lb == 0.0 && path.evaluateBooleanInCurrentState(right, modelGen)
+			if (lb == 0.0 && rightInCurrent
 					&& (!lbStrict || path.evaluateBooleanInCurrentState(left, modelGen))) {
 				valueKnown = true;
 				value = true;
@@ -114,7 +118,7 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 			if (timeSoFar > ub) {
 				// Upper time bound was exceeded (for first time) in *previous* state
 				// Had we reached the target (i.e. RHS of until)?
-				if (path.evaluateBooleanInPreviousState(right)) {
+				if (rightInPrevious) {
 					valueKnown = true;
 					value = true;
 				}
@@ -134,13 +138,20 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 				// If in a deadlock, nothing will change
 				else if (modelGen != null && modelGen.isDeadlock()) {
 					valueKnown = true;
-					value = path.evaluateBooleanInCurrentState(right, modelGen);
+					value = rightInCurrent;
 				}
 			}
 			// Current time is between lower/upper bounds...
 			else {
 				// Have we reached the target (i.e. RHS of until)?
-				if (path.evaluateBooleanInCurrentState(right, modelGen)) {
+				if (rightInCurrent) {
+					valueKnown = true;
+					value = true;
+				}
+				// Or, if not, was the lower bound exceeded for the first time in the
+				// previous state, with that one satisfying the RHS of the until?
+				// (check this before the LHS, which only needs to hold up to that point)
+				else if (timeSoFar - path.getTimeInPreviousState() <= lb && rightInPrevious) {
 					valueKnown = true;
 					value = true;
 				}
@@ -148,14 +159,6 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 				else if (!path.evaluateBooleanInCurrentState(left, modelGen)) {
 					valueKnown = true;
 					value = false;
-				}
-				// If the lower bound was exceeded for the first time in the
-				// previous state, and that one satisfies the RHS of the until...
-				else if (timeSoFar - path.getTimeInPreviousState() <= lb) {
-					if (path.evaluateBooleanInPreviousState(right)) {
-						valueKnown = true;
-						value = true;
-					}
 				}
 				// Or, if we are now at a deadlock
 				else if (modelGen != null && modelGen.isDeadlock()) {
@@ -166,6 +169,7 @@ public class SamplerBoundedUntilCont extends SamplerBoolean
 			}
 		}
 		
+		rightInPrevious = rightInCurrent;
 		return valueKnown;
 	}
 	
