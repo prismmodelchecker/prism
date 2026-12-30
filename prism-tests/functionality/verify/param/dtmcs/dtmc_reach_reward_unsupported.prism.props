@@ -1,0 +1,36 @@
+// RESULT: 1+p
+R=? [ F x=2 ];
+
+// A discount factor of 1 is the same as no discounting
+
+// RESULT: 1+p
+R=? [ F{discount=1} x=2 ];
+
+// Any other discount is not supported by the exact and parametric engines. This shows as
+// UNSUPPORTED (not PASS), whatever the RESULT, but if the discount is ever ignored again,
+// a (wrong) value is given and the test fails.
+
+// RESULT: 1+p/2
+R=? [ F{discount=0.5} x=2 ];
+
+// RESULT: 1
+R=? [ F{discount=0} x=2 ];
+
+// Out-of-range discount factors
+
+// RESULT: Error:range
+R=? [ F{discount=2} x=2 ];
+
+// RESULT: Error:range
+R=? [ F{discount=-0.5} x=2 ];
+
+// RESULT: Error:range
+R=? [ F{discount=0.0/0.0} x=2 ];
+
+// RESULT: Error:range
+R=? [ F{discount=1.0/0.0} x=2 ];
+
+// Time bounds are not supported by any engine (again, UNSUPPORTED, unless a value is given)
+
+// RESULT: Error:bounded
+R=? [ F<=1 x=2 ];

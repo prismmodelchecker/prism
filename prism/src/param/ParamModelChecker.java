@@ -1279,6 +1279,11 @@ final public class ParamModelChecker extends PrismComponent
 
 	private RegionValues checkRewardReach(Model<?> model,
 			Rewards<?> rew, ExpressionTemporal expr, boolean min, BitSet needStates) throws PrismException {
+		// No time bounds allowed
+		if (expr.hasBounds()) {
+			throw new PrismNotSupportedException("R operator cannot contain a bounded F operator: " + expr);
+		}
+		checkNoRewardDiscount(model, expr);
 		RegionValues allTrue = regionFactory.completeCover(true);
 		BitSet needStatesInner = new BitSet(needStates.size());
 		needStatesInner.set(0, needStates.size());
@@ -1286,6 +1291,30 @@ final public class ParamModelChecker extends PrismComponent
 		return valueComputer.computeUnbounded(model, allTrue, reachSet, min, rew);
 	}
 	
+	/**
+	 * Check that a temporal operator inside an R operator has no discount factor, since these are
+	 * not supported. A discount factor of (exactly) 1 is allowed, since it has no effect.
+	 * Throws an exception if there is a discount, or if the discount factor is out of range.
+	 */
+	private void checkNoRewardDiscount(Model<?> model, ExpressionTemporal expr) throws PrismException
+	{
+		if (expr.getDiscount() == null) {
+			return;
+		}
+		// As for the other engines, no discount factor is allowed at all for other model types
+		ModelType modelType = model.getModelType();
+		if (modelType != ModelType.DTMC && modelType != ModelType.MDP) {
+			throw new PrismNotSupportedException("Discounting is not supported for " + modelType + "s");
+		}
+		BigRational disc = expr.getDiscount().evaluateBigRational(EvaluateContext.create(constantValues, EvaluateContext.EvalMode.EXACT));
+		if (disc.isSpecial() || disc.signum() < 0 || disc.compareTo(BigRational.ONE) > 0) {
+			throw new PrismException("Discount factor " + disc + " is out of range, should be in [0,1]");
+		}
+		if (!disc.isOne()) {
+			throw new PrismNotSupportedException("Discounted rewards are not supported by the " + mode + " engine");
+		}
+	}
+
 	private RegionValues checkRewardSteady(Model<?> model,
 			Rewards<?> rew, ExpressionTemporal expr, boolean min, BitSet needStates) throws PrismException {
 		if (model.getModelType() != ModelType.DTMC && model.getModelType() != ModelType.CTMC) {

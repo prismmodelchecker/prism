@@ -1,0 +1,18 @@
+// Reachability rewards with a discount or a time bound on the F operator, which the
+// exact and parametric engines do not support. They used to ignore both silently,
+// giving the value of the plain (undiscounted, unbounded) reachability reward.
+
+dtmc
+
+const double p;
+
+module m
+	x : [0..2] init 0;
+	[] x=0 -> p:(x'=1) + (1-p):(x'=2);
+	[] x=1 -> (x'=2);
+	[] x=2 -> true;
+endmodule
+
+rewards
+	true : 1;
+endrewards

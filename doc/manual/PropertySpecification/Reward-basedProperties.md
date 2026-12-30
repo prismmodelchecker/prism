@@ -217,3 +217,5 @@ $$\mathbb{E}_s\Big[\, \sum_{i=0}^{k-1} d^i \big( \rho(s_i) + \iota(s_i, s_{i+1})
 where $s_0 s_1 s_2 \ldots$ is a path starting in $s_0 = s$, $\rho$ gives the state rewards and $\iota$ the transition rewards.
 With $d=1$, this is the same as the undiscounted `C<=k`.
 For MDPs, the value is minimised or maximised over strategies, as for other reward properties.
+
+Discounts are not supported by the [exact](../ConfiguringPRISM/ComputationEngines.md#exact) and [parametric](../ConfiguringPRISM/ComputationEngines.md#parametric) engines.
