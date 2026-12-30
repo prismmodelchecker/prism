@@ -105,6 +105,7 @@ Rmax=? [ F target ]
 where `target` is a Boolean-valued expression that does not include
 references to any clock variables and `T` is an integer-valued expression.
 In some cases (see below), PRISM also allows until (`U`) properties.
+Precise definitions are in the [property semantics](../Reference/PRISMPropertySemantics.md#real-time-models) reference.
 
 <a id="solution-methods"></a>
 ## Solution methods
@@ -140,6 +141,8 @@ Additionally, for the backwards reachability engine:
 For the digital clocks engine:
 
 - Until (`U`) formulas are also allowed in the `P` operator, in addition to reachability (`F`) formulas.
+- Reachability rewards can have a time bound, e.g., `Rmin=? [ F<=T target ]`:
+  the reward is infinite if the target is not reached by time `T`.
 - Properties can refer to clock variables, so `target` is not restricted as above.
 - Arithmetic expressions in properties, such as `1 - Pmin=? [ F target ]`, are allowed.
 - Clock constraints in models cannot use **strict** comparison operators

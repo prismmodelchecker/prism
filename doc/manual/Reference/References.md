@@ -32,6 +32,7 @@
 - <a id="NPZ17"></a>**[NPZ17]** Gethin Norman, David Parker and Xueyi Zou. Verification and Control of Partially Observable Probabilistic Systems. *Real-Time Systems*, 53(3):354-402, April 2017.
 - <a id="Par02"></a>**[Par02]** David Parker. Implementation of Symbolic Model Checking for Probabilistic Systems. Ph.D. thesis, *University of Birmingham*, 2002.
 - <a id="Put94"></a>**[Put94]** M. Puterman. Markov Decision Processes: Discrete Stochastic Dynamic Programming. *John Wiley and Sons*, 1994.
+- <a id="SBB+24"></a>**[SBB+24]** Marnix Suilen, Thom Badings, Eline M. Bovy, David Parker and Nils Jansen. Robust Markov Decision Processes: A Place Where AI and Formal Methods Meet. In *Principles of Verification: Cycling the Probabilistic Landscape*, volume 15262 of LNCS, pages 126-154, Springer, November 2024.
 - <a id="Seg95"></a>**[Seg95]** R. Segala. Modelling and Verification of Randomized Distributed Real Time Systems. Ph.D. thesis, *Massachusetts Institute of Technology*, 1995.
 - <a id="Ste94"></a>**[Ste94]** W. J. Stewart. Introduction to the Numerical Solution of Markov Chains. *Princeton*, 1994.
 - <a id="Str00"></a>**[Str00]** M. Strens. A Bayesian Framework for Reinforcement Learning. In *Proc. 17th International Conference on Machine Learning (ICML'00)*, pages 943-950, Morgan Kaufmann, 2000.

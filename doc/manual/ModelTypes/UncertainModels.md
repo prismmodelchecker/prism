@@ -90,6 +90,7 @@ The second assumes the best case instead;
 the result is 0.9, achieved by taking the fast route.
 Similarly, `minmin` and `minmax` are used for the minimum probability of reaching `"goal"`.
 If only one of `min` or `max` is given (e.g., `Pmax=?`), it is used for both.
+Precise definitions are in the [property semantics](../Reference/PRISMPropertySemantics.md#uncertain-models) reference.
 
 Model checking is supported for:
 

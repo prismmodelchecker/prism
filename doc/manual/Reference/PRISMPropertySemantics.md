@@ -18,13 +18,20 @@ We give the semantics for **properties** evaluated against:
 - partially observable Markov decision processes (POMDPs)
 - labelled transition systems (LTSs)
 
-Other model types, such as PTAs and [uncertain models](../ModelTypes/UncertainModels.md),
-[multi-objective](../PropertySpecification/Multi-objectiveProperties.md) properties,
+Then, separate sections at the end describe what differs for:
+
+- [real-time models](#real-time-models): probabilistic timed automata (PTAs)
+  and partially observable probabilistic timed automata (POPTAs)
+- [uncertain models](#uncertain-models): interval discrete-time Markov chains (IDTMCs)
+  and interval Markov decision processes (IMDPs)
+
+Interval POMDPs, [multi-objective](../PropertySpecification/Multi-objectiveProperties.md) properties,
 and the `<<...>>` and `[[...]]` operators are not covered here.
 
 For background on some of these models and their temporal logics, see for example
-[[KNP07a](References.md#KNP07a)] (DTMCs and CTMCs), [[FKNP11](References.md#FKNP11)] (MDPs)
-and [[NPZ17](References.md#NPZ17)] (POMDPs).
+[[KNP07a](References.md#KNP07a)] (DTMCs and CTMCs), [[FKNP11](References.md#FKNP11)] (MDPs),
+[[NPZ17](References.md#NPZ17)] (POMDPs and POPTAs), [[NPS13](References.md#NPS13)] (PTAs)
+and [[SBB+24](References.md#SBB+24)] (uncertain models).
 
 ## Notation
 
@@ -37,7 +44,8 @@ We use the following to stand for parts of a property:
 - `rewardprop`: a reward formula (see "[The R operator](#the-r-operator)")
 - `bound`: a time bound, or none (see "[Time bounds](#time-bounds)")
 - `p`, `q`, `t`: constants, for probabilities, rewards and times, respectively
-  (times are integers for discrete-time models and real-valued for CTMCs: see "[Preliminaries](#preliminaries)")
+  (times are integers for discrete-time models and real-valued for CTMCs: see "[Preliminaries](#preliminaries)";
+  for real-time models, time is real-valued but bounds are integers)
 - `~`: any of the comparisons `<`, `<=`, `>=` or `>`
 
 ## Preliminaries
@@ -63,12 +71,14 @@ and $\rho(i)$ and $\rho[i\ldots]$ are as for infinite paths, for $i\leq k$.
 **Time.**
 We use $t$ for time in all models, and write $\pi{@}t$ for the state of path $\pi$ at time $t$:
 
-- For discrete-time models (all those here except CTMCs), time is the number of steps taken,
+- For discrete-time models (DTMCs, MDPs, POMDPs and LTSs), time is the number of steps taken,
   so $t\in\mathbb{N}$ and $\pi{@}t=\pi(t)$.
 - For CTMCs, time is real-valued, so $t\in\mathbb{R}_{\geq0}$.
   A path $\pi=s_0t_0a_0s_1t_1a_1s_2\ldots$ also records the time $t_i\in\mathbb{R}_{>0}$ spent in each state $s_i$ before the $i$th transition,
   and $\pi{@}t=s_i$ for the smallest $i$ with $t<t_0+\dots+t_i$.
   We only consider paths whose total time $\sum_i t_i$ is infinite, so that this is defined for all $t$; these have probability 1.
+
+Time is also real-valued for PTAs and POPTAs: see "[Real-time models](#real-time-models)" below.
 
 **Rewards.**
 A [reward structure](PRISMModelSemantics.md#rewards) $r$ gives a state reward $r_S(s)$ for each state $s$
@@ -475,3 +485,81 @@ i.e., one built only from constants and filters that give a single value (those 
 For any other property `prop`, the result is `filter(forall, prop, "init")` if `prop` is Boolean, and `filter(range, prop, "init")` otherwise.
 So, for example, `filter(max, P=? [ F "goal" ])` gives a number,
 but `P=? [ F "goal" ]` gives an interval, even if its value is the same in all initial states.
+
+<a id="real-time-models"></a>
+## Real-time models
+
+For [real-time models](../ModelTypes/Real-timeModels.md) (PTAs and POPTAs),
+the `P`, `R`, `A` and `E` operators are defined as for MDPs and POMDPs, but time is real-valued, as for CTMCs.
+A state now includes the values of all clocks, which are initially 0 and can be referred to in properties.
+A strategy chooses how long to wait, as well as which action to take,
+and we only consider strategies for which time diverges (i.e., passes any bound) with probability 1.
+See [[NPS13](References.md#NPS13)] for full definitions.
+
+**Path formulas.**
+Path formulas contain only a single temporal operator (and `X` is not allowed). Time bounds refer to the total time elapsed.
+Actions take no time, so a path can visit several states at the same time instant, all of which are considered, in the order that they are visited.
+For example, `F<=5 "done"` is true if a state satisfying `"done"` is reached within 5 time units, even if it is left immediately.
+
+**Rewards.**
+State rewards are rates, as for CTMCs, and transition rewards are as for MDPs.
+The reward formula `F prop` gives the reward accumulated until `prop` is first true, or $\infty$ if it never is.
+It can also have a time bound: for `F<=t prop`, the reward is $\infty$ if `prop` is not true by time $t$.
+
+<a id="uncertain-models"></a>
+## Uncertain models
+
+For [uncertain models](../ModelTypes/UncertainModels.md) (here, IDTMCs and IMDPs), properties also quantify over the possible transition probabilities.
+
+**Resolving uncertainty.**
+The intervals of an [IDTMC or IMDP](PRISMModelSemantics.md#uncertain-models) define a set of possible distributions over successor states,
+which we write as $\mathcal{U}(s)$ for each state $s$ of an IDTMC, and $\mathcal{U}(s,a)$ for each state $s$ and action $a$ of an IMDP.
+PRISM's model checking algorithms consider either the worst-case (robust) or best-case (optimistic)
+scenario for the property being checked.
+
+The transition probabilities (successor state distributions) are assumed to be chosen by an adversary, often called **nature**.
+A **nature strategy** $\tau$ is a function that, for a finite path ending in state $s$
+(and, for an IMDP, the action $a$ chosen by the strategy $\sigma$),
+selects a distribution from $\mathcal{U}(s)$ (or $\mathcal{U}(s,a)$). We write $\mathcal{T}$ for the set of all nature strategies.
+The distribution for each state and action is chosen independently of the others,
+and can be different each time that the state is visited.
+These are called $(s,a)$-**rectangularity** and **dynamic uncertainty**, respectively [[SBB+24](References.md#SBB+24)].
+
+Under a nature strategy $\tau$, an IDTMC is fully probabilistic, as is an IMDP under both a strategy $\sigma$ and a nature strategy $\tau$.
+We write $\mathrm{Pr}^\tau_s$ and $\mathrm{Pr}^{\sigma,\tau}_s$ for the resulting probability measures,
+and $\mathbb{E}^\tau_s$ and $\mathbb{E}^{\sigma,\tau}_s$ for expected values.
+Path formulas and reward formulas are defined for each path as for a DTMC or MDP.
+
+**IDTMCs.**
+The `P` operator is defined as follows:
+
+| Property | Value in state $s$ |
+|---|---|
+| `Pmin=? [ path ]` | $\inf_{\tau\in\mathcal{T}}\mathrm{Pr}^\tau_s(\mathtt{path})$ |
+| `Pmax=? [ path ]` | $\sup_{\tau\in\mathcal{T}}\mathrm{Pr}^\tau_s(\mathtt{path})$ |
+| `P~p [ path ]` | true if $\mathrm{Pr}^\tau_s(\mathtt{path})\sim p$ for all $\tau\in\mathcal{T}$ |
+
+**IMDPs.**
+There are two quantifications: first over the strategies $\Sigma$ and then over the nature strategies $\mathcal{T}$.
+A **robust** property assumes that nature behaves in the worst way for the strategy (e.g., `Pmaxmin=?`),
+while an **optimistic** property assumes that it behaves in the best way (e.g., `Pminmin=?`).
+
+| Property | Value in state $s$ |
+|---|---|
+| `Pminmin=? [ path ]` | $\inf_{\sigma\in\Sigma}\inf_{\tau\in\mathcal{T}}\mathrm{Pr}^{\sigma,\tau}_s(\mathtt{path})$ |
+| `Pminmax=? [ path ]` | $\inf_{\sigma\in\Sigma}\sup_{\tau\in\mathcal{T}}\mathrm{Pr}^{\sigma,\tau}_s(\mathtt{path})$ |
+| `Pmaxmin=? [ path ]` | $\sup_{\sigma\in\Sigma}\inf_{\tau\in\mathcal{T}}\mathrm{Pr}^{\sigma,\tau}_s(\mathtt{path})$ |
+| `Pmaxmax=? [ path ]` | $\sup_{\sigma\in\Sigma}\sup_{\tau\in\mathcal{T}}\mathrm{Pr}^{\sigma,\tau}_s(\mathtt{path})$ |
+| `P~p [ path ]` | true if $\mathrm{Pr}^{\sigma,\tau}_s(\mathtt{path})\sim p$ for all $\sigma\in\Sigma$ and $\tau\in\mathcal{T}$ |
+
+So `Pmaxmin=?` is the best probability that a strategy can guarantee, whatever the transition probabilities are.
+`Pmin=?` means the same as `Pminmin=?`, and `Pmax=?` the same as `Pmaxmax=?`.
+A bound must hold for every strategy and every nature strategy,
+so `P>=p [ path ]` compares `p` with the value of `Pminmin=? [ path ]`, and `P<=p [ path ]` with that of `Pmaxmax=? [ path ]`.
+
+**Other operators.**
+The `R` operator is defined in the same way, using $\mathbb{E}^\tau_s(X)$ or $\mathbb{E}^{\sigma,\tau}_s(X)$,
+where $X(\pi)$ is as for a [DTMC or MDP](#discrete-time).
+For example, the value of `Rminmax=? [ rewardprop ]` for an IMDP is $\inf_{\sigma\in\Sigma}\sup_{\tau\in\mathcal{T}}\mathbb{E}^{\sigma,\tau}_s(X)$.
+For `A` and `E`, the paths of the model are those in which each transition has a positive probability
+in some distribution of $\mathcal{U}(s)$ or $\mathcal{U}(s,a)$.
