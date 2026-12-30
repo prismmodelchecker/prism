@@ -1,0 +1,20 @@
+// Multi-objective LTL where end components need to be recomputed for an objective: the whole model
+// is one end component, containing smaller ones for the individual objectives. In particular,
+// alternating between x=0 and x=2 gives G F "b" and F G !"a", and between x=0 and x=1 gives
+// G F "a" and F G !"b". The model states change along the transitions of these end components,
+// not just the automaton states.
+
+mdp
+
+module M
+	x : [0..2] init 0;
+	[] x=0 -> (x'=1);
+	[] x=0 -> (x'=2);
+	[] x=1 -> 0.25:(x'=1)+0.75:(x'=0);
+	[] x=1 -> 0.25:(x'=2)+0.75:(x'=0);
+	[] x=1 -> 0.25:(x'=1)+0.75:(x'=2);
+	[] x=2 -> (x'=0);
+endmodule
+
+label "a" = x=1;
+label "b" = x=2;

@@ -1,0 +1,13 @@
+// Alternate between x=0 and x=2, avoiding a
+// RESULT: 1
+Pmax=? [ (G F "a") => (G F ("b" & (X "b"))) ];
+
+// RESULT: 0
+Pmin=? [ (G F "a") & (F G !("b" & (X "b"))) ];
+
+// RESULT: 1
+Pmax=? [ (G F "a") => (G F "b") ];
+
+// Alternate between x=0 and x=1 (a, but not b, infinitely often)
+// RESULT: 0
+Pmin=? [ (G F "a") => (G F "b") ];

@@ -1218,7 +1218,7 @@ public class LTLModelChecker extends PrismComponent
 						JDD.Ref(model.getTrans01());
 						JDD.Ref(candidateStates);
 						JDDNode newcandidateStates = JDD.Apply(JDD.TIMES, model.getTrans01(), candidateStates);
-						candidateStates = JDD.PermuteVariables(candidateStates, draDDRowVars, draDDColVars);
+						candidateStates = JDD.PermuteVariables(candidateStates, model.getAllDDRowVars(), model.getAllDDColVars());
 						newcandidateStates = JDD.Apply(JDD.TIMES, candidateStates, newcandidateStates);
 						newcandidateStates = JDD.ThereExists(newcandidateStates, model.getAllDDColVars());
 						candidateStates = JDD.ThereExists(newcandidateStates, model.getAllDDNondetVars());
@@ -1393,7 +1393,7 @@ public class LTLModelChecker extends PrismComponent
 					JDD.Ref(model.getTrans01());
 					JDD.Ref(candidateStates);
 					JDDNode newcandidateStates = JDD.Apply(JDD.TIMES, model.getTrans01(), candidateStates);
-					candidateStates = JDD.PermuteVariables(candidateStates, draDDRowVars, draDDColVars);
+					candidateStates = JDD.PermuteVariables(candidateStates, model.getAllDDRowVars(), model.getAllDDColVars());
 					newcandidateStates = JDD.Apply(JDD.TIMES, candidateStates, newcandidateStates);
 					newcandidateStates = JDD.ThereExists(newcandidateStates, model.getAllDDColVars());
 					candidateStates = JDD.ThereExists(newcandidateStates, model.getAllDDNondetVars());

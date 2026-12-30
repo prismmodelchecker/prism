@@ -1,0 +1,19 @@
+// Always alternate between x=0 and x=1
+// RESULT: 0
+multi(Pmin=? [ (G F "a") => (G F "b") ], P>=0.5 [ G F "a" ]);
+
+// RESULT: 1
+multi(Pmax=? [ F G !"b" ], P>=0.5 [ F G ("a" | (X "a")) ]);
+
+// The two objectives need different end components
+// RESULT: 1/2
+multi(Pmin=? [ (G F "a") => (G F "b") ], P>=0.5 [ G F "b" ]);
+
+// RESULT: 1/2
+multi(Pmax=? [ F G ("a" | (X "a")) ], P>=0.5 [ F G !"a" ]);
+
+// RESULT: true
+multi(P>=0.5 [ F G ("a" | (X "a")) ], P>=0.4 [ F G !"a" ]);
+
+// RESULT: false
+multi(P>=0.6 [ F G ("a" | (X "a")) ], P>=0.5 [ F G !"a" ]);
