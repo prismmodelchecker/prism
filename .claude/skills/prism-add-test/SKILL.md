@@ -12,6 +12,9 @@ description: >
 
 # Adding a PRISM Regression Test
 
+The page [Testing](../../../doc/developers/Testing.md) of the developer guide describes the test suite, and has
+advice on writing tests: read it first. Run all commands from the `prism/` folder.
+
 A test is three files: a model `<stem>.prism` (or historic aliases `.nm`/`.pm`/`.sm`), a properties file
 `<stem>.prism.props`, and an optional engine-arguments file `<stem>.prism.props.args`. The test runner
 (`prism-auto`) pairs them by name and runs each line in the `.args` file as a
@@ -66,14 +69,14 @@ Include a brief comment at the top explaining what the model demonstrates and
 why it is interesting as a test case (future readers need to understand the
 intent without running it).
 
-Working directory is `prism/`; the file goes in `../prism-tests/<subdir>/`.
+The file goes in `../prism-tests/<subdir>/`.
 
 ---
 
 ## Step 4 — Create the properties file (`<stem>.prism.props`)
 
 Every `// RESULT:` comment must appear on the line immediately before the
-property it annotates. Property formulas must end with a semicolon (`;`).
+property it annotates.
 
 ```
 // RESULT: 0.5
@@ -83,30 +86,15 @@ Pmax=? [ F "done" ];
 Rmin=? [ F "done" ];
 ```
 
-**Common result formats:**
+The forms that a result can take (numbers, fractions, intervals, `Infinity`, errors, values that depend on constants)
+are described in [Testing](../../../doc/developers/Testing.md#result-specification). In addition:
 
-```
-// RESULT: 0.5                          plain numeric
-// RESULT: 1/3                          exact fraction (preferred for exact values)
-// RESULT: true                         boolean
-// RESULT: Infinity                     infinite reward
-// RESULT: [0.432,0.435]               interval (floating-point bounds)
-// RESULT: Error                        any error
-// RESULT: Error:keyword                error whose message contains "keyword"
-// RESULT (N=2): 0.75                   only applies when constant N=2 is set
-// RESULT (exact=true): 1/3            conditional on a -const value from .args
-```
-
-**Key rules:**
-- End every property formula with `;` — the test runner requires it.
-- Use exact fractions (e.g. `5/3`) rather than decimals when the result is
-  mathematically exact — the test runner accepts both, but fractions are
-  preferred style in prism-tests.
-- For iterative numerical methods, a decimal like `10.0` or an interval
-  `[9.999, 10.001]` is fine.
-- `// RESULT: Infinity` (capital I) matches PRISM's literal output string.
-- Multiple `// RESULT (...)` lines for the same property are OR'd — each is
-  checked against the engine configuration's constants/flags.
+- End each property with `;`, for consistency (PRISM doesn't require it).
+- Use an exact fraction (e.g. `5/3`), not a decimal, when the result is known exactly.
+- To expect different results for different engines or switches, use a constant: e.g. declare `const bool exact;` in the
+  model, write `// RESULT (exact=true): ...` and `// RESULT (exact=false): ...`,
+  and set the constant on each line of the `.args` file (`-const exact=true -exact`).
+- Don't write results that depend on which optimal strategy PRISM happens to choose, when there are several.
 
 ---
 
@@ -123,8 +111,8 @@ comments, but first run **without** `-test` to capture the actual values:
             <engine-flags>
 ```
 
-Note the printed results. If you already know the correct values (from a prior
-run in the session, or from mathematical reasoning), skip this step.
+Check the printed results against values worked out independently (e.g. by hand, or with `-exact`) where you can,
+rather than just copying them: otherwise the test may record a wrong answer.
 
 ---
 
@@ -158,6 +146,9 @@ are ignored by the runner).
 Do not use the long forms (`-explicit`, `-sparse`, `-hybrid`, `-mtbdd`) —
 prism-tests convention is the short forms above.
 
+For a test of exporting or importing, with no properties, use an `.auto` file instead of `.props` and `.props.args`:
+see [Testing](../../../doc/developers/Testing.md#the-regression-test-suite).
+
 Decide how many engines the test is *meant* to cover. An LP-specific test only
 needs `-ex -lp`. A general correctness test should cover several engines.
 A bug-fix test should at minimum cover the engine where the bug appeared.
@@ -176,8 +167,8 @@ and reports PASS/FAIL:
 ```
 
 Do this for each line of the `.args` file. Every result should print
-`Testing result: PASS`. If any FAIL, adjust the `// RESULT:` annotations or
-the model/property until all pass.
+`Testing result: PASS` (and there should be at least one). If any FAIL, find out why.
+Correct the test only if the test is wrong: if PRISM is wrong, report it rather than changing the expected result.
 
 Alternatively, use `prism-auto` to run all lines at once (from `prism/`):
 
@@ -195,6 +186,4 @@ Tell the user:
 - Any non-obvious modelling choices (e.g. why a particular state has infinite
   expected reward, why a certain result is exact)
 
-If you're amending an existing commit, stage and amend. If creating a new
-commit, stage only the three test files (plus any source changes) and commit
-with a descriptive message.
+If you have been asked to commit, stage only the test files (plus any source changes they go with).
