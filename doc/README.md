@@ -6,6 +6,12 @@ distributions in the `../manual/` folder, but also from the Markdown itself (not
 So a page should read properly as plain Markdown: there are no build-time includes or template variables,
 and anything the website adds must be invisible on GitHub rather than broken.
 
+`developers/` is the developer guide, published at <https://www.prismmodelchecker.org/developers/>
+(and included in source distributions, but not binary ones). It is a single folder of pages, listed in order under `## Contents`
+in its `README.md`, and follows the same conventions as the manual. It can link to the manual
+(`../manual/...`) and to files in the repository (e.g. `../../prism/etc/scripts/prism-auto`),
+which the website turns into links to GitHub.
+
 ## Layout
 
 - **Sections:** each section of the manual is a folder (`ThePRISMLanguage/`) with a contents page, `README.md`:
