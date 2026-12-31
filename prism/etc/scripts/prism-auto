@@ -1260,13 +1260,15 @@ if options.nailgun:
         restartNailGunServer();
 
 # process benchmarks
+missingFiles = False
 for arg in args:
     if os.path.isdir(arg):
         benchmarkDir(arg)
     elif os.path.isfile(arg):
         benchmarkFile(arg)
     else:
-        print("Error: File/directory " + arg + " does not exist")
+        printColoured('FAILURE', "Error: File/directory " + arg + " does not exist")
+        missingFiles = True
 
 # shutdown
 if options.test and options.testAll and not options.echo:
@@ -1274,4 +1276,4 @@ if options.test and options.testAll and not options.echo:
         # report via the exit code that there were actual failures in test + test-all mode
         closeDown(1)
 
-closeDown(0)
+closeDown(1 if missingFiles else 0)
