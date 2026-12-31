@@ -4,15 +4,25 @@
 	<classpathentry kind="src" path="prism/unit-tests"/>
 	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER"/>
 	<classpathentry kind="con" path="org.eclipse.jdt.junit.JUNIT_CONTAINER/5"/>
-	<classpathentry kind="lib" path="prism/lib/epsgraphics.jar"/>
-	<classpathentry kind="lib" path="prism/lib/jcommon.jar"/>
-	<classpathentry kind="lib" path="prism/lib/jfreechart.jar"/>
-	<classpathentry kind="lib" path="prism/lib/jhoafparser.jar"/>
-	<classpathentry kind="lib" path="prism/lib/colt.jar"/>
-	<classpathentry kind="lib" path="prism/lib/pepa.jar"/>
+	<classpathentry kind="lib" path="prism/lib/bcmail-jdk14-138.jar"/>
+	<classpathentry kind="lib" path="prism/lib/bcprov-jdk14-138.jar"/>
+	<classpathentry kind="lib" path="prism/lib/colt-1.2.0.jar"/>
+	<classpathentry kind="lib" path="prism/lib/commons-compress-1.24.0.jar"/>
+	<classpathentry kind="lib" path="prism/lib/concurrent-1.3.4.jar"/>
+	<classpathentry kind="lib" path="prism/lib/epsgraphics-1.0.0.jar"/>
+	<classpathentry kind="lib" path="prism/lib/error_prone_annotations-2.27.0.jar"/>
+	<classpathentry kind="lib" path="prism/lib/fastutil-8.5.15.jar"/>
+	<classpathentry kind="lib" path="prism/lib/gson-2.11.0.jar"/>
+	<classpathentry kind="lib" path="prism/lib/itext-2.1.5.jar"/>
+	<classpathentry kind="lib" path="prism/lib/jas-2.7.200.jar"/>
+	<classpathentry kind="lib" path="prism/lib/jcommon-1.0.17.jar"/>
+	<classpathentry kind="lib" path="prism/lib/jfreechart-1.0.14.jar"/>
+	<classpathentry kind="lib" path="prism/lib/jhoafparser-1.1.1.jar"/>
+	<classpathentry kind="lib" path="prism/lib/log4j-api-2.24.0.jar"/>
+	<classpathentry kind="lib" path="prism/lib/log4j-core-2.24.0.jar"/>
 	<classpathentry kind="lib" path="prism/lib/lpsolve55j.jar"/>
-	<classpathentry kind="lib" path="prism/lib/jas.jar"/>
-	<classpathentry kind="lib" path="prism/lib/log4j-api.jar"/>
-	<classpathentry kind="lib" path="prism/lib/log4j-core.jar"/>
+	<classpathentry kind="lib" path="prism/lib/pepa.jar"/>
+	<classpathentry kind="lib" path="prism/lib/xml-apis-1.3.04.jar"/>
+	<classpathentry kind="lib" path="prism/lib/xz-1.10.jar"/>
 	<classpathentry kind="output" path="prism/classes"/>
 </classpath>

@@ -8,6 +8,9 @@ To see what changed:
 
 * `git diff lib`
 
+If any jar files are added, removed or renamed (e.g. by a new version), also update the lists of them
+used by Eclipse, in `prism/.classpath` and `.classpath`.
+
 To remove files in `lib` in order to re-run:
 
 * `gradle -p etc/jars cleanLibs`
