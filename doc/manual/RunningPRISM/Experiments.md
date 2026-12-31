@@ -147,7 +147,7 @@ prism cluster.prism cluster.props -prop 4 -const N=4:5,T=0:10:20 -exportresults 
 
 The `matrix` option is also available in normal (non-CSV) mode.
 
-You can also export results in the form of comments, used by PRISM's [regression testing](https://github.com/prismmodelchecker/prism/wiki/Regression-Testing) functionality:
+You can also export results in the form of comments, used by PRISM's [regression testing](https://www.prismmodelchecker.org/developers/Testing/#result-specification) functionality:
 
 ```shell
 prism cluster.prism cluster.props -prop 4 -const N=4:5,T=0:10:20 -exportresults res.txt:comment

@@ -10,4 +10,4 @@ https://www.prismmodelchecker.org/other-downloads/
 
 and here for further details about compilation:
 
-https://github.com/prismmodelchecker/prism/wiki
+https://www.prismmodelchecker.org/developers/Building/#dependencies

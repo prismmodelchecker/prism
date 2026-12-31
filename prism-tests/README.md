@@ -38,4 +38,4 @@ Current test sets are:
 
 See here for more details:
 
-* https://github.com/prismmodelchecker/prism/wiki/Regression-Testing
+* https://www.prismmodelchecker.org/developers/Testing/

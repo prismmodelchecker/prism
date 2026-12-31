@@ -50,7 +50,9 @@ For other PRISM-related information, see the website:
 
 Information for developers is kept here:
 
-  https://github.com/prismmodelchecker/prism/wiki
+  https://www.prismmodelchecker.org/developers/
+
+or, from source code versions, in `doc/developers/`.
 
 ## Licensing
 
