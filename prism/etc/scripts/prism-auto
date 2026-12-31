@@ -439,6 +439,12 @@ def getExpectedOutFilesFromArgs(args):
                 incrementTestStat('WARNING')
     return resultFiles
 
+# Remove characters not wanted in the name of a log file or directory
+# (including "-", except for the minus sign of a number, e.g. in x=-1)
+
+def removeSpecialChars(name):
+    return re.sub(r'(?<![=:, \.])-|-(?![0-9\.])|[^a-zA-Z0-9=_, \.\-]', '', name)
+
 # Create a valid name for a log file based on a list of benchmark arguments
 
 def createLogFileName(args, dir=""):
@@ -446,7 +452,7 @@ def createLogFileName(args, dir=""):
     if len(dir) > 0:
         logFile = re.sub(dir+'/', '', logFile)
     logFile = re.sub(r'/', '_', logFile)
-    logFile = re.sub(r'[^a-zA-Z0-9=_, \.]', '', logFile)
+    logFile = removeSpecialChars(logFile)
     logFile = re.sub(r'[ ]+', '.', logFile)
     logFile = re.sub(r'[\.]+', '.', logFile)
     logFile = re.sub(r'^[\._]+', '', logFile)
@@ -457,7 +463,7 @@ def createLogFileName(args, dir=""):
 def createLogDirName(args):
     logDir = '.'.join(args)
     logDir = re.sub(r'/', '_', logDir)
-    logDir = re.sub(r'[^a-zA-Z0-9=_, \.]', '', logDir)
+    logDir = removeSpecialChars(logDir)
     logDir = re.sub(r'[ ]+', '.', logDir)
     logDir = re.sub(r'[\.]+', '.', logDir)
     logDir = re.sub(r'^[\._]+', '', logDir)
