@@ -1041,22 +1041,18 @@ def benchmarkAutoFile(autoFile):
     dir = os.path.dirname(autoFile)
     if dir == "": dir = "."
     if options.matching:
-        matchingModelFiles = getMatchingModelsInDir(dir, autoFile)
-        if matchingModelFiles:
-            modelFiles = map(lambda file: [file,[]], matchingModelFiles)
-        else:
-            modelFiles = []
+        modelFiles = [(file, []) for file in getMatchingModelsInDir(dir, autoFile)]
     else:
         modelFiles = getModelsInDir(dir)
     logging.debug("Model files: " + str(modelFiles))
-    for modelFile in modelFiles:
+    for (modelFile, modelFileArgs) in modelFiles:
         # Read args for the model
         for modelArgs in getMatchingArgListsForFile(modelFile):
             # Treat auto file like an args file
             for argsList in getArgsListsFromFile(autoFile):
                 # Don't look for properties (corresponds to build mode)
                 for argsa in getMatchingArgListsForFile(autoFile):
-                    benchmark(modelFile, modelArgs + argsList + argsa, dir)
+                    benchmark(modelFile, modelFileArgs + modelArgs + argsList + argsa, dir)
     if not modelFiles:
         # There aren't any (matching) model files, process as "orphaned" auto file
         for argsList in getArgsListsFromFile(autoFile):
