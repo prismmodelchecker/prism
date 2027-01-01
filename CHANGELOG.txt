@@ -5,11 +5,6 @@ Latest changes (up to 6c7eb9f79)
 -----------------------------------------------------------------------------
 
 * Various bugfixes
-  - explicit engine: non-convergence of multi-objective value iteration
-  - sparse/hybrid engines: wrong state used for some filtered multi-objective queries
-  - sparse/hybrid engines: wrong states matched by some min/max/argmin/argmax filters
-  - POMDPs: relative/absolute convergence checks were swapped
-  - <<>> and [[]] operators on MDPs/PTAs: fix <<>> with =?, disallow [[...]] with =?
 
 -----------------------------------------------------------------------------
 Version 4.13 (first released 1/1/2027)
