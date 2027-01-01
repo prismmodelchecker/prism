@@ -654,7 +654,7 @@ and versions with no significant changes are omitted.
 Changes marked **(!)** can affect existing models.
 Older syntax that is still accepted is described under [legacy syntax](#legacy).
 
-### Current codebase
+### Version 4.13
 
 - [Updates](#updates) can be written without brackets: `x'=1 & y'=2`
 - Updates can be nested, combining products (`&`), weighted sums and [conditional updates](../ThePRISMLanguage/ModulesAndCommands.md#conditional-updates): `c ? (x'=1) : (x'=2)`

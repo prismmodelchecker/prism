@@ -30,6 +30,8 @@ Build PRISM first (`make`, from `prism`), since some of these checks run it.
    - Check that new features and changes are documented in the manual (`doc/manual`).
      The website already shows it, since it publishes the manual from `master`.
    - Check that its generated parts are up to date: `python3 doc/update-generated.py --check`.
+   - In the version history of the modelling language (at the end of `doc/manual/Reference/PRISMLanguageSyntax.md`),
+     change the heading `Current codebase`, if there is one, to the new version, e.g. `Version 4.12`.
 3. **Tests**
    - Run the unit tests and the full regression test suite locally: `make unittests tests` (from `prism`).
 4. **Version**
