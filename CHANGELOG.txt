@@ -1,11 +1,12 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to dd141c433)
+Latest changes (up to bdc045c3b)
 -----------------------------------------------------------------------------
 
 * Various bugfixes
   - explicit engine: non-convergence of multi-objective value iteration
+  - <<>> and [[]] operators on MDPs/PTAs: fix <<>> with =?, disallow [[...]] with =?
 
 -----------------------------------------------------------------------------
 Version 4.13 (first released 1/1/2027)
