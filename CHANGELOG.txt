@@ -1,11 +1,12 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to bdc045c3b)
+Latest changes (up to 3c652a6dc)
 -----------------------------------------------------------------------------
 
 * Various bugfixes
   - explicit engine: non-convergence of multi-objective value iteration
+  - sparse/hybrid engines: wrong state used for some filtered multi-objective queries
   - <<>> and [[]] operators on MDPs/PTAs: fix <<>> with =?, disallow [[...]] with =?
 
 -----------------------------------------------------------------------------
