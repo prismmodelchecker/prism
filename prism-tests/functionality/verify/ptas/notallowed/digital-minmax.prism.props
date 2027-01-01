@@ -101,6 +101,9 @@ P>p [ F s=2 & x>=3 ];
 // RESULT: 0.9
 <<>> R{"time"}max=? [ F s=1 | x>=3 ];
 
+// RESULT: Error:only allowed with the <<>> operator
+[[*]] Pmax=? [ F s=2 & x>=3 ];
+
 // Multi-objective queries: for one strategy
 
 // RESULT: true

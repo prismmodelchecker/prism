@@ -468,6 +468,7 @@ with `*` denoting the single player.
 For `<<C>>`, `min` and `max` say what the coalition wants, and any player outside it does the opposite.
 Although rarely used, the empty coalition (`<<>>` or `[[]]`) is allowed and gives the opposite of `*`.
 So, e.g., `<<>> Pmax=?` is the same as `<<*>> Pmin=?`, and `<<>> P~p` is the same as `[[*]] P~p`.
+Numerical queries (`=?`) are not allowed with `[[C]]`.
 
 <a id="filters"></a>
 ## Filters

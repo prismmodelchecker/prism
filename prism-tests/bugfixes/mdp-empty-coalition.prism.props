@@ -55,6 +55,14 @@ Rmax=? [ F "done" ];
 // RESULT: 1/4
 <<>> Pmax=? [ G F "goal" ];
 
+// Numerical queries are not allowed for [[]]
+
+// RESULT: Error:only allowed with the <<>> operator
+[[*]] Pmax=? [ F "goal" ];
+
+// RESULT: Error:only allowed with the <<>> operator
+[[]] Rmin=? [ F "done" ];
+
 // Nested: just s=1 satisfies the inner property
 
 // RESULT: 3/4
