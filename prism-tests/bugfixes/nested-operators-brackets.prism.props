@@ -1,0 +1,62 @@
+// The innermost property is true just in s=2
+
+// RESULT: 1/2
+Pmax=? [ X P>=1 [ X "b" ] ];
+
+// RESULT: 1/2
+Pmax=? [ X P>=1 [ X "b" ]];
+
+// RESULT: 1/2
+Pmax=? [X P>=1 [X "b"]];
+
+// Three operators: the middle one is true in s=0 and s=2
+
+// RESULT: 1/2
+Pmax=? [ X P>=0.5 [ X P>=1 [ X "b" ]]];
+
+// RESULT: true
+P>=0.5 [ X P>=1 [ X "b" ]];
+
+// RESULT: true
+E [ F A [ G "b" ]];
+
+// Strategy operators, which use "[[" and "]]" too
+
+// RESULT: 1/2
+Pmax=? [ X [[*]] P>=1 [ X "b" ]];
+
+// True in s=1 and s=2
+
+// RESULT: 1
+Pmax=? [ X [[]] P>=1 [ X "b" ]];
+
+// RESULT: true
+[[*]] P>=0.5 [ X P>=1 [ X "b" ]];
+
+// The same, straight after an opening bracket or a temporal operator (where "[" can also start a time bound)
+
+// RESULT: 1/2
+Pmax=? [ X [[*]] P>=1 [ X [[*]] P>=1 [ G "b" ]]];
+
+// The property in the outer brackets is true in s=0
+
+// RESULT: true
+P>=1 [[[*]] P>=0.5 [ X P>=1 [ X "b" ]]];
+
+// RESULT: 1
+Pmax=? [ F [[*]] P>=1 [ X "b" ]];
+
+// RESULT: 1/2
+Pmax=? [ F<=1 [[*]] P>=1 [ X "b" ]];
+
+// RESULT: 1/2
+Pmax=? [ F[0,1] [[*]] P>=1 [ X "b" ]];
+
+// RESULT: 1/2
+Pmax=? [ F [0,1] "b" ];
+
+// RESULT: 1
+Pmax=? [ true U [[*]] P>=1 [ X "b" ]];
+
+// RESULT: 1/2
+Pmax=? [ true U[0,1] [[*]] P>=1 [ X "b" ]];

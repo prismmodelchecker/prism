@@ -571,6 +571,22 @@ public class PrismParser
 	}
 
 	/**
+	 * Is the next token the start of a time bound for a temporal operator, e.g. "<=5" or "[0,5]"?
+	 * (not "[[", which starts a strategy operator, e.g. "F [[*]] P>0.5 [ ... ]")
+	 */
+	private static boolean isTimeBoundNext()
+	{
+		switch (getToken(1).kind) {
+		case LE: case LT: case GE: case GT: case EQ:
+			return true;
+		case LBRACKET:
+			return getToken(2).kind != LBRACKET;
+		default:
+			return false;
+		}
+	}
+
+	/**
 	 * Is there a range "[a..b]" after token prev? i.e., is there a ".." inside the brackets,
 	 * not nested in other brackets (an interval "[a,b]" has a "," instead).
 	 */
@@ -844,8 +860,7 @@ TOKEN :
 |	< RPARENTH:		")" >
 |	< LBRACKET: 	"[" >
 |	< RBRACKET:		"]" >
-|	< DLBRACKET: 	"[[" >
-|	< DRBRACKET:	"]]" >
+// (there are no tokens for "[[" and "]]", since they can also be separate brackets, e.g. "P>0.5 [ F P>0.5 [ X a ]]")
 |	< LBRACE:		"{" >
 |	< RBRACE:		"}" >
 |	< EQ:			"=" >
@@ -1250,7 +1265,8 @@ Expression Weight(boolean prop, boolean pathprop) :
 }
 {
 	{ saved = saveUpdateContext(); inUpdate = false; stopAtPlus = false; }
-	( w = Expression(prop, pathprop) | w = ExpressionInterval(prop, pathprop) )
+	// (a "[" is always an interval here: a strategy operator [[...]] cannot be a weight)
+	( LOOKAHEAD(<LBRACKET>) w = ExpressionInterval(prop, pathprop) | w = Expression(prop, pathprop) )
 	{ restoreUpdateContext(saved); return w; }
 }
 
@@ -1516,7 +1532,8 @@ RewardStruct RewardStruct() :
 	// (which would not be allowed to appear here anyway)
 	( LOOKAHEAD(<DQUOTE>) <DQUOTE> name = Identifier() <DQUOTE> { rs.setName(name); } )?
 	// Reward structure items
-	( { begin2 = getToken(1); s = null; } ( <LBRACKET> { s = ""; } ( s=Identifier() )? <RBRACKET> )?
+	// (a "[" always starts an action; lookahead just stops JavaCC warning about strategy operators [[...]])
+	( { begin2 = getToken(1); s = null; } ( LOOKAHEAD(1) <LBRACKET> { s = ""; } ( s=Identifier() )? <RBRACKET> )?
 	guard = Expression(false, false) <COLON> value = ExpressionOrDistribution(false, false) <SEMICOLON>
 	{ rsi = new RewardStructItem(s, guard, value); rsi.setPosition(begin2, getToken(0)); rs.addItem(rsi); } )*
 	<ENDREWARDS>
@@ -1770,7 +1787,7 @@ Expression ExpressionTemporalBinary(boolean prop, boolean pathprop) :
 		( <U> { exprTemp.setOperator(ExpressionTemporal.P_U); }
 		| <W> { exprTemp.setOperator(ExpressionTemporal.P_W); }
 		| <R> { exprTemp.setOperator(ExpressionTemporal.P_R); } )
-		( TimeBound(exprTemp) )?
+		( LOOKAHEAD({ isTimeBoundNext() }) TimeBound(exprTemp) )?
 		// Binary temporal operators are right associative: "a U b U c" = "a U (b U c)"
 		expr = ExpressionTemporalBinary(prop, pathprop)
 		{ exprTemp.setOperand2(expr); exprTemp.setPosition(begin, getToken(0)); ret = exprTemp; }
@@ -1808,7 +1825,7 @@ Expression ExpressionTemporalUnaryOp(boolean prop, boolean pathprop) :
 	( <X> { exprTemp.setOperator(ExpressionTemporal.P_X); }
 	| <F> { exprTemp.setOperator(ExpressionTemporal.P_F); }
 	| <G> { exprTemp.setOperator(ExpressionTemporal.P_G); } )
-	( TimeBound(exprTemp) )?
+	( LOOKAHEAD({ isTimeBoundNext() }) TimeBound(exprTemp) )?
 	expr = ExpressionTemporalUnary(prop, pathprop)
 	{ exprTemp.setOperand2(expr); exprTemp.setPosition(begin, getToken(0)); return exprTemp; }
 }
@@ -2609,7 +2626,7 @@ Expression ExpressionStrategy(boolean prop, boolean pathprop) :
 	(
 	// <<...>> or [[...]]
 	(( begin = <DLT> { ret = new ExpressionStrategy(true); } ExpressionStrategyCoalition(ret) <DGT> )
-	| (begin = <DLBRACKET> { ret = new ExpressionStrategy(false); } ExpressionStrategyCoalition(ret) <DRBRACKET> ))
+	| (begin = <LBRACKET> <LBRACKET> { ret = new ExpressionStrategy(false); } ExpressionStrategyCoalition(ret) <RBRACKET> <RBRACKET> ))
 	// Child expression
 	(
 	( expr = ExpressionProb(prop, pathprop) | expr = ExpressionReward(prop, pathprop) )

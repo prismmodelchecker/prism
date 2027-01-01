@@ -8,7 +8,8 @@ model-type ::= 'dtmc' | 'mdp' | 'ctmc' | 'pta' | 'pomdp' | 'popta'
 formula-def ::= 'formula' ident '=' or-distribution ';'
 or-distribution ::= weighted-sum | expr
 weighted-sum ::= weight ':' plus-minus ( '+' weight ':' plus-minus )*
-weight ::= expr | interval
+weight ::= interval | expr
+interval ::= '[' expr ',' expr ']'
 expr ::= implies ( '?' implies ':' expr )?
 implies ::= implies '=>' implies
           | implies '<=>' implies
@@ -31,7 +32,6 @@ range ::= '[' expr '..' expr ']'
 min-max-call ::= ( 'min' | 'max' ) '(' args ')'
 parenth ::= '(' parenth-element ( ',' parenth-element )* ')'
 parenth-element ::= weighted-sum | expr
-interval ::= '[' expr ',' expr ']'
 label-def ::= 'label' '"' ident '"' '=' or-distribution ';'
 constant-def ::= 'const' ( 'int' | 'double' | 'bool' )? ident ( '=' or-distribution )? ';'
 global-decl ::= 'global' var-decl
@@ -63,7 +63,8 @@ system-atomic ::= ident | '"' ident '"' | '(' sys ')'
 properties-file ::= ( property ';'+ | label-def | constant-def )*
 property ::= ( '"' ident '"' ':' )? ( weighted-sum-prop | prop )
 weighted-sum-prop ::= weight-prop ':' plus-minus-prop ( '+' weight-prop ':' plus-minus-prop )*
-weight-prop ::= prop | interval-prop
+weight-prop ::= interval-prop | prop
+interval-prop ::= '[' prop ',' prop ']'
 prop ::= prop '?' prop ':' prop
        | prop '=>' prop
        | prop '<=>' prop
@@ -147,7 +148,7 @@ func-arg-path ::= range-path | or-distribution-path
 range-path ::= '[' path '..' path ']'
 or-distribution-path ::= weighted-sum-path | path
 weighted-sum-path ::= weight-path ':' plus-minus-path ( '+' weight-path ':' plus-minus-path )*
-weight-path ::= path | interval-path
+weight-path ::= interval-path | path
 interval-path ::= '[' path ',' path ']'
 min-max-call-path ::= ( 'min' | 'max' ) '(' args-path ')'
 parenth-path ::= '(' parenth-element-path ( ',' parenth-element-path )* ')'
@@ -165,14 +166,13 @@ reward-path ::= s-operator-path
 temporal-options ::= '{' 'discount' '=' expr '}'
 e-operator ::= 'E' '[' path ']'
 a-operator ::= 'A' '[' path ']'
-strategy-operator-path ::= ( '<<' strategy-coalition '>>' | '[[' strategy-coalition ']]' ) ( p-operator | r-operator | parenth-path )
+strategy-operator-path ::= ( '<<' strategy-coalition '>>' | '[' '[' strategy-coalition ']' ']' ) ( p-operator | r-operator | parenth-path )
 strategy-coalition ::= '*' | ( ( int | ident ) ( ',' ( int | ident ) )* )?
 label ::= '"' ( ident | 'init' ) '"'
 filter-function-path ::= 'filter' '(' ( 'min' | 'max' | '+' | '&' | '|' | ident ) ',' or-distribution-path ( ',' or-distribution-path )? ')'
 s-operator-prop ::= 'S' ( '(' ident ')' )? ( ( '>' | '<' | '>=' | '<=' ) expr | '=' '?' ) '[' prop old-filter? ']'
-strategy-operator-prop ::= ( '<<' strategy-coalition '>>' | '[[' strategy-coalition ']]' ) ( p-operator | r-operator | parenth-prop )
+strategy-operator-prop ::= ( '<<' strategy-coalition '>>' | '[' '[' strategy-coalition ']' ']' ) ( p-operator | r-operator | parenth-prop )
 filter-function-prop ::= 'filter' '(' ( 'min' | 'max' | '+' | '&' | '|' | ident ) ',' or-distribution-prop ( ',' or-distribution-prop )? ')'
-interval-prop ::= '[' prop ',' prop ']'
 ```
 
 Precedence in `prop`, from loosest to tightest:

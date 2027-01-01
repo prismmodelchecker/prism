@@ -175,59 +175,55 @@ public interface PrismParserConstants {
   /** RegularExpression Id. */
   int RBRACKET = 82;
   /** RegularExpression Id. */
-  int DLBRACKET = 83;
+  int LBRACE = 83;
   /** RegularExpression Id. */
-  int DRBRACKET = 84;
+  int RBRACE = 84;
   /** RegularExpression Id. */
-  int LBRACE = 85;
+  int EQ = 85;
   /** RegularExpression Id. */
-  int RBRACE = 86;
+  int NE = 86;
   /** RegularExpression Id. */
-  int EQ = 87;
+  int LT = 87;
   /** RegularExpression Id. */
-  int NE = 88;
+  int GT = 88;
   /** RegularExpression Id. */
-  int LT = 89;
+  int DLT = 89;
   /** RegularExpression Id. */
-  int GT = 90;
+  int DGT = 90;
   /** RegularExpression Id. */
-  int DLT = 91;
+  int LE = 91;
   /** RegularExpression Id. */
-  int DGT = 92;
+  int GE = 92;
   /** RegularExpression Id. */
-  int LE = 93;
+  int PLUS = 93;
   /** RegularExpression Id. */
-  int GE = 94;
+  int MINUS = 94;
   /** RegularExpression Id. */
-  int PLUS = 95;
+  int TIMES = 95;
   /** RegularExpression Id. */
-  int MINUS = 96;
+  int DIVIDE = 96;
   /** RegularExpression Id. */
-  int TIMES = 97;
+  int POWER = 97;
   /** RegularExpression Id. */
-  int DIVIDE = 98;
+  int PRIME = 98;
   /** RegularExpression Id. */
-  int POWER = 99;
+  int RENAME = 99;
   /** RegularExpression Id. */
-  int PRIME = 100;
+  int QMARK = 100;
   /** RegularExpression Id. */
-  int RENAME = 101;
+  int DQUOTE = 101;
   /** RegularExpression Id. */
-  int QMARK = 102;
+  int REG_INT = 102;
   /** RegularExpression Id. */
-  int DQUOTE = 103;
+  int REG_DOUBLE = 103;
   /** RegularExpression Id. */
-  int REG_INT = 104;
+  int REG_IDENTPRIME = 104;
   /** RegularExpression Id. */
-  int REG_DOUBLE = 105;
+  int REG_IDENT = 105;
   /** RegularExpression Id. */
-  int REG_IDENTPRIME = 106;
+  int PREPROC = 106;
   /** RegularExpression Id. */
-  int REG_IDENT = 107;
-  /** RegularExpression Id. */
-  int PREPROC = 108;
-  /** RegularExpression Id. */
-  int LEXICAL_ERROR = 109;
+  int LEXICAL_ERROR = 107;
 
   /** Lexical state. */
   int DEFAULT = 0;
@@ -317,8 +313,6 @@ public interface PrismParserConstants {
     "\")\"",
     "\"[\"",
     "\"]\"",
-    "\"[[\"",
-    "\"]]\"",
     "\"{\"",
     "\"}\"",
     "\"=\"",
