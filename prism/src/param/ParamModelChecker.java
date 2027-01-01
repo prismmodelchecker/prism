@@ -716,7 +716,7 @@ final public class ParamModelChecker extends PrismComponent
 				mainLog.print("\nSatisfying states");
 				mainLog.println(filterTrue ? ":" : " that are also in filter " + filter + ":");
 			} else {
-				mainLog.println("\nResults (non-zero only) for filter " + filter + ":");
+				mainLog.println("\nResults (" + (op == FilterOperator.PRINT ? "non-zero only" : "including zeros") + ") for filter " + filter + ":");
 			}
 
 			vals.printFiltered(mainLog, mode, expr.getType(), bsFilter,
