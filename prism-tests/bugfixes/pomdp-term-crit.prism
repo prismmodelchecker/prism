@@ -1,0 +1,19 @@
+// Small values (0.0002), for which the convergence check matters.
+// The checks for relative and absolute error used to be swapped for POMDPs,
+// so, by default (relative), value iteration for the outer bound stopped
+// when the absolute error was below 1e-6, and the result was not accurate.
+
+pomdp
+
+observables o endobservables
+
+module m
+	s:[0..1] init 0;
+	o:[0..2] init 0;
+	[] o=0 -> 0.5:(s'=1-s) + 0.0001:(o'=1) + 0.4999:(o'=2);
+	[] o>0 -> true;
+endmodule
+
+rewards "r"
+	o=0 : 0.0001;
+endrewards
