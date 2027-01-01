@@ -11,6 +11,11 @@ Below, we describe:
 - [Transition rewards (.trew) files](#trew)
 - [State (.sta) files](#sta)
 
+and the formats used to export information about the states of a model:
+
+- [Vectors of values for states](#vectors)
+- [Strongly connected components and end components](#components)
+
 The examples are exported from four small PRISM models, which are shown, with diagrams, in the last section, [Source PRISM files](#source).
 
 <a id="pexp"></a>
@@ -398,6 +403,109 @@ For the example PRISM model [poll2.prism](#poll2), the states file looks like:
 9:(2,0,1,1)
 10:(2,1,0,1)
 11:(2,1,1,1)
+```
+
+<a id="vectors"></a>
+## Vectors of values for states
+
+PRISM can also export a vector of values, one for each state of a model:
+[steady-state or transient probabilities](../RunningPRISM/ComputingSteady-stateAndTransientProbabilities.md) (`-exportsteadystate` and `-exporttransient`)
+or the [results of model checking](../RunningPRISM/Experiments.md) for all states (`-exportvector`).
+The formats are the same for all of these, and there is no fixed file extension.
+
+By default, a file contains just the values, one on each line, in order of the (indices of the) states.
+For example, the transient probabilities for [dtmc.prism](#dtmc) at time 2 (`-tr 2 -exporttransient dtmc.txt`) are:
+
+```text
+0.25
+0.0
+0.125
+0.5
+0.125
+0.0
+```
+
+[Options](../RunningPRISM/ComputingSteady-stateAndTransientProbabilities.md#export-options) for the switches change what is shown.
+With `indices`, each line is of the form `i=x`, where `i` is the index of the state (starting from 0) and `x` is the value.
+With `states`, it is `(x1,...,xn)=x`, where `x1,...,xn` are the values of each variable in the state, like in a [states file](#sta).
+With `indices` and `states`, it is `i:(x1,...,xn)=x`:
+
+```text
+0:(0)=0.25
+1:(1)=0.0
+2:(2)=0.125
+3:(3)=0.5
+4:(4)=0.125
+5:(5)=0.0
+```
+
+With `zeros=false`, states whose value is zero (or false) are omitted:
+
+```text
+0=0.25
+2=0.125
+3=0.5
+4=0.125
+```
+
+Values can also be integers or Booleans (`true` or `false`), when exporting results of model checking.
+For Booleans, `zeros=false` shows just the states for which the value is true, e.g., `3:(3)`, without the value.
+
+What is shown by default depends on whether you export to a file, or to the screen or log:
+
+| Option | File | Screen/log |
+| --- | --- | --- |
+| `zeros` | `true` | `false` |
+| `indices` | `false` (but `true` with `zeros=false`) | `true` |
+| `states` | `false` | `true` |
+| `precision` | in full | in full |
+
+The exception is transient probabilities computed using [fast adaptive uniformisation](../ConfiguringPRISM/SolutionMethodsAndOptions.md#fau),
+which does not construct the whole model: states are always shown by default, and their indices are not available.
+
+<a id="components"></a>
+## Strongly connected components and end components
+
+The [(bottom) strongly connected components](../RunningPRISM/ImportingAndExportingModels.md#scc) (SCCs or BSCCs) of a model,
+or the maximal end components (MECs) of an MDP, are exported as a list of the states in each one.
+The first line lists the names of all the variables in the model. Then, each component has a header, with its number and the total number of components,
+followed by one line for each state, of the form `i:(x1,...,xn)`, as in a [states file](#sta).
+
+For example, the SCCs of [dtmc.prism](#dtmc) (`-exportsccs`) are:
+
+```text
+Variables: (s)
+
+SCC 1/4:
+0:(0)
+1:(1)
+
+SCC 2/4:
+2:(2)
+5:(5)
+
+SCC 3/4:
+3:(3)
+
+SCC 4/4:
+4:(4)
+```
+
+The components can be in any order (this may differ between PRISM's [computation engines](../ConfiguringPRISM/ComputationEngines.md)).
+SCCs that are trivial, i.e., a single state with no transition to itself, are not included.
+
+The default is the same for files and for the screen. [Options](../RunningPRISM/ImportingAndExportingModels.md#scc) for the switches
+can omit the indices of states (`indices=false`), the values of variables (`states=false`) or the headers (`headers=false`).
+Without headers, components are still separated by a blank line.
+For example, the MECs of [mdp.prism](#mdp), exported with `-exportmecs mecs.txt:states=false,headers=false`, are:
+
+```text
+3
+
+2
+
+0
+1
 ```
 
 <a id="source"></a>

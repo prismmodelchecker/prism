@@ -48,7 +48,7 @@ The options are:
 
 The [`-exportmatlab`](../Reference/CommandLineSwitches.md#exportmatlab) switch selects Matlab format for all exports.
 
-See "[Explicit model files](../Reference/ExplicitModelFiles.md#vectors)" for details of the formats, with examples.
+See "[Explicit model files](../Reference/ExplicitModelFiles.md#vectors)" for details of the plain text formats, with examples.
 
 ## Initial probability distributions
 

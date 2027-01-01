@@ -227,6 +227,8 @@ The options are:
 
 The [`-exportmatlab`](../Reference/CommandLineSwitches.md#exportmatlab) switch selects Matlab format for all exports.
 
+See "[Explicit model files](../Reference/ExplicitModelFiles.md#components)" for details of the plain text formats, with examples.
+
 <a id="importing"></a>
 ## Importing models
 
