@@ -14,3 +14,11 @@ filter(forall, filter(argmin, P=? [ F s=1 ], true) <=> s=2);
 
 // RESULT: true
 filter(forall, filter(argmax, P=? [ F s=1 ], s!=1) <=> s=0);
+
+// Values that differ only in their sign (1 and -1) are not close
+
+// RESULT: true
+filter(forall, filter(argmax, 2*P=? [ F s=1 ]-1, true) <=> s=1);
+
+// RESULT: true
+filter(forall, filter(argmin, 2*P=? [ F s=1 ]-1, true) <=> s=2);

@@ -639,13 +639,11 @@ EXPORT bool doubles_are_close_rel(double d1, double d2, double epsilon)
 		return false;
 	}
 	// Compute/check error
-	d1 = fabs(d1);
-	d2 = fabs(d2);
 	if (d2 == 0) {
 		   // If both are zero, error is 0; otherwise +inf
 		   return (d1 == 0);
 	}
-	return (fabs(d1 - d2) / d1 <= epsilon);
+	return (fabs((d1 - d2) / d1) <= epsilon);
 }
 
 //------------------------------------------------------------------------------
