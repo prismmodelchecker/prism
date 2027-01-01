@@ -1,7 +1,7 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to a96522909)
+Version 4.13 (first released 1/1/2027)
 -----------------------------------------------------------------------------
 
 * New syntax for updates in the PRISM modelling language
