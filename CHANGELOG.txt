@@ -1,7 +1,7 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to bc93fd2f2)
+Latest changes (up to a96522909)
 -----------------------------------------------------------------------------
 
 * New syntax for updates in the PRISM modelling language
@@ -78,6 +78,7 @@ Latest changes (up to bc93fd2f2)
   - API: exception, not exit, if the native library cannot be loaded
   - new AST classes for updates (Updates, Update, UpdateElement removed)
   - EBNF grammar generated from parser, checked in CI
+  - developer guide added to the source repository (doc/developers)
   - separate macOS CI job
 
 -----------------------------------------------------------------------------
