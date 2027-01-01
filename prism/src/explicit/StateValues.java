@@ -642,6 +642,14 @@ public class StateValues implements StateVector, Iterable<Object>
 			if (!hasIndices && count < size) {
 				throw new PrismException("Too few values in file \"" + file + "\" (" + count + ", not " + size + ")");
 			}
+			// If indices were given, values can be omitted for some states: these are zero (or false)
+			if (!(type instanceof TypeBool)) {
+				for (int i = 0; i < size; i++) {
+					if (valuesO[i] == null) {
+						setValue(i, type.defaultValue());
+					}
+				}
+			}
 		} catch (IOException e) {
 			throw new PrismException("File I/O error reading from \"" + file + "\"");
 		} catch (NumberFormatException e) {

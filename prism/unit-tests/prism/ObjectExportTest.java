@@ -322,8 +322,15 @@ public class ObjectExportTest
 		checkProbs("p0.txt", true, 1, 0, 0, 0, 0, 0, 0);
 		checkProbs("p1.txt", true, 0, 0.5, 0, 0.25, 0, 0, 0.25);
 		checkProbs("p3.txt", true, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
-		// An initial distribution from a file (with or without indices)
+		// An initial distribution from a file (with or without indices, and maybe just non-zero values)
 		File init = dir.resolve("p1.txt").toFile();
+		File initIndices = dir.resolve("i.txt").toFile();
+		for (boolean nonZero : new boolean[] { false, true }) {
+			prism.exportTransientProbabilities(1, initIndices, new StateExportOptions().setShowIndices(true).setNonZeroOnly(nonZero), null);
+			assertEquals(nonZero ? 3 : 7, Files.readAllLines(initIndices.toPath()).size());
+			prism.exportTransientProbabilities(2, file, options, initIndices);
+			checkProbs("p.txt", false, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
+		}
 		prism.exportTransientProbabilities(2, file, options, init);
 		checkProbs("p.txt", false, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
 		prism.exportTransientProbabilities("0:2", dir.resolve("q.txt").toFile(), options, init);
