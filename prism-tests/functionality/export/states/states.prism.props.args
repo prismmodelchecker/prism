@@ -1,0 +1,2 @@
+-exportvector states.prism.vector.txt:states,indices,zeros=false
+-exportvector states.prism.vector.m:format=matlab,zeros=false

@@ -1,0 +1,6 @@
+-exportsccs states.prism.sccs.txt -exportbsccs states.prism.bsccs.txt:states=false,headers=false
+-exportsccs states.prism.sccs.m:matlab -exportbsccs states.prism.bsccs.m:format=matlab,headers=false
+-exportsteadystate states.prism.ss.txt:precision=3 -power
+-exportsteadystate states.prism.ss.m:matlab,zeros=false,precision=3 -power
+-exportsteadystate states.prism.ss.all.txt:states,indices,precision=3 -power
+-tr 1 -exporttransient states.prism.tr.nonzero.txt:zeros=false,states,indices=false

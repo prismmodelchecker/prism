@@ -65,6 +65,16 @@ public class StateExportOptions implements Cloneable
 	 */
 	private Optional<Long> limit = Optional.empty();
 
+	/**
+	 * For vectors, the precision of floating point values (number of significant figures)
+	 */
+	private Optional<Integer> precision = Optional.empty();
+
+	/**
+	 * For several sets of states (e.g. SCCs), whether to print headers (names of variables, and of each set)
+	 */
+	private Optional<Boolean> printHeaders = Optional.empty();
+
 	// Constructors
 
 	/**
@@ -130,6 +140,25 @@ public class StateExportOptions implements Cloneable
 	}
 
 	/**
+	 * Set the precision of floating point values (number of significant figures). Only used for vectors.
+	 */
+	public StateExportOptions setPrecision(int precision)
+	{
+		this.precision = Optional.of(precision);
+		return this;
+	}
+
+	/**
+	 * Set whether to print headers (names of variables, and of each set).
+	 * Only used for several sets of states, e.g. SCCs.
+	 */
+	public StateExportOptions setPrintHeaders(boolean printHeaders)
+	{
+		this.printHeaders = Optional.of(printHeaders);
+		return this;
+	}
+
+	/**
 	 * Apply any options that have been set in another {@link StateExportOptions} to this one.
 	 */
 	public StateExportOptions apply(StateExportOptions other)
@@ -139,6 +168,8 @@ public class StateExportOptions implements Cloneable
 		other.showIndices.ifPresent(this::setShowIndices);
 		other.nonZeroOnly.ifPresent(this::setNonZeroOnly);
 		other.limit.ifPresent(this::setLimit);
+		other.precision.ifPresent(this::setPrecision);
+		other.printHeaders.ifPresent(this::setPrintHeaders);
 		return this;
 	}
 
@@ -182,6 +213,31 @@ public class StateExportOptions implements Cloneable
 	public long getLimit()
 	{
 		return limit.orElse(Long.MAX_VALUE);
+	}
+
+	/**
+	 * Get the precision of floating point values (number of significant figures).
+	 * By default, this is empty: they are shown in full, i.e. as many as are needed to tell values apart.
+	 */
+	public Optional<Integer> getPrecision()
+	{
+		return precision;
+	}
+
+	/**
+	 * For several sets of states, whether to print headers (true by default).
+	 */
+	public boolean getPrintHeaders()
+	{
+		return printHeaders.orElse(true);
+	}
+
+	/**
+	 * Have any options been set that are only used for plain text (whether to show states or indices)?
+	 */
+	public boolean hasPlainTextOnlyOptions()
+	{
+		return showStates.isPresent() || showIndices.isPresent();
 	}
 
 	/**

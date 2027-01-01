@@ -26,6 +26,8 @@
 
 package prism;
 
+import java.util.Optional;
+
 import io.ModelExportFormat;
 import io.StateExportOptions;
 import parser.VarList;
@@ -58,6 +60,9 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 
 	/** Maximum number of state/value pairs to print */
 	private long limit = Long.MAX_VALUE;
+
+	/** Precision of floating point values (shown in full if not present) */
+	private Optional<Integer> precision = Optional.empty();
 
 	/** Number of state/value pairs printed so far */
 	private long count = 0;
@@ -95,6 +100,7 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 	{
 		this(outputLog, varList, type, exportOptions.getNonZeroOnly(), exportOptions.getFormat() == ModelExportFormat.MATLAB, exportOptions.getShowStates(), exportOptions.getShowIndices());
 		this.limit = exportOptions.getLimit();
+		this.precision = exportOptions.getPrecision();
 	}
 
 	@Override
@@ -148,8 +154,8 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 			}
 			outputLog.print(")");
 		}
-		// (for Booleans, if only printing those that are true, there is no need for the value)
-		if (!(printSparse && type instanceof TypeBool)) {
+		// (for Booleans, if only printing those that are true, there is no need for the value, if anything else is shown)
+		if (!(printSparse && type instanceof TypeBool && (printIndices || printStates))) {
 			if (printIndices || printStates) {
 				outputLog.print("=");
 			}
@@ -168,6 +174,8 @@ public class StateAndValuePrinter implements StateAndValueConsumer
 			outputLog.print((int) value);
 		} else if (type instanceof TypeBool) {
 			outputLog.print(value > 0);
+		} else if (precision.isPresent()) {
+			outputLog.print(PrismUtils.formatDouble(precision.get(), value));
 		} else {
 			outputLog.print(value);
 		}

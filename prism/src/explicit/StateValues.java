@@ -53,6 +53,7 @@ import prism.PrismException;
 import prism.PrismLangException;
 import prism.PrismLog;
 import prism.PrismNotSupportedException;
+import prism.PrismUtils;
 import prism.ResultTesting;
 import prism.StateVector;
 
@@ -886,7 +887,7 @@ public class StateValues implements StateVector, Iterable<Object>
 	 */
 	public void print(PrismLog log)
 	{
-		doPrinting(log, Long.MAX_VALUE, null, true, false, true, true);
+		doPrinting(log, null, new StateExportOptions().setNonZeroOnly(true));
 	}
 
 	/**
@@ -894,14 +895,14 @@ public class StateValues implements StateVector, Iterable<Object>
 	 */
 	public void print(PrismLog log, int limit)
 	{
-		doPrinting(log, limit, null, true, false, true, true);
+		doPrinting(log, null, new StateExportOptions().setNonZeroOnly(true).setLimit(limit));
 	}
 
 	@Override
 	public void print(PrismLog log, StateExportOptions exportOptions) throws PrismNotSupportedException
 	{
 		exportOptions.checkFormatSupported("vector");
-		doPrinting(log, exportOptions.getLimit(), null, exportOptions.getNonZeroOnly(), exportOptions.getFormat() == ModelExportFormat.MATLAB, exportOptions.getShowStates(), exportOptions.getShowIndices());
+		doPrinting(log, null, exportOptions);
 	}
 
 	/**
@@ -911,7 +912,7 @@ public class StateValues implements StateVector, Iterable<Object>
 	 */
 	public void printFiltered(PrismLog log, BitSet filter)
 	{
-		doPrinting(log, Long.MAX_VALUE, filter, true, false, true, true);
+		doPrinting(log, filter, new StateExportOptions().setNonZeroOnly(true));
 	}
 
 	/**
@@ -925,22 +926,22 @@ public class StateValues implements StateVector, Iterable<Object>
 	 */
 	public void printFiltered(PrismLog log, BitSet filter, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
 	{
-		doPrinting(log, Long.MAX_VALUE, filter, printSparse, printMatlab, printStates, printIndices);
+		doPrinting(log, filter, new StateExportOptions(printMatlab ? ModelExportFormat.MATLAB : ModelExportFormat.EXPLICIT)
+				.setNonZeroOnly(printSparse).setShowStates(printStates).setShowIndices(printIndices));
 	}
 
 	/**
 	 * Print part of vector to a log/file.
 	 * @param log The log
-	 * @param limit Maximum number of entries to print
 	 * @param filter A BitSet specifying which states to print for (null if all).
-	 * @param printSparse Print non-zero/non-false elements only? 
-	 * @param printMatlab Print in Matlab format?
-	 * @param printStates Print states (variable values) for each element? 
-	 * @param printIndices Print state indices for each element? 
+	 * @param exportOptions The options for printing (with a format that is supported)
 	 */
-	private void doPrinting(PrismLog log, long limit, BitSet filter, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
+	private void doPrinting(PrismLog log, BitSet filter, StateExportOptions exportOptions)
 	{
 		int i, count = 0;
+		long limit = exportOptions.getLimit();
+		boolean printSparse = exportOptions.getNonZeroOnly();
+		boolean printMatlab = exportOptions.getFormat() == ModelExportFormat.MATLAB;
 
 		// Header for Matlab format
 		if (printMatlab)
@@ -949,12 +950,12 @@ public class StateValues implements StateVector, Iterable<Object>
 		// Print vector
 		if (filter == null) {
 			for (i = 0; i < size & count < limit; i++) {
-				if (printLine(log, i, printSparse, printMatlab, printStates, printIndices))
+				if (printLine(log, i, exportOptions))
 					count++;
 			}
 		} else {
 			for (i = filter.nextSetBit(0); i >= 0 && count < limit; i = filter.nextSetBit(i + 1)) {
-				if (printLine(log, i, printSparse, printMatlab, printStates, printIndices))
+				if (printLine(log, i, exportOptions))
 					count++;
 			}
 		}
@@ -970,14 +971,18 @@ public class StateValues implements StateVector, Iterable<Object>
 			log.println("];");
 	}
 
-	private boolean printLine(PrismLog log, int n, boolean printSparse, boolean printMatlab, boolean printStates, boolean printIndices)
+	private boolean printLine(PrismLog log, int n, StateExportOptions exportOptions)
 	{
+		boolean printSparse = exportOptions.getNonZeroOnly();
+		boolean printMatlab = exportOptions.getFormat() == ModelExportFormat.MATLAB;
+		boolean printStates = exportOptions.getShowStates();
+		boolean printIndices = exportOptions.getShowIndices();
 		if (!printSparse || isValueNonZero(getValue(n))) {
 			if (printMatlab) {
 				if (printSparse) {
-					log.println("v(" + (n + 1) + ")=" + getValue(n) + ";");
+					log.println("v(" + (n + 1) + ")=" + valueToString(getValue(n), exportOptions) + ";");
 				} else {
-					log.println(getValue(n));
+					log.println(valueToString(getValue(n), exportOptions));
 				}
 			} else {
 				if (printIndices) {
@@ -989,19 +994,30 @@ public class StateValues implements StateVector, Iterable<Object>
 					}
 					log.print(statesList.get(n).toString());
 				}
-				if (printSparse && type instanceof TypeBool) {
+				if (printSparse && type instanceof TypeBool && (printIndices || printStates)) {
 					log.println();
 				} else {
 					if (printIndices || printStates) {
 						log.print("=");
 					}
-					log.println(getValue(n));
+					log.println(valueToString(getValue(n), exportOptions));
 				}
 			}
 			return true;
 		} else {
 			return false;
 		}
+	}
+
+	/**
+	 * Convert a vector value to a string, for printing.
+	 */
+	private static String valueToString(Object value, StateExportOptions exportOptions)
+	{
+		if (value instanceof Double && exportOptions.getPrecision().isPresent()) {
+			return PrismUtils.formatDouble(exportOptions.getPrecision().get(), (Double) value);
+		}
+		return String.valueOf(value);
 	}
 
 	/**

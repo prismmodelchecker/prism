@@ -30,6 +30,7 @@ package userinterface.model.computation;
 import javax.swing.*;
 
 import io.ModelExportTask;
+import io.StateExportOptions;
 import userinterface.*;
 import userinterface.model.*;
 import userinterface.util.*;
@@ -68,7 +69,7 @@ public class ComputeTransientThread extends GUIComputationThread
 
 		// Do Computation
 		try {
-			prism.exportTransientProbabilities(transientTimeSpec, exportTask.getFile(), exportTask.getExportOptions(), null);
+			prism.exportTransientProbabilities(transientTimeSpec, exportTask.getFile(), new StateExportOptions(exportTask.getExportOptions().getFormat()), null);
 		} catch (Throwable e) {
 			error(e);
 			SwingUtilities.invokeLater(new Runnable()

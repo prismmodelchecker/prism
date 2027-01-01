@@ -210,8 +210,22 @@ For an MDP, you can also export the set of maximal end components (MECs):
 prism mdp.prism -exportmecs stdout
 ```
 
-Add the [`-exportmatlab`](../Reference/CommandLineSwitches.md#exportmatlab) switch to export each component as a Matlab matrix instead,
-with one row for each state, containing the values of its variables.
+Like for `-exportmodel`, you can add options after the file name, e.g., to export each component as a Matlab matrix,
+with one row for each state, containing the values of its variables, or to just list the indices of states:
+
+```shell
+prism model.prism -exportsccs sccs.m:format=matlab
+prism model.prism -exportsccs sccs.txt:states=false
+```
+
+The options are:
+
+- `format` (`explicit` or `matlab`): plain text (the default) or Matlab; `matlab` is short for `format=matlab`
+- `states` (`true` or `false`): whether to show the values of variables for each state (plain text only)
+- `indices` (`true` or `false`): whether to show the index of each state (plain text only)
+- `headers` (`true` or `false`): whether to include headers, i.e., the names of the variables and the number of each component
+
+The [`-exportmatlab`](../Reference/CommandLineSwitches.md#exportmatlab) switch selects Matlab format for all exports.
 
 <a id="importing"></a>
 ## Importing models

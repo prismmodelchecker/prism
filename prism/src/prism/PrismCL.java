@@ -92,14 +92,8 @@ public class PrismCL implements PrismModelListener
 	private boolean exportprism = false;
 	private boolean exportprismconst = false;
 	private boolean exportmodeldotview = false;
-	private boolean exportsccs = false;
-	private boolean exportbsccs = false;
-	private boolean exportmecs = false;
 	private boolean exportresults = false;
 	private ResultsExportShape exportShape = ResultsExportShape.LIST_PLAIN;
-	private boolean exportvector = false;
-	/** Format to use when exporting things other than the model, e.g. (B)SCCs or steady-state probabilities */
-	private ModelExportFormat exportFormat = ModelExportFormat.EXPLICIT;
 	private boolean exportstrat = false;
 	private boolean simulate = false;
 	private boolean simpath = false;
@@ -115,6 +109,15 @@ public class PrismCL implements PrismModelListener
 	// export info
 	private List<ModelExportTask> modelExportTasks = new ArrayList<>();
 	private ModelExportOptions modelExportOptionsGlobal = new ModelExportOptions();
+
+	// info for exports of sets of states and of vectors (null if not required)
+	private StateExport exportSCCs = null;
+	private StateExport exportBSCCs = null;
+	private StateExport exportMECs = null;
+	private StateExport exportVector = null;
+	private StateExport exportSteadyState = null;
+	private StateExport exportTransient = null;
+	private StateExportOptions stateExportOptionsGlobal = new StateExportOptions();
 
 	// import info
 	private List<ModelImportSource> modelImportSources = new ArrayList<>();
@@ -144,13 +147,7 @@ public class PrismCL implements PrismModelListener
 	private String propertiesFilename = null;
 	private String exportPrismFilename = null;
 	private String exportPrismConstFilename = null;
-	private String exportSCCsFilename = null;
-	private String exportBSCCsFilename = null;
-	private String exportMECsFilename = null;
 	private String exportResultsFilename = null;
-	private String exportVectorFilename = null;
-	private String exportSteadyStateFilename = null;
-	private String exportTransientFilename = null;
 	private String simpathFilename = null;
 
 	// Unified CLI switch map (handler + help metadata), populated by initSwitchHandlers
@@ -213,6 +210,32 @@ public class PrismCL implements PrismModelListener
 
 	// transient state used during option parsing for complex switches
 	private ModelExportOptions pendingExportOptions;
+
+	/** Options being set by a switch to export sets of states or vectors (see {@link #stateExportSwitch}). */
+	private StateExportOptions pendingStateExportOptions;
+
+	/**
+	 * An export of some sets of states or a vector: where to, and how.
+	 */
+	private static class StateExport
+	{
+		private final String sw;
+		private final String filename;
+		private final StateExportOptions exportOptions;
+
+		public StateExport(String sw, String filename, StateExportOptions exportOptions)
+		{
+			this.sw = sw;
+			this.filename = filename;
+			this.exportOptions = exportOptions;
+		}
+
+		/** File to export to (null means stdout) */
+		public File getFile()
+		{
+			return filename.equals("stdout") ? null : new File(filename);
+		}
+	}
 	private List<ModelExportTask> pendingExportTasks;
 
 	// option parsers for complex switches (initialised in initSwitchHandlers, capture 'this')
@@ -511,9 +534,9 @@ public class PrismCL implements PrismModelListener
 						}
 
 						// if a results vector was stored, and we need to export it, do so
-						if (exportvector && res.getVector() != null) {
+						if (exportVector != null && res.getVector() != null) {
 							try {
-								prism.exportStateVector(res.getVector(), exportVectorFilename.equals("stdout") ? null : new File(exportVectorFilename), new StateExportOptions());
+								prism.exportStateVector(res.getVector(), exportVector.getFile(), exportVector.exportOptions);
 							} catch (PrismException e) {
 								error(e.getMessage());
 							} finally {
@@ -918,18 +941,18 @@ public class PrismCL implements PrismModelListener
 		}
 
 		// export SCCs to a file
-		if (exportsccs) {
-			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.SCCS, exportSCCsFilename, new ModelExportOptions(exportFormat)));
+		if (exportSCCs != null) {
+			prism.exportComponents(ModelExportTask.ModelExportEntity.SCCS, exportSCCs.getFile(), exportSCCs.exportOptions);
 		}
 
 		// export BSCCs to a file
-		if (exportbsccs) {
-			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.BSCCS, exportBSCCsFilename, new ModelExportOptions(exportFormat)));
+		if (exportBSCCs != null) {
+			prism.exportComponents(ModelExportTask.ModelExportEntity.BSCCS, exportBSCCs.getFile(), exportBSCCs.exportOptions);
 		}
 
 		// export MECs to a file
-		if (exportmecs) {
-			prism.exportBuiltModelTask(new ModelExportTask(ModelExportTask.ModelExportEntity.MECS, exportMECsFilename, new ModelExportOptions(exportFormat)));
+		if (exportMECs != null) {
+			prism.exportComponents(ModelExportTask.ModelExportEntity.MECS, exportMECs.getFile(), exportMECs.exportOptions);
 		}
 	}
 
@@ -938,17 +961,12 @@ public class PrismCL implements PrismModelListener
 	 */
 	private void doSteadyState()
 	{
-		File exportSteadyStateFile = null;
-
 		if (steadystate) {
 			try {
-				// Choose destination for output (file or log)
-				if (exportSteadyStateFilename == null || exportSteadyStateFilename.equals("stdout"))
-					exportSteadyStateFile = null;
-				else
-					exportSteadyStateFile = new File(exportSteadyStateFilename);
-				// Compute steady-state probabilities
-				prism.exportSteadyStateProbabilities(exportSteadyStateFile, new ModelExportOptions(exportFormat), importinitdist ? new File(importInitDistFilename) : null);
+				// Compute steady-state probabilities, and export them to a file or the log
+				File exportFile = exportSteadyState == null ? null : exportSteadyState.getFile();
+				StateExportOptions exportOptions = exportSteadyState == null ? stateExportOptionsGlobal : exportSteadyState.exportOptions;
+				prism.exportSteadyStateProbabilities(exportFile, exportOptions, importinitdist ? new File(importInitDistFilename) : null);
 			} catch (PrismException e) {
 				// In case of error, report it and proceed
 				error(e);
@@ -962,17 +980,13 @@ public class PrismCL implements PrismModelListener
 	private void doTransient()
 	{
 		ModelType modelType;
-		File exportTransientFile = null;
 
 		if (dotransient) {
 			try {
-				// Choose destination for output (file or log)
-				if (exportTransientFilename == null || exportTransientFilename.equals("stdout"))
-					exportTransientFile = null;
-				else
-					exportTransientFile = new File(exportTransientFilename);
-				// Compute transient probabilities
-				prism.exportTransientProbabilities(transientTime, exportTransientFile, new ModelExportOptions(exportFormat), importinitdist ? new File(importInitDistFilename) : null);
+				// Compute transient probabilities, and export them to a file or the log
+				File exportFile = exportTransient == null ? null : exportTransient.getFile();
+				StateExportOptions exportOptions = exportTransient == null ? stateExportOptionsGlobal : exportTransient.exportOptions;
+				prism.exportTransientProbabilities(transientTime, exportFile, exportOptions, importinitdist ? new File(importInitDistFilename) : null);
 			}
 			// In case of error, report it and proceed
 			catch (PrismException e) {
@@ -1330,9 +1344,13 @@ public class PrismCL implements PrismModelListener
 				log.println("If provided, <options> is a comma-separated list of options taken from:");
 				exportResultsSwitch.printOptions(log);
 			});
-		registry.addSwitch("exportvector", new StringSwitch(s -> {
-			exportvector = true; exportVectorFilename = s; prism.setStoreVector(true);
-		}), "<file>", "Export results of model checking for all states to a file");
+		StringPlusOptionsSwitch exportVectorSwitch = stateExportSwitch(vectorExportOptionsParser(), "exportvector", e -> {
+			exportVector = e;
+			prism.setStoreVector(true);
+		});
+		registry.addSwitch("exportvector", exportVectorSwitch,
+			"<file[:<options>]>", "Export results of model checking for all states to a file",
+			stateExportHelp("Exports the results of model checking for all states", exportVectorSwitch));
 		StringPlusOptionsSwitch exportModelSwitch = new StringPlusOptionsSwitch(
 			new OptionParser()
 				.choice("format",   "model export format", new OptionParser.Choice()
@@ -1523,11 +1541,10 @@ public class PrismCL implements PrismModelListener
 				exportStratSwitch.printOptions(log);
 			});
 		registry.addSwitch("exportmatlab", new FlagSwitch(() -> {
-			exportFormat = ModelExportFormat.MATLAB;
+			stateExportOptionsGlobal.setFormat(ModelExportFormat.MATLAB);
 			modelExportOptionsGlobal.setFormat(ModelExportFormat.MATLAB);
 		}), "", "When exporting matrices/vectors/labels/etc., use Matlab format");
 		registry.addSwitch("exportrows", new FlagSwitch(() -> {
-			exportFormat = ModelExportFormat.EXPLICIT;
 			modelExportOptionsGlobal.setExplicitRows(true);
 		}), "", "When exporting matrices, put a whole row on one line");
 		registry.addSwitch("exporttransdot", new StringSwitch(s -> {
@@ -1542,19 +1559,30 @@ public class PrismCL implements PrismModelListener
 			ModelExportOptions exportOptions = new ModelExportOptions().setFormat(ModelExportFormat.DD_DOT);
 			modelExportTasks.add(new ModelExportTask(ModelExportTask.ModelExportEntity.MODEL, s, exportOptions));
 		}), "<file>", "Export the transition matrix MTBDD to a dot file");
-		registry.addSwitch("exportsccs", new StringSwitch(s -> { exportsccs = true; exportSCCsFilename = s; }),
-			"<file>", "Compute and export all SCCs of the model");
-		registry.addSwitch("exportbsccs", new StringSwitch(s -> { exportbsccs = true; exportBSCCsFilename = s; }),
-			"<file>", "Compute and export all BSCCs of the model");
-		registry.addSwitch("exportmecs", new StringSwitch(s -> { exportmecs = true; exportMECsFilename = s; }),
-			"<file>", "Compute and export all maximal end components (MDPs only)");
-		SwitchHandler exportSteadyStateHandler = new StringSwitch(s -> { exportSteadyStateFilename = s; steadystate = true; });
+		StringPlusOptionsSwitch exportSCCsSwitch = stateExportSwitch(componentExportOptionsParser(), "exportsccs", e -> exportSCCs = e);
+		registry.addSwitch("exportsccs", exportSCCsSwitch,
+			"<file[:<options>]>", "Compute and export all SCCs of the model",
+			stateExportHelp("Computes and exports the (non-trivial) strongly connected components of the model", exportSCCsSwitch));
+		StringPlusOptionsSwitch exportBSCCsSwitch = stateExportSwitch(componentExportOptionsParser(), "exportbsccs", e -> exportBSCCs = e);
+		registry.addSwitch("exportbsccs", exportBSCCsSwitch,
+			"<file[:<options>]>", "Compute and export all BSCCs of the model",
+			stateExportHelp("Computes and exports the bottom strongly connected components of the model", exportBSCCsSwitch));
+		StringPlusOptionsSwitch exportMECsSwitch = stateExportSwitch(componentExportOptionsParser(), "exportmecs", e -> exportMECs = e);
+		registry.addSwitch("exportmecs", exportMECsSwitch,
+			"<file[:<options>]>", "Compute and export all maximal end components (MDPs only)",
+			stateExportHelp("Computes and exports the maximal end components of the model (MDPs only)", exportMECsSwitch));
+		StringPlusOptionsSwitch exportSteadyStateHandler = stateExportSwitch(vectorExportOptionsParser(), "exportsteadystate", e -> {
+			exportSteadyState = e;
+			steadystate = true;
+		});
 		registry.addSwitch("exportsteadystate", exportSteadyStateHandler,
-			"<file>", "Export steady-state probabilities to a file");
+			"<file[:<options>]>", "Export steady-state probabilities to a file",
+			stateExportHelp("Exports steady-state probabilities", exportSteadyStateHandler));
 		registry.addSwitch("exportss", exportSteadyStateHandler); // hidden alias
-		SwitchHandler exportTransientHandler = new StringSwitch(s -> exportTransientFilename = s);
+		StringPlusOptionsSwitch exportTransientHandler = stateExportSwitch(vectorExportOptionsParser(), "exporttransient", e -> exportTransient = e);
 		registry.addSwitch("exporttransient", exportTransientHandler,
-			"<file>", "Export transient probabilities to a file");
+			"<file[:<options>]>", "Export transient probabilities to a file",
+			stateExportHelp("Exports transient probabilities", exportTransientHandler));
 		registry.addSwitch("exporttr", exportTransientHandler); // hidden alias
 		registry.addSwitch("exportprism", new StringSwitch(s -> { exportprism = true; exportPrismFilename = s; }),
 			"<file>", "Export final PRISM model to a file");
@@ -1908,6 +1936,66 @@ public class PrismCL implements PrismModelListener
 	}
 
 	/**
+	 * Build an {@link OptionParser} for the options shared by the switches that export sets of states
+	 * or vectors. Actions target {@link #pendingStateExportOptions} (see {@link #stateExportSwitch}).
+	 */
+	private OptionParser stateExportOptionsParser()
+	{
+		return new OptionParser()
+			.choice("format", "export format", new OptionParser.Choice()
+				.when("explicit", () -> pendingStateExportOptions.setFormat(ModelExportFormat.EXPLICIT))
+				.when("matlab",   () -> pendingStateExportOptions.setFormat(ModelExportFormat.MATLAB)))
+			.flag("matlab", "same as format=matlab", () -> pendingStateExportOptions.setFormat(ModelExportFormat.MATLAB))
+			.bool("states", "whether to show the values of variables for each state (not for Matlab)", v -> pendingStateExportOptions.setShowStates(v))
+			.bool("indices", "whether to show the index of each state (not for Matlab)", v -> pendingStateExportOptions.setShowIndices(v));
+	}
+
+	/**
+	 * Build an {@link OptionParser} for switches that export SCCs, BSCCs or MECs.
+	 */
+	private OptionParser componentExportOptionsParser()
+	{
+		return stateExportOptionsParser()
+			.bool("headers", "whether to include headers (names of variables, number of each component)", v -> pendingStateExportOptions.setPrintHeaders(v));
+	}
+
+	/**
+	 * Build an {@link OptionParser} for switches that export a vector of values for all states.
+	 */
+	private OptionParser vectorExportOptionsParser()
+	{
+		return stateExportOptionsParser()
+			.bool("zeros", "whether to include values that are zero or false", v -> pendingStateExportOptions.setNonZeroOnly(!v))
+			.integer("precision", "<n>", n -> RANGE_EXPORT_DOUBLE_PRECISION.contains(n),
+				"use <n> significant figures for floating point values", n -> pendingStateExportOptions.setPrecision(n));
+	}
+
+	/**
+	 * Build a {@link StringPlusOptionsSwitch} for a switch that exports sets of states or a vector,
+	 * which passes the resulting {@link StateExport} to {@code action}.
+	 */
+	private StringPlusOptionsSwitch stateExportSwitch(OptionParser parser, String sw, Consumer<StateExport> action)
+	{
+		return new StringPlusOptionsSwitch(parser, (file, parse) -> {
+			pendingStateExportOptions = new StateExportOptions();
+			parse.run();
+			action.accept(new StateExport(sw, file, pendingStateExportOptions));
+		});
+	}
+
+	/**
+	 * Detailed help for a switch that exports sets of states or a vector.
+	 */
+	private static Consumer<PrismLog> stateExportHelp(String description, StringPlusOptionsSwitch sw)
+	{
+		return log -> {
+			log.println(description + " to <file> (or to the screen if <file>=\"stdout\").");
+			log.println("If provided, <options> is a comma-separated list of options taken from:");
+			sw.printOptions(log);
+		};
+	}
+
+	/**
 	 * Process the arguments (files, options) to the -exportmodel switch
 	 * NB: This is done at the time of parsing switches (not later)
 	 * because other individual switches (e.g. -exportmatlab) can later override
@@ -2139,6 +2227,16 @@ public class PrismCL implements PrismModelListener
 					paramLowerBounds[pdNr] = upperLower[0].trim();
 					paramUpperBounds[pdNr] = upperLower[1].trim();
 					FunctionFactory.checkBounds(paramNames[pdNr], paramLowerBounds[pdNr], paramUpperBounds[pdNr]);
+				}
+			}
+		}
+
+		// Apply global options (e.g. from -exportmatlab) to exports of sets of states and vectors
+		for (StateExport export : new StateExport[] { exportSCCs, exportBSCCs, exportMECs, exportVector, exportSteadyState, exportTransient }) {
+			if (export != null) {
+				export.exportOptions.apply(stateExportOptionsGlobal);
+				if (export.exportOptions.getFormat() == ModelExportFormat.MATLAB && export.exportOptions.hasPlainTextOnlyOptions()) {
+					errorAndExit("Options states and indices for the -" + export.sw + " switch cannot be used with Matlab format");
 				}
 			}
 		}

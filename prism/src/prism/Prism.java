@@ -3110,7 +3110,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		ModelExportOptions exportOptions = newMergedModelExportOptions(exportTask.getExportOptions());
 		// Some exports need some computation first, and then display the message themselves
 		if (exportTask.getEntity().isComponents()) {
-			doExportBuiltModelComponents(new ModelExportTask(exportTask, exportOptions));
+			doExportBuiltModelComponents(exportTask, new StateExportOptions(exportOptions.getFormat()));
 			return;
 		}
 		mainLog.println( exportTask.getMessage());
@@ -3134,6 +3134,22 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				doExportBuiltModelLabels(new ModelExportTask(exportTask, exportOptions));
 				break;
 		}
+	}
+
+	/**
+	 * Compute and export the states of the (bottom) strongly connected components
+	 * or maximal end components of the current model, building it first if needed.
+	 * @param type Which type of component: SCCS, BSCCS or MECS
+	 * @param file File to export to (if null, print to the log instead)
+	 * @param exportOptions The options for export
+	 */
+	public void exportComponents(ModelExportTask.ModelExportEntity type, File file, StateExportOptions exportOptions) throws PrismException
+	{
+		if (!type.isComponents()) {
+			throw new PrismException("Cannot export " + type.description() + " as components");
+		}
+		buildModelIfRequired();
+		doExportBuiltModelComponents(new ModelExportTask(type, file, new ModelExportOptions(exportOptions.getFormat())), exportOptions);
 	}
 
 	/**
@@ -3312,11 +3328,12 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * Compute and export the states of the (bottom) strongly connected components
 	 * or maximal end components of the current built model, as specified in a ModelExportTask.
 	 * This assumes that the model has already been built.
-	 * @param exportTask Export task (destination, which type of component to export, options)
+	 * @param exportTask Export task (destination, which type of component to export, whether to zip)
+	 * @param exportOptions The options for how to show the states of each component
 	 */
-	private void doExportBuiltModelComponents(ModelExportTask exportTask) throws PrismException
+	private void doExportBuiltModelComponents(ModelExportTask exportTask, StateExportOptions exportOptions) throws PrismException
 	{
-		ModelExportFormat format = exportTask.getExportOptions().getFormat();
+		ModelExportFormat format = exportOptions.getFormat();
 		String name = exportTask.getEntity().description();
 		if (format != ModelExportFormat.EXPLICIT && format != ModelExportFormat.MATLAB) {
 			throw new PrismNotSupportedException("Export of " + name + " " + format.description() + " is not supported");
@@ -3349,20 +3366,28 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		String component = name.substring(0, name.length() - 1);
 		try (PrismLog out = getPrismLogForFile(exportTask.getFile())) {
 			// Print header: list of model vars
-			List<String> varNames = new ArrayList<>();
-			for (int i = 0; i < getModelInfo().getNumVars(); i++) {
-				varNames.add(getModelInfo().getVarName(i));
+			boolean headers = exportOptions.getPrintHeaders();
+			if (headers) {
+				List<String> varNames = new ArrayList<>();
+				for (int i = 0; i < getModelInfo().getNumVars(); i++) {
+					varNames.add(getModelInfo().getVarName(i));
+				}
+				out.println(comment + "Variables: (" + String.join(",", varNames) + ")");
 			}
-			out.println(comment + "Variables: (" + String.join(",", varNames) + ")");
 			// Print states for each component
 			int n = components.size();
 			for (int i = 0; i < n; i++) {
-				out.println();
-				out.println(comment + component + " " + (i + 1) + "/" + n + ":");
+				// (components are always separated by a blank line)
+				if (headers || i > 0) {
+					out.println();
+				}
+				if (headers) {
+					out.println(comment + component + " " + (i + 1) + "/" + n + ":");
+				}
 				if (matlab) {
 					out.println(component.toLowerCase() + (i + 1) + "=[");
 				}
-				components.get(i).print(out, new StateExportOptions(format));
+				components.get(i).print(out, exportOptions);
 				if (matlab) {
 					out.println("];");
 				}
@@ -4298,7 +4323,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportSteadyStateProbabilities(File file, ModelExportFormat exportFormat) throws PrismException
 	{
-		exportSteadyStateProbabilities(file, new ModelExportOptions(exportFormat), null);
+		exportSteadyStateProbabilities(file, new StateExportOptions(exportFormat), null);
 	}
 
 	/**
@@ -4311,7 +4336,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportSteadyStateProbabilities(File file, ModelExportFormat exportFormat, File initDistFile) throws PrismException
 	{
-		exportSteadyStateProbabilities(file, new ModelExportOptions(exportFormat), initDistFile);
+		exportSteadyStateProbabilities(file, new StateExportOptions(exportFormat), initDistFile);
 	}
 
 	/**
@@ -4322,10 +4347,10 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * @param exportOptions The options for export
 	 * @param initDistFile Initial distribution (ignored if null)
 	 */
-	public void exportSteadyStateProbabilities(File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
+	public void exportSteadyStateProbabilities(File file, StateExportOptions exportOptions, File initDistFile) throws PrismException
 	{
 		String description = "steady-state probabilities " + exportOptions.getFormat().description();
-		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file, exportOptions);
+		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file).apply(exportOptions);
 		stateExportOptions.checkFormatSupported("steady-state probabilities");
 		prism.StateVector probs = computeSteadyStateProbabilities(initDistFile);
 		try {
@@ -4375,7 +4400,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportTransientProbabilities(double time, File file, ModelExportFormat exportFormat) throws PrismException
 	{
-		exportTransientProbabilities(time, file, new ModelExportOptions(exportFormat), null);
+		exportTransientProbabilities(time, file, new StateExportOptions(exportFormat), null);
 	}
 
 	/**
@@ -4389,7 +4414,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportTransientProbabilities(double time, File file, ModelExportFormat exportFormat, File initDistFile) throws PrismException
 	{
-		exportTransientProbabilities(time, file, new ModelExportOptions(exportFormat), initDistFile);
+		exportTransientProbabilities(time, file, new StateExportOptions(exportFormat), initDistFile);
 	}
 
 	/**
@@ -4403,7 +4428,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * @param exportOptions The options for export
 	 * @param initDistFile Initial distribution (ignored if null)
 	 */
-	public void exportTransientProbabilities(String timeSpec, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
+	public void exportTransientProbabilities(String timeSpec, File file, StateExportOptions exportOptions, File initDistFile) throws PrismException
 	{
 		// Parse time specification, store as UndefinedConstant for constant T
 		// (NB: use "null" for model to avoid a potential name clash with T)
@@ -4430,10 +4455,10 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * @param exportOptions The options for export
 	 * @param initDistFile Initial distribution (ignored if null)
 	 */
-	public void exportTransientProbabilities(double time, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
+	public void exportTransientProbabilities(double time, File file, StateExportOptions exportOptions, File initDistFile) throws PrismException
 	{
 		String description = "transient probabilities " + exportOptions.getFormat().description();
-		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file, exportOptions);
+		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file).apply(exportOptions);
 		stateExportOptions.checkFormatSupported("transient probabilities");
 		prism.StateVector probs = computeTransientProbabilities(time, initDistFile);
 		try {
@@ -4529,12 +4554,17 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * @param exportOptions The options for export
 	 * @param initDistFile Initial distribution (ignored if null)
 	 */
-	public void exportTransientProbabilities(UndefinedConstants times, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
+	public void exportTransientProbabilities(UndefinedConstants times, File file, StateExportOptions exportOptions, File initDistFile) throws PrismException
 	{
 		checkDistributionsSupported("Transient");
 		String description = "transient probabilities " + exportOptions.getFormat().description();
-		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file, exportOptions);
+		// (for FAU, the full state space is not computed, so show states by default, and indices are not known)
+		boolean fau = useFastAdaptiveUniformisation();
+		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file).setShowStates(file == null || fau).setShowIndices(!fau).apply(exportOptions);
 		stateExportOptions.checkFormatSupported("transient probabilities");
+		if (fau && stateExportOptions.getFormat() == ModelExportFormat.EXPLICIT && stateExportOptions.getShowIndices()) {
+			throw new PrismNotSupportedException("Cannot show state indices for fast adaptive uniformisation, since the full state space is not computed");
+		}
 		// Step through required time points, each time starting from the probabilities for the previous one
 		prism.StateVector probs = null;
 		double prevTime = 0;
@@ -4553,9 +4583,6 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 				fileOutActual = file;
 			}
 			// Print/export probabilities
-			// (for FAU, the full state space is not computed, so always show states, not indices)
-			boolean fau = useFastAdaptiveUniformisation();
-			stateExportOptions.setShowStates(file == null || fau).setShowIndices(!fau);
 			try {
 				doExportStateVector(probs, description, fileOutActual, stateExportOptions);
 			} catch (PrismException e) {
@@ -4595,15 +4622,14 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	/**
-	 * Get the options to export steady-state or transient probabilities:
+	 * Get the default options to export steady-state or transient probabilities:
 	 * just the probabilities if exporting to a file, or non-zero ones, with states and their indices, for the log.
 	 * @param file File to export to (null for the log)
-	 * @param exportOptions The options for export (only the format is used)
 	 */
-	private static StateExportOptions newProbabilitiesExportOptions(File file, ModelExportOptions exportOptions)
+	private static StateExportOptions newProbabilitiesExportOptions(File file)
 	{
 		boolean toLog = file == null;
-		return new StateExportOptions(exportOptions.getFormat()).setNonZeroOnly(toLog).setShowStates(toLog).setShowIndices(toLog);
+		return new StateExportOptions().setNonZeroOnly(toLog).setShowStates(toLog).setShowIndices(toLog);
 	}
 
 	/**
@@ -5064,7 +5090,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * <li> {@link #EXPORT_MATLAB}
 	 * </ul>
 	 * @param file File to export to (if null, print to the log instead)
-	 * @deprecated Use {@link #exportBuiltModelTask(ModelExportTask)} or {@link #computeSCCs()}.
+	 * @deprecated Use {@link #exportComponents(ModelExportTask.ModelExportEntity, File, StateExportOptions)} or {@link #computeSCCs()}.
 	 */
 	@Deprecated
 	public void exportSCCsToFile(int exportType, File file) throws FileNotFoundException, PrismException
@@ -5079,7 +5105,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * <li> {@link #EXPORT_MATLAB}
 	 * </ul>
 	 * @param file File to export to (if null, print to the log instead)
-	 * @deprecated Use {@link #exportBuiltModelTask(ModelExportTask)} or {@link #computeBSCCs()}.
+	 * @deprecated Use {@link #exportComponents(ModelExportTask.ModelExportEntity, File, StateExportOptions)} or {@link #computeBSCCs()}.
 	 */
 	@Deprecated
 	public void exportBSCCsToFile(int exportType, File file) throws FileNotFoundException, PrismException
@@ -5094,7 +5120,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * <li> {@link #EXPORT_MATLAB}
 	 * </ul>
 	 * @param file File to export to (if null, print to the log instead)
-	 * @deprecated Use {@link #exportBuiltModelTask(ModelExportTask)} or {@link #computeMECs()}.
+	 * @deprecated Use {@link #exportComponents(ModelExportTask.ModelExportEntity, File, StateExportOptions)} or {@link #computeMECs()}.
 	 */
 	@Deprecated
 	public void exportMECsToFile(int exportType, File file) throws FileNotFoundException, PrismException
@@ -5183,12 +5209,56 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 * (of the appropriate type (int/double) and with arbitrary name).
 	 * The exportType should be EXPORT_PLAIN or EXPORT_MATLAB.
 	 * Optionally (if non-null), read in the initial probability distribution from a file.
-	 * @deprecated Use {@link #exportTransientProbabilities(UndefinedConstants, File, ModelExportOptions, File)}.
+	 * @deprecated Use {@link #exportTransientProbabilities(UndefinedConstants, File, StateExportOptions, File)}.
 	 */
 	@Deprecated
 	public void doTransient(UndefinedConstants times, int exportType, File fileOut, File fileIn) throws PrismException
 	{
 		exportTransientProbabilities(times, fileOut, convertExportType(exportType), fileIn);
+	}
+
+	/**
+	 * Compute/export steady-state probabilities for the current model.
+	 * Only the format is used from the options.
+	 * @deprecated Use {@link #exportSteadyStateProbabilities(File, StateExportOptions, File)}
+	 */
+	@Deprecated
+	public void exportSteadyStateProbabilities(File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
+	{
+		exportSteadyStateProbabilities(file, new StateExportOptions(exportOptions.getFormat()), initDistFile);
+	}
+
+	/**
+	 * Compute/export transient probabilities for the current model.
+	 * Only the format is used from the options.
+	 * @deprecated Use {@link #exportTransientProbabilities(String, File, StateExportOptions, File)}
+	 */
+	@Deprecated
+	public void exportTransientProbabilities(String timeSpec, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
+	{
+		exportTransientProbabilities(timeSpec, file, new StateExportOptions(exportOptions.getFormat()), initDistFile);
+	}
+
+	/**
+	 * Compute/export transient probabilities for the current model.
+	 * Only the format is used from the options.
+	 * @deprecated Use {@link #exportTransientProbabilities(double, File, StateExportOptions, File)}
+	 */
+	@Deprecated
+	public void exportTransientProbabilities(double time, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
+	{
+		exportTransientProbabilities(time, file, new StateExportOptions(exportOptions.getFormat()), initDistFile);
+	}
+
+	/**
+	 * Compute/export transient probabilities for the current model.
+	 * Only the format is used from the options.
+	 * @deprecated Use {@link #exportTransientProbabilities(UndefinedConstants, File, StateExportOptions, File)}
+	 */
+	@Deprecated
+	public void exportTransientProbabilities(UndefinedConstants times, File file, ModelExportOptions exportOptions, File initDistFile) throws PrismException
+	{
+		exportTransientProbabilities(times, file, new StateExportOptions(exportOptions.getFormat()), initDistFile);
 	}
 
 	/**

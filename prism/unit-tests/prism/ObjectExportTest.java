@@ -25,7 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.ModelExportFormat;
-import io.ModelExportOptions;
+import io.ModelExportTask.ModelExportEntity;
 import io.StateExportOptions;
 
 /**
@@ -164,6 +164,31 @@ public class ObjectExportTest
 
 	@ParameterizedTest
 	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testComponentsOptions(int engine) throws PrismException, IOException
+	{
+		// (just one (B)SCC, since their order is not specified)
+		load("dtmc module m s:[0..2]; [] s=0 -> (s'=1); [] s=1 -> (s'=2); [] s=2 -> (s'=1); endmodule", engine);
+		File file = dir.resolve("out.txt").toFile();
+		prism.exportComponents(ModelExportEntity.SCCS, file, new StateExportOptions());
+		assertEquals(List.of("Variables: (s)", "", "SCC 1/1:", "1:(1)", "2:(2)"), Files.readAllLines(file.toPath()));
+		prism.exportComponents(ModelExportEntity.BSCCS, file, new StateExportOptions().setShowStates(false));
+		assertEquals(List.of("Variables: (s)", "", "BSCC 1/1:", "1", "2"), Files.readAllLines(file.toPath()));
+		prism.exportComponents(ModelExportEntity.BSCCS, file, new StateExportOptions().setShowIndices(false).setPrintHeaders(false));
+		assertEquals(List.of("(1)", "(2)"), Files.readAllLines(file.toPath()));
+		prism.exportComponents(ModelExportEntity.BSCCS, file, new StateExportOptions(ModelExportFormat.MATLAB).setPrintHeaders(false));
+		assertEquals(List.of("bscc1=[", "1", "2", "];"), Files.readAllLines(file.toPath()));
+		// Without headers, there is still a blank line between components
+		load("mdp module m s:[0..1]; [a] s=0 -> true; [b] s=0 -> (s'=1); [] s=1 -> true; endmodule", engine);
+		prism.exportComponents(ModelExportEntity.MECS, file, new StateExportOptions().setShowStates(false).setPrintHeaders(false));
+		List<String> lines = Files.readAllLines(file.toPath());
+		assertEquals(3, lines.size());
+		assertEquals("", lines.get(1));
+		assertEquals(Set.of("0", "1"), Set.of(lines.get(0), lines.get(2)));
+		assertThrows(PrismException.class, () -> prism.exportComponents(ModelExportEntity.STATES, file, new StateExportOptions()));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
 	public void testComputeComponents(int engine) throws PrismException
 	{
 		load("dtmc\n" + CHAIN, engine);
@@ -283,7 +308,7 @@ public class ObjectExportTest
 	public void testProbabilities(int engine) throws PrismException, IOException
 	{
 		load("dtmc\n" + CHAIN, engine);
-		ModelExportOptions options = new ModelExportOptions(ModelExportFormat.EXPLICIT);
+		StateExportOptions options = new StateExportOptions(ModelExportFormat.EXPLICIT);
 		File file = dir.resolve("p.txt").toFile();
 		prism.exportSteadyStateProbabilities(file, options, null);
 		checkProbs("p.txt", false, 0, 0, 0, 0, 0.25, 0.25, 0.5);
@@ -320,7 +345,7 @@ public class ObjectExportTest
 	public void testTransientContinuousTime(int engine) throws PrismException, IOException
 	{
 		load("ctmc\n" + CHAIN, engine);
-		prism.exportTransientProbabilities("0:0.5:1", dir.resolve("p.txt").toFile(), new ModelExportOptions(), null);
+		prism.exportTransientProbabilities("0:0.5:1", dir.resolve("p.txt").toFile(), new StateExportOptions(), null);
 		for (double time : new double[] { 0, 0.5, 1 }) {
 			StateVector probs = prism.computeTransientProbabilities(time, null);
 			double[] expected = probs.getDoubleArray();
@@ -328,7 +353,7 @@ public class ObjectExportTest
 			checkProbs("p" + time + ".txt", true, expected);
 		}
 		// Similarly, from a file
-		prism.exportTransientProbabilities(0.5, dir.resolve("q.txt").toFile(), new ModelExportOptions(), dir.resolve("p0.5.txt").toFile());
+		prism.exportTransientProbabilities(0.5, dir.resolve("q.txt").toFile(), new StateExportOptions(), dir.resolve("p0.5.txt").toFile());
 		StateVector probs = prism.computeTransientProbabilities(1, null);
 		checkProbs("q.txt", false, probs.getDoubleArray());
 		probs.clear();
@@ -357,13 +382,33 @@ public class ObjectExportTest
 		probs.clear();
 	}
 
+	@ParameterizedTest
+	@ValueSource(ints = { Prism.MTBDD, Prism.SPARSE, Prism.HYBRID, Prism.EXPLICIT })
+	public void testVectorOptions(int engine) throws PrismException, IOException
+	{
+		load("dtmc\n" + CHAIN, engine);
+		// Transient probabilities for time 1: 0.5 in state 1, 0.25 in states 3 and 6
+		File file = dir.resolve("p.txt").toFile();
+		StateExportOptions nonZero = new StateExportOptions().setNonZeroOnly(true);
+		prism.exportTransientProbabilities("1", file, nonZero.clone().setShowStates(true).setShowIndices(true), null);
+		assertEquals(List.of("1:(1,false)=0.5", "3:(3,false)=0.25", "6:(5,false)=0.25"), Files.readAllLines(file.toPath()));
+		prism.exportTransientProbabilities("1", file, nonZero.clone().setShowStates(true).setShowIndices(false), null);
+		assertEquals(List.of("(1,false)=0.5", "(3,false)=0.25", "(5,false)=0.25"), Files.readAllLines(file.toPath()));
+		prism.exportTransientProbabilities("1", file, nonZero.clone().setShowIndices(true).setPrecision(1), null);
+		assertEquals(List.of("1=0.5", "3=0.3", "6=0.3"), Files.readAllLines(file.toPath()));
+		prism.exportSteadyStateProbabilities(file, new StateExportOptions().setShowIndices(false).setPrecision(3), null);
+		assertEquals(List.of("0", "0", "0", "0", "0.25", "0.25", "0.5"), Files.readAllLines(file.toPath()));
+		prism.exportSteadyStateProbabilities(file, new StateExportOptions(ModelExportFormat.MATLAB).setNonZeroOnly(true).setPrecision(3), null);
+		assertEquals(List.of("v = sparse(7,1);", "v(5)=0.25;", "v(6)=0.25;", "v(7)=0.5;"), Files.readAllLines(file.toPath()));
+	}
+
 	@Test
 	public void testFastAdaptiveUniformisation() throws PrismException, IOException
 	{
 		load("ctmc\n" + CHAIN, Prism.EXPLICIT);
 		prism.getSettings().set(PrismSettings.PRISM_TRANSIENT_METHOD, "Fast adaptive uniformisation");
 		// States are always shown, since not all of them may have been explored
-		prism.exportTransientProbabilities("0.5:0.5:1", dir.resolve("p.txt").toFile(), new ModelExportOptions(), null);
+		prism.exportTransientProbabilities("0.5:0.5:1", dir.resolve("p.txt").toFile(), new StateExportOptions(), null);
 		for (String filename : List.of("p0.5.txt", "p1.0.txt")) {
 			List<String> lines = Files.readAllLines(dir.resolve(filename));
 			assertEquals(7, lines.size());
@@ -381,7 +426,7 @@ public class ObjectExportTest
 	{
 		load("dtmc\n" + CHAIN, engine);
 		File file = dir.resolve("p.txt").toFile();
-		ModelExportOptions options = new ModelExportOptions(ModelExportFormat.DOT);
+		StateExportOptions options = new StateExportOptions(ModelExportFormat.DOT);
 		assertThrows(PrismNotSupportedException.class, () -> prism.exportSteadyStateProbabilities(file, options, null));
 		assertThrows(PrismNotSupportedException.class, () -> prism.exportTransientProbabilities(3, file, options, null));
 		assertThrows(PrismNotSupportedException.class, () -> prism.exportTransientProbabilities("0:3", file, options, null));
@@ -398,7 +443,7 @@ public class ObjectExportTest
 	{
 		load("dtmc\n" + CHAIN, Prism.EXPLICIT);
 		prism.getSettings().set(PrismSettings.PRISM_TRANSIENT_METHOD, "Fast adaptive uniformisation");
-		prism.exportTransientProbabilities("3", dir.resolve("p.txt").toFile(), new ModelExportOptions(), null);
+		prism.exportTransientProbabilities("3", dir.resolve("p.txt").toFile(), new StateExportOptions(), null);
 		checkProbs("p.txt", true, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
 	}
 

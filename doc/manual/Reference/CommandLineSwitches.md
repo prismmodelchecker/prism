@@ -135,7 +135,18 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
   - `dataframe`: Export results as dataframe in comma-separated values
   - `comment`: Export results in comment format for regression testing
 
-- <a id="exportvector"></a>`-exportvector <file>`: Export results of model checking for all states to a file
+- <a id="exportvector"></a>`-exportvector <file[:<options>]>`: Export results of model checking for all states to a file
+
+  Exports the results of model checking for all states to \<file\> (or to the screen if \<file\>="stdout").
+  If provided, \<options\> is a comma-separated list of options taken from:
+
+  - `format` (=explicit/matlab): export format
+  - `matlab`: same as format=matlab
+  - `states` (=true/false, or bare for true): whether to show the values of variables for each state (not for Matlab)
+  - `indices` (=true/false, or bare for true): whether to show the index of each state (not for Matlab)
+  - `zeros` (=true/false, or bare for true): whether to include values that are zero or false
+  - `precision` (=\<n\>): use \<n\> significant figures for floating point values
+
 - <a id="exportmodel"></a>`-exportmodel <files[:<options>]>`: Export the built model to file(s)
 
   Export the built model to file(s) (or to the screen if \<file\>="stdout").
@@ -274,11 +285,63 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="exporttransdot"></a>`-exporttransdot <file>`: Export the transition matrix graph to a dot file
 - <a id="exporttransdotstates"></a>`-exporttransdotstates <file>`: Export the transition matrix graph to a dot file, with state info
 - <a id="exportdot"></a>`-exportdot <file>`: Export the transition matrix MTBDD to a dot file
-- <a id="exportsccs"></a>`-exportsccs <file>`: Compute and export all SCCs of the model
-- <a id="exportbsccs"></a>`-exportbsccs <file>`: Compute and export all BSCCs of the model
-- <a id="exportmecs"></a>`-exportmecs <file>`: Compute and export all maximal end components (MDPs only)
-- <a id="exportsteadystate"></a>`-exportsteadystate <file>`: Export steady-state probabilities to a file
-- <a id="exporttransient"></a>`-exporttransient <file>`: Export transient probabilities to a file
+- <a id="exportsccs"></a>`-exportsccs <file[:<options>]>`: Compute and export all SCCs of the model
+
+  Computes and exports the (non-trivial) strongly connected components of the model to \<file\> (or to the screen if \<file\>="stdout").
+  If provided, \<options\> is a comma-separated list of options taken from:
+
+  - `format` (=explicit/matlab): export format
+  - `matlab`: same as format=matlab
+  - `states` (=true/false, or bare for true): whether to show the values of variables for each state (not for Matlab)
+  - `indices` (=true/false, or bare for true): whether to show the index of each state (not for Matlab)
+  - `headers` (=true/false, or bare for true): whether to include headers (names of variables, number of each component)
+
+- <a id="exportbsccs"></a>`-exportbsccs <file[:<options>]>`: Compute and export all BSCCs of the model
+
+  Computes and exports the bottom strongly connected components of the model to \<file\> (or to the screen if \<file\>="stdout").
+  If provided, \<options\> is a comma-separated list of options taken from:
+
+  - `format` (=explicit/matlab): export format
+  - `matlab`: same as format=matlab
+  - `states` (=true/false, or bare for true): whether to show the values of variables for each state (not for Matlab)
+  - `indices` (=true/false, or bare for true): whether to show the index of each state (not for Matlab)
+  - `headers` (=true/false, or bare for true): whether to include headers (names of variables, number of each component)
+
+- <a id="exportmecs"></a>`-exportmecs <file[:<options>]>`: Compute and export all maximal end components (MDPs only)
+
+  Computes and exports the maximal end components of the model (MDPs only) to \<file\> (or to the screen if \<file\>="stdout").
+  If provided, \<options\> is a comma-separated list of options taken from:
+
+  - `format` (=explicit/matlab): export format
+  - `matlab`: same as format=matlab
+  - `states` (=true/false, or bare for true): whether to show the values of variables for each state (not for Matlab)
+  - `indices` (=true/false, or bare for true): whether to show the index of each state (not for Matlab)
+  - `headers` (=true/false, or bare for true): whether to include headers (names of variables, number of each component)
+
+- <a id="exportsteadystate"></a>`-exportsteadystate <file[:<options>]>`: Export steady-state probabilities to a file
+
+  Exports steady-state probabilities to \<file\> (or to the screen if \<file\>="stdout").
+  If provided, \<options\> is a comma-separated list of options taken from:
+
+  - `format` (=explicit/matlab): export format
+  - `matlab`: same as format=matlab
+  - `states` (=true/false, or bare for true): whether to show the values of variables for each state (not for Matlab)
+  - `indices` (=true/false, or bare for true): whether to show the index of each state (not for Matlab)
+  - `zeros` (=true/false, or bare for true): whether to include values that are zero or false
+  - `precision` (=\<n\>): use \<n\> significant figures for floating point values
+
+- <a id="exporttransient"></a>`-exporttransient <file[:<options>]>`: Export transient probabilities to a file
+
+  Exports transient probabilities to \<file\> (or to the screen if \<file\>="stdout").
+  If provided, \<options\> is a comma-separated list of options taken from:
+
+  - `format` (=explicit/matlab): export format
+  - `matlab`: same as format=matlab
+  - `states` (=true/false, or bare for true): whether to show the values of variables for each state (not for Matlab)
+  - `indices` (=true/false, or bare for true): whether to show the index of each state (not for Matlab)
+  - `zeros` (=true/false, or bare for true): whether to include values that are zero or false
+  - `precision` (=\<n\>): use \<n\> significant figures for floating point values
+
 - <a id="exportprism"></a>`-exportprism <file>`: Export final PRISM model to a file
 - <a id="exportprismconst"></a>`-exportprismconst <file>`: Export final PRISM model with expanded constants to a file
 

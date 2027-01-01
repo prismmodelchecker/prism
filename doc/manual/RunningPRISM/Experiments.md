@@ -164,7 +164,8 @@ prism cluster.prism cluster.props -prop 4 -const N=4:5,T=0:10:20 -exportresults 
 
 From the GUI, it is also possible to **import** previously exported results (in [DataFrame](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.html) format).
 
-A related option is the `-exportvector <file>` switch, useful in general contexts, not for experiments.
+A related option is the `-exportvector <file[:<options>]>` switch, useful in general contexts, not for experiments.
 This exports the results for all states of the model
 (typically, the log just displays the result for the initial state, unless a [filter](../PropertySpecification/Filters.md) has been used)
 to the file `file`.
+The options are the same as when [exporting probabilities](ComputingSteady-stateAndTransientProbabilities.md#export-options).

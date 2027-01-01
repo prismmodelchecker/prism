@@ -1,0 +1,16 @@
+// Exports of sets of states (e.g. SCCs) and vectors of values for states
+// (there is only one SCC, since the order that they are found in is not specified)
+
+dtmc
+
+module M
+
+	s : [0..3];
+	b : bool;
+
+	[] s=0 -> 0.25:(s'=1) + 0.75:(s'=2)&(b'=true);
+	[] s=1 -> (s'=3);
+	[] s=2 -> (s'=1)&(b'=false);
+	[] s=3 -> 0.5:(s'=1) + 0.5:(s'=3);
+
+endmodule

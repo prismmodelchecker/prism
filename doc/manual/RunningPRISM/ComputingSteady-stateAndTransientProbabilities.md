@@ -25,7 +25,24 @@ prism poll2.prism -ss -exportsteadystate poll2-ss.txt
 prism poll2.prism -tr 2.0 -exporttransient poll2-tr2.txt
 ```
 
-From the command-line, you can request that the probability vectors exported are in Matlab format by adding the `-exportmatlab` switch.
+<a id="export-options"></a>
+From the command-line, you can add options after the file name, e.g., to use Matlab format,
+or to only include states whose probability is not zero, showing the values of their variables:
+
+```shell
+prism poll2.prism -ss -exportsteadystate poll2_ss.m:format=matlab
+prism poll2.prism -ss -exportsteadystate poll2_ss.txt:zeros=false,states
+```
+
+The options are:
+
+- `format` (`explicit` or `matlab`): plain text (the default) or Matlab; `matlab` is short for `format=matlab`
+- `states` (`true` or `false`): whether to show the values of variables for each state (plain text only)
+- `indices` (`true` or `false`): whether to show the index of each state (plain text only)
+- `zeros` (`true` or `false`): whether to include states whose value is zero
+- `precision` (`<n>`): use `<n>` significant figures (by default, values are shown in full)
+
+The [`-exportmatlab`](../Reference/CommandLineSwitches.md#exportmatlab) switch selects Matlab format for all exports.
 
 ## Initial probability distributions
 

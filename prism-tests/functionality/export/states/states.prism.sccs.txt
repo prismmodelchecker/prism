@@ -1,0 +1,5 @@
+Variables: (s,b)
+
+SCC 1/1:
+1:(1,false)
+3:(3,false)
