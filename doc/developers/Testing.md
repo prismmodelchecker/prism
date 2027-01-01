@@ -161,6 +161,46 @@ Or, you can write the expected result as a PRISM expression in terms of the cons
 P=? [ F s=2 ];
 ```
 
+<a id="strategies"></a>
+## Testing strategies
+
+To test the [strategies](../manual/RunningPRISM/Strategies.md) that PRISM generates, as well as its results,
+use the switch [`-test:strat`](../manual/Reference/CommandLineSwitches.md#test) in place of `-test`:
+
+```shell
+prism mdp.prism mdp.props -test:strat -ex
+```
+
+The explicit engine (`-ex`) is the best choice, since strategies from the symbolic engines can't always be tested.
+To carry on after a failure, add `-testall` (not `-testall:strat`, which doesn't test strategies).
+
+For each property, PRISM then also generates a strategy and checks the property again
+on the model induced by the strategy (essentially the one that `-exportstrat ...:type=induced` would export).
+The two results should match:
+
+- For a query such as `Pmax=? [ F "goal" ]`, the strategy should achieve the optimal value.
+- For a bound such as `P>=0.5 [ F "goal" ]`, it should be a witness if the property holds and a counterexample if not.
+- For POMDPs, whose results are approximate, the strategy's value should be no better than the computed bound.
+- For a multi-objective query on an MDP, such as `multi(R{"a"}max=? [ C ], R{"b"}<=5 [ C ])`,
+  each objective is checked separately under the strategy:
+  the numerical objective, if any, should have the optimal value, and the others should meet their bounds.
+
+Subformulas nested inside the property's operators are checked on the original model, not under the strategy.
+
+The outcome is shown after the usual test result, with an explanation where needed:
+
+| Outcome | Meaning |
+|---|---|
+| `Testing result: strategy PASS` | The results match. |
+| `Testing result: strategy FAIL` | They don't, or there was an error. PRISM then terminates, unless `-testall` is used. |
+| `Testing result: strategy UNSUPPORTED` | The strategy can't be generated or applied, e.g. because an action labels several choices in a state. |
+| `Testing result: strategy SKIPPED` | There is no strategy to check (e.g. for a DTMC), or the property is not a single `P`, `R`, ... operator (possibly combined or compared with constants), uses a filter other than `state`, or is a Pareto query or an unsatisfiable multi-objective query. |
+
+- Where a strategy leaves a reachable state's choice undefined for an unknown reason,
+  the first choice is used (strategy export would report an error), and a warning is shown.
+- As with `-exportstrat`, generating strategies may mean that PRISM switches to the explicit engine,
+  or changes some settings for other engines, so results are not necessarily computed with the engine requested.
+
 ## The regression test suite
 
 The regression test suite, as used by `make tests`, is in the `prism-tests` directory.
