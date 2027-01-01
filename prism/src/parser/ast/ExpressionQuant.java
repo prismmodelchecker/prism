@@ -163,6 +163,19 @@ public abstract class ExpressionQuant extends Expression
 		return filter;
 	}
 
+	/**
+	 * Get a copy of this expression where, if it is a numerical (=?) query for a minimum or maximum,
+	 * "min" and "max" are swapped (e.g. "Pmax=?" becomes "Pmin=?"). Otherwise, the copy is unchanged.
+	 */
+	public ExpressionQuant swapMinMax() throws PrismLangException
+	{
+		ExpressionQuant copy = (ExpressionQuant) deepCopy();
+		if (bound == null && (relOp.isMin() || relOp.isMax())) {
+			copy.setRelOp(relOp.negate());
+		}
+		return copy;
+	}
+
 	// Standard methods
 
 	@Override

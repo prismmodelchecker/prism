@@ -909,6 +909,8 @@ public class DigitalClocks extends PrismComponent
 	{
 		// Do bounds, e.g., P>=0.5, need to hold for some strategy, not all of them? (as in multi(...) or <<*>>)
 		private boolean exists = false;
+		// Are min and max swapped in numerical queries, e.g., Pmax=? (as in <<>>)
+		private boolean swapMinMax = false;
 
 		/**
 		 * Visit the path formula in operator e.
@@ -918,7 +920,7 @@ public class DigitalClocks extends PrismComponent
 		private boolean isMin(ExpressionQuant e)
 		{
 			if (e.getBound() == null) {
-				return e.getRelOp().isMin();
+				return swapMinMax ? e.getRelOp().isMax() : e.getRelOp().isMin();
 			}
 			return exists ? e.getRelOp().isUpperBound() : e.getRelOp().isLowerBound();
 		}
@@ -968,8 +970,11 @@ public class DigitalClocks extends PrismComponent
 			boolean existsOld = exists;
 			// An empty coalition negates the quantification
 			exists = e.isThereExists() != (e.getCoalition() != null && e.getCoalition().isEmpty());
+			boolean swapMinMaxOld = swapMinMax;
+			swapMinMax = e.swapsMinMaxForSinglePlayer();
 			super.visit(e);
 			exists = existsOld;
+			swapMinMax = swapMinMaxOld;
 			return null;
 		}
 	}

@@ -36,6 +36,7 @@ import java.io.FileNotFoundException;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Vector;
 
@@ -238,6 +239,10 @@ public class NondetModelChecker extends NonProbModelChecker
 
 		// Process operand(s)
 		List<Expression> exprs = expr.getOperands();
+		// For numerical queries, an empty coalition can swap min and max
+		if (exprs.size() == 1 && exprs.get(0) instanceof ExpressionQuant && expr.swapsMinMaxForSinglePlayer()) {
+			exprs = Collections.singletonList(((ExpressionQuant) exprs.get(0)).swapMinMax());
+		}
 		// Pass onto relevant method:
 		// Single P operator
 		if (exprs.size() == 1 && exprs.get(0) instanceof ExpressionProb) {

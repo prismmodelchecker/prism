@@ -1,0 +1,102 @@
+// No coalition: the player optimises as stated
+
+// RESULT: 1/4
+Pmin=? [ F "goal" ];
+
+// RESULT: 3/4
+Pmax=? [ F "goal" ];
+
+// RESULT: 2
+Rmin=? [ F "done" ];
+
+// RESULT: 5
+Rmax=? [ F "done" ];
+
+// All players: the same
+
+// RESULT: 1/4
+<<*>> Pmin=? [ F "goal" ];
+
+// RESULT: 3/4
+<<*>> Pmax=? [ F "goal" ];
+
+// RESULT: 2
+<<*>> Rmin=? [ F "done" ];
+
+// RESULT: 5
+<<*>> Rmax=? [ F "done" ];
+
+// Empty coalition: the player does the opposite
+
+// RESULT: 3/4
+<<>> Pmin=? [ F "goal" ];
+
+// RESULT: 1/4
+<<>> Pmax=? [ F "goal" ];
+
+// RESULT: 5
+<<>> Rmin=? [ F "done" ];
+
+// RESULT: 2
+<<>> Rmax=? [ F "done" ];
+
+// RESULT: 5
+<<>> Rmin=? [ C<=1 ];
+
+// RESULT: 3/4
+<<>> Pmin=? [ X "goal" ];
+
+// RESULT: 3/4
+<<>> Pmin=? [ G !"goal" ];
+
+// RESULT: 3/4
+<<>> Pmin=? [ G F "goal" ];
+
+// RESULT: 1/4
+<<>> Pmax=? [ G F "goal" ];
+
+// Nested: just s=1 satisfies the inner property
+
+// RESULT: 3/4
+Pmax=? [ F (<<>> Pmax=? [ F "goal" ]) > 0.5 ];
+
+// Bounds between the minimum and the maximum: true for some strategies, but not all
+
+// RESULT: false
+P>=0.5 [ F "goal" ];
+
+// RESULT: false
+<<>> P>=0.5 [ F "goal" ];
+
+// RESULT: false
+<<>> P<=0.5 [ F "goal" ];
+
+// RESULT: true
+<<*>> P>=0.5 [ F "goal" ];
+
+// RESULT: true
+<<*>> P<=0.5 [ F "goal" ];
+
+// RESULT: false
+[[*]] P>=0.5 [ F "goal" ];
+
+// RESULT: false
+[[*]] P<=0.5 [ F "goal" ];
+
+// RESULT: true
+[[]] P>=0.5 [ F "goal" ];
+
+// RESULT: true
+[[]] P<=0.5 [ F "goal" ];
+
+// RESULT: false
+<<>> R<=3 [ F "done" ];
+
+// RESULT: true
+<<*>> R<=3 [ F "done" ];
+
+// RESULT: false
+[[*]] R<=3 [ F "done" ];
+
+// RESULT: true
+[[]] R<=3 [ F "done" ];

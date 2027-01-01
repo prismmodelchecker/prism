@@ -134,6 +134,16 @@ public class ExpressionStrategy extends Expression
 		return coalition.getPlayers();
 	}
 	
+	/**
+	 * For a model with a single player, does this operator swap min and max in a numerical (=?) query?
+	 * This is the case for an empty coalition ({@code <<>>}): as for games, the players outside the coalition
+	 * do the opposite of what is stated, so e.g. {@code <<>> Pmax=?} is the minimum probability.
+	 */
+	public boolean swapsMinMaxForSinglePlayer()
+	{
+		return thereExists && coalition.isEmpty();
+	}
+	
 	public boolean hasSingleOperand()
 	{
 		return singleOperand;

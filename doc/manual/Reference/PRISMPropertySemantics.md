@@ -25,8 +25,7 @@ Then, separate sections at the end describe what differs for:
 - [uncertain models](#uncertain-models): interval discrete-time Markov chains (IDTMCs)
   and interval Markov decision processes (IMDPs)
 
-Interval POMDPs, [multi-objective](../PropertySpecification/Multi-objectiveProperties.md) properties,
-and the `<<...>>` and `[[...]]` operators are not covered here.
+Interval POMDPs and [multi-objective](../PropertySpecification/Multi-objectiveProperties.md) properties are not covered here.
 
 For background on some of these models and their temporal logics, see for example
 [[KNP07a](References.md#KNP07a)] (DTMCs and CTMCs), [[FKNP11](References.md#FKNP11)] (MDPs),
@@ -451,6 +450,24 @@ The paths are [those defined above](#preliminaries), which only take transitions
 but include paths of probability 0, such as one that stays in a loop forever when it could leave it.
 These are the only operators that apply to an LTS.
 See "[Non-probabilistic properties](../PropertySpecification/Non-probabilisticProperties.md)".
+
+<a id="strategy-operators"></a>
+## Strategy operators
+
+The `<<C>>` and `[[C]]` operators, applied to a `P` or `R` operator, are mainly for games, where `C` is a coalition of players
+and `*` represents the set of all players. They can also be used for MDPs (and for PTAs, with the digital clocks engine),
+to talk about the existence of a strategy (`<<*>>`) or quantify over all strategies (`[[*]]`),
+with `*` denoting the single player.
+
+| Property | Value in state $s$ |
+|---|---|
+| `<<*>> P~p [ path ]` | true if $\mathrm{Pr}^\sigma_s(\mathtt{path})\sim p$ for some strategy $\sigma\in\Sigma$ |
+| `[[*]] P~p [ path ]` | true if $\mathrm{Pr}^\sigma_s(\mathtt{path})\sim p$ for all strategies $\sigma\in\Sigma$, i.e., the same as `P~p [ path ]` |
+| `<<*>> Pmin=? [ path ]`, `<<*>> Pmax=? [ path ]` | $\mathrm{Pr}^{\min}_s(\mathtt{path})$, $\mathrm{Pr}^{\max}_s(\mathtt{path})$, i.e., the same as without `<<*>>` |
+
+For `<<C>>`, `min` and `max` say what the coalition wants, and any player outside it does the opposite.
+Although rarely used, the empty coalition (`<<>>` or `[[]]`) is allowed and gives the opposite of `*`.
+So, e.g., `<<>> Pmax=?` is the same as `<<*>> Pmin=?`, and `<<>> P~p` is the same as `[[*]] P~p`.
 
 <a id="filters"></a>
 ## Filters

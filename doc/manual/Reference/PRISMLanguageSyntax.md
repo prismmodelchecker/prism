@@ -553,8 +553,8 @@ A quoted name `"ident"` is a label, an [observable](#observables), or a referenc
 but the single keywords cannot be followed by a modifier or reward index: `R{"cost"} min=?` is allowed, but `Rmin{"cost"}=?` is not.
 A pair such as `maxmin` (or `max min`) is used for [uncertain models](../ModelTypes/UncertainModels.md#properties):
 the first optimises over strategies and the second over the uncertainty.
-A `strategy-op` is used by PRISM-games:
-it gives a coalition of players (`*` for all) and applies to a `P` or `R` operator, or a bracketed property.
+A `strategy-op` gives a coalition of players (`*` for all) and applies to a `P` or `R` operator, or a bracketed property.
+It is mainly used by PRISM-games: for [other models](PRISMPropertySemantics.md#strategy-operators), the coalition must be `*` or empty.
 The contents of `P`, `E` and `A`, and some of those of `R`, are [path formulas](#paths).
 
 Constraints:

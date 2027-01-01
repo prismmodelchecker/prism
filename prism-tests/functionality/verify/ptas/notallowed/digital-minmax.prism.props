@@ -81,6 +81,28 @@ P>p [ F s=2 & x>=3 ];
 // RESULT: Error:strict
 [[]] P<=p [ F s=2 & x>=3 ];
 
+// Numerical queries: <<>> swaps minimum and maximum
+
+// RESULT: 1.0
+<<*>> Pmax=? [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+<<*>> Pmin=? [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+<<>> Pmax=? [ F s=2 & x>=3 ];
+
+// RESULT: 1.0
+<<>> Pmin=? [ F s=2 & x>=3 ];
+
+// RESULT: Error:strict
+<<>> R{"time"}min=? [ F s=1 | x>=3 ];
+
+// RESULT: 0.9
+<<>> R{"time"}max=? [ F s=1 | x>=3 ];
+
+// Multi-objective queries: for one strategy
+
 // RESULT: true
 multi(P>=p [ F s=2 & x>=3 ], P>=p [ F s=1 ]);
 
