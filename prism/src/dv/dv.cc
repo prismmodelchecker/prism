@@ -615,6 +615,8 @@ EXPORT DistVector::~DistVector()
 
 // Utililty methods for checking whether two doubles are close
 // (based on code in prism.PrismUtils.java)
+// Note: these check for error <= epsilon, so that values are always close to themselves,
+// even if epsilon is 0, whereas PrismUtils (used for convergence checks) uses < epsilon
 
 EXPORT bool doubles_are_close_abs(double d1, double d2, double epsilon)
 {
@@ -625,7 +627,7 @@ EXPORT bool doubles_are_close_abs(double d1, double d2, double epsilon)
 		return false;
 	}
 	// Compute/check error
-	return (fabs(d1 - d2) < epsilon);
+	return (fabs(d1 - d2) <= epsilon);
 }
 
 EXPORT bool doubles_are_close_rel(double d1, double d2, double epsilon)
@@ -643,7 +645,7 @@ EXPORT bool doubles_are_close_rel(double d1, double d2, double epsilon)
 		   // If both are zero, error is 0; otherwise +inf
 		   return (d1 == 0);
 	}
-	return (fabs(d1 - d2) / d1 < epsilon);
+	return (fabs(d1 - d2) / d1 <= epsilon);
 }
 
 //------------------------------------------------------------------------------

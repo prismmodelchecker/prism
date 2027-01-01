@@ -1,0 +1,16 @@
+// RESULT: 1
+filter(count, filter(argmax, P=? [ F s=1 ], true));
+
+// RESULT: true
+filter(forall, filter(argmax, P=? [ F s=1 ], true) <=> s=1);
+
+// RESULT: 1
+filter(count, filter(argmin, P=? [ F s=1 ], true));
+
+// RESULT: true
+filter(forall, filter(argmin, P=? [ F s=1 ], true) <=> s=2);
+
+// Maximum value is neither 0 nor 1
+
+// RESULT: true
+filter(forall, filter(argmax, P=? [ F s=1 ], s!=1) <=> s=0);

@@ -1,0 +1,12 @@
+// The probabilities for P=?[F s=1] (0.5, 1 and 0) are all found by precomputation
+// (or directly from it), so they are exact: their error bound is 0.
+// The sparse and hybrid engines used to find no states whose value matched
+// the min/max in this case, so filters argmin/argmax gave an empty set.
+
+dtmc
+
+module m
+	s:[0..2] init 0;
+	[] s=0 -> 0.5:(s'=1) + 0.5:(s'=2);
+	[] s>0 -> true;
+endmodule
