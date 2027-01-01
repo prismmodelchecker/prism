@@ -1,6 +1,13 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
+Latest changes (up to dd141c433)
+-----------------------------------------------------------------------------
+
+* Various bugfixes
+  - explicit engine: non-convergence of multi-objective value iteration
+
+-----------------------------------------------------------------------------
 Version 4.13 (first released 1/1/2027)
 -----------------------------------------------------------------------------
 
