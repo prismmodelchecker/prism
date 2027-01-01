@@ -38,9 +38,9 @@ import parser.ast.Declaration;
 import parser.ast.DeclarationInt;
 import parser.ast.Expression;
 import prism.ModelType;
-import prism.Prism;
 import prism.PrismException;
 import prism.PrismLog;
+import prism.PrismNative;
 import prism.PrismUtils;
 import sparse.PrismSparse;
 
@@ -356,7 +356,7 @@ public class NondetModel extends ModelSymbolic
 	@Override
 	public void exportToFile(File file, ModelExportOptions exportOptions) throws FileNotFoundException, PrismException
 	{
-		int exportType = Prism.convertExportTypeTrans(exportOptions);
+		int exportType = PrismNative.getExportTypeTrans(exportOptions);
 		int precision = exportOptions.getModelPrecision();
 		String headerText = exportOptions.getPrintHeaders() ? "# Transitions (" + getModelType() + ")\n" : null;
 		JDDNode transActions = exportOptions.getShowActions() ? this.transActions : null;
@@ -367,7 +367,7 @@ public class NondetModel extends ModelSymbolic
 	@Override
 	public void exportTransRewardsToFile(int r, File file, ModelExportOptions exportOptions) throws FileNotFoundException, PrismException
 	{
-		int exportType = Prism.convertExportTypeTrans(exportOptions);
+		int exportType = PrismNative.getExportTypeTrans(exportOptions);
 		int precision = exportOptions.getModelPrecision();
 		// A .trew file has only one value per successor, so write the total of the reward for
 		// the choice, which transRewards stores for each successor,

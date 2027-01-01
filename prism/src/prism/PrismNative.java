@@ -26,6 +26,7 @@
 
 package prism;
 
+import io.ModelExportOptions;
 import jdd.JDD;
 
 /**
@@ -34,6 +35,14 @@ import jdd.JDD;
  */ 
 public class PrismNative
 {
+	// Types of export, as passed to native code
+	// (these need to match the definitions in include/PrismNativeGlob.h)
+	public static final int EXPORT_PLAIN = 1;
+	public static final int EXPORT_MATLAB = 2;
+	public static final int EXPORT_DOT = 3;
+	public static final int EXPORT_ROWS = 5;
+	public static final int EXPORT_DOT_STATES = 6;
+
 	// Load "prism" shared library
 	static
 	{
@@ -99,6 +108,41 @@ public class PrismNative
 	public static void SetExportIterations(boolean value)
 	{
 		PN_SetExportIterations(value);
+	}
+
+	// Conversion of export options
+
+	/**
+	 * Get the type of export to pass to native code, for some {@link ModelExportOptions}.
+	 */
+	public static int getExportType(ModelExportOptions exportOptions)
+	{
+		switch (exportOptions.getFormat()) {
+			case EXPLICIT:
+				return EXPORT_PLAIN;
+			case MATLAB:
+				return EXPORT_MATLAB;
+			case DOT:
+				return EXPORT_DOT;
+		}
+		return EXPORT_PLAIN;
+	}
+
+	/**
+	 * Get the type of export to pass to native code, for some {@link ModelExportOptions},
+	 * when exporting a transition matrix or transition rewards.
+	 */
+	public static int getExportTypeTrans(ModelExportOptions exportOptions)
+	{
+		switch (exportOptions.getFormat()) {
+			case EXPLICIT:
+				return exportOptions.getExplicitRows() ? EXPORT_ROWS : EXPORT_PLAIN;
+			case MATLAB:
+				return EXPORT_MATLAB;
+			case DOT:
+				return exportOptions.getShowStates() ? EXPORT_DOT_STATES : EXPORT_DOT;
+		}
+		return EXPORT_PLAIN;
 	}
 
 	// Options passing

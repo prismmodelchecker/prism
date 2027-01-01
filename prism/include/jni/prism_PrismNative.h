@@ -7,6 +7,16 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef prism_PrismNative_EXPORT_PLAIN
+#define prism_PrismNative_EXPORT_PLAIN 1L
+#undef prism_PrismNative_EXPORT_MATLAB
+#define prism_PrismNative_EXPORT_MATLAB 2L
+#undef prism_PrismNative_EXPORT_DOT
+#define prism_PrismNative_EXPORT_DOT 3L
+#undef prism_PrismNative_EXPORT_ROWS
+#define prism_PrismNative_EXPORT_ROWS 5L
+#undef prism_PrismNative_EXPORT_DOT_STATES
+#define prism_PrismNative_EXPORT_DOT_STATES 6L
 /*
  * Class:     prism_PrismNative
  * Method:    PN_FreeGlobalRefs

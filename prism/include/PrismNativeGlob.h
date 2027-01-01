@@ -76,6 +76,7 @@
 #define MAX_ERR_STRING_LEN 1024
 
 // Constants - these need to match the definitions in prism/Prism.java
+// (or, for the types of export, EXPORT_PLAIN etc., in prism/PrismNative.java)
 
 const int EXPORT_PLAIN = 1;
 const int EXPORT_MATLAB = 2;

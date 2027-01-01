@@ -38,9 +38,9 @@ import odd.ODDNode;
 import odd.ODDUtils;
 import parser.Values;
 import parser.VarList;
-import prism.Prism;
 import prism.PrismException;
 import prism.PrismLog;
+import prism.PrismNative;
 import prism.PrismUtils;
 
 import java.io.File;
@@ -735,7 +735,7 @@ public abstract class ModelSymbolic implements Model
 	public void exportStateRewardsToFile(int r, File file, ModelExportOptions exportOptions)
 			throws FileNotFoundException, PrismException
 	{
-		int exportType = Prism.convertExportType(exportOptions);
+		int exportType = PrismNative.getExportType(exportOptions);
 		int precision = exportOptions.getModelPrecision();
 		PrismMTBDD.ExportVector(stateRewards[r], "c" + (r + 1), allDDRowVars, odd, exportType, (file == null) ? null : file.getPath(), exportOptions.getAppendToFile(), precision,
 				rewardHeaderText(rewardStructNames[r], true, exportOptions.getPrintHeaders()));

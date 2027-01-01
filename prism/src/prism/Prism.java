@@ -150,13 +150,6 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	public static final int ABSOLUTE = 1;
 	public static final int RELATIVE = 2;
 
-	// options for model matrix export
-	public static final int EXPORT_PLAIN = 1;
-	public static final int EXPORT_MATLAB = 2;
-	public static final int EXPORT_DOT = 3;
-	public static final int EXPORT_ROWS = 5;
-	public static final int EXPORT_DOT_STATES = 6;
-
 	// options for adversary export
 	public static final int EXPORT_ADV_NONE = 1;
 	public static final int EXPORT_ADV_DTMC = 2;
@@ -4927,8 +4920,25 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	//------------------------------------------------------------------------------
-	// Old API methods, supported via new one
+	// Old (deprecated) API constants and methods, supported via new one
 	//------------------------------------------------------------------------------
+
+	// options for model matrix export (only used by the methods below)
+	/** @deprecated Use {@link ModelExportFormat#EXPLICIT} */
+	@Deprecated
+	public static final int EXPORT_PLAIN = PrismNative.EXPORT_PLAIN;
+	/** @deprecated Use {@link ModelExportFormat#MATLAB} */
+	@Deprecated
+	public static final int EXPORT_MATLAB = PrismNative.EXPORT_MATLAB;
+	/** @deprecated Use {@link ModelExportFormat#DOT}, without showing states */
+	@Deprecated
+	public static final int EXPORT_DOT = PrismNative.EXPORT_DOT;
+	/** @deprecated Use {@link ModelExportFormat#EXPLICIT} and {@link ModelExportOptions#setExplicitRows(boolean)} */
+	@Deprecated
+	public static final int EXPORT_ROWS = PrismNative.EXPORT_ROWS;
+	/** @deprecated Use {@link ModelExportFormat#DOT} */
+	@Deprecated
+	public static final int EXPORT_DOT_STATES = PrismNative.EXPORT_DOT_STATES;
 
 	/**
 	 * @deprecated
@@ -5182,40 +5192,10 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	/**
-	 * Convert a {@code ModelExportOptions} object to an {@code exportType} value.
-	 */
-	public static int convertExportType(ModelExportOptions exportOptions)
-	{
-		switch (exportOptions.getFormat()) {
-			case EXPLICIT:
-				return Prism.EXPORT_PLAIN;
-			case MATLAB:
-				return Prism.EXPORT_MATLAB;
-			case DOT:
-				return Prism.EXPORT_DOT;
-		}
-		return Prism.EXPORT_PLAIN;
-	}
-
-	/**
-	 * Convert a {@code ModelExportOptions} object to an {@code exportType} value for a transition matrix.
-	 */
-	public static int convertExportTypeTrans(ModelExportOptions exportOptions)
-	{
-		switch (exportOptions.getFormat()) {
-			case EXPLICIT:
-				return exportOptions.getExplicitRows() ? Prism.EXPORT_ROWS : Prism.EXPORT_PLAIN;
-			case MATLAB:
-				return Prism.EXPORT_MATLAB;
-			case DOT:
-				return exportOptions.getShowStates() ? Prism.EXPORT_DOT_STATES : Prism.EXPORT_DOT;
-		}
-		return Prism.EXPORT_PLAIN;
-	}
-
-	/**
 	 * Convert an {@code exportType} value to a {@code ModelExportOptions} object.
+	 * @deprecated Only needed for deprecated methods: use {@link ModelExportOptions} directly
 	 */
+	@Deprecated
 	public static ModelExportOptions convertExportType(int exportType)
 	{
 		ModelExportOptions exportOptions = new ModelExportOptions();

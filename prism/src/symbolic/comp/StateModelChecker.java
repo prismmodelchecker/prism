@@ -2283,7 +2283,7 @@ public class StateModelChecker extends PrismNativeComponent implements ModelChec
 		String matlabVarName = "l";
 		String labelNamesArr[] = labelNames.toArray(new String[labelNames.size()]);
 		try {
-			PrismMTBDD.ExportLabels(labels, labelNamesArr, matlabVarName, allDDRowVars, odd, Prism.convertExportType(exportOptions), (file != null) ? file.getPath() : null, exportOptions.getAppendToFile(), exportOptions.getPrintHeaders() ? "# Labels\n" : null);
+			PrismMTBDD.ExportLabels(labels, labelNamesArr, matlabVarName, allDDRowVars, odd, PrismNative.getExportType(exportOptions), (file != null) ? file.getPath() : null, exportOptions.getAppendToFile(), exportOptions.getPrintHeaders() ? "# Labels\n" : null);
 		} catch (FileNotFoundException e) {
 			throw new PrismException("Could not open file \"" + file.getName() + "\" for output");
 		}

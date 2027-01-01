@@ -37,9 +37,9 @@ import parser.ast.Declaration;
 import parser.ast.DeclarationInt;
 import parser.ast.Expression;
 import prism.ModelType;
-import prism.Prism;
 import prism.PrismException;
 import prism.PrismLog;
+import prism.PrismNative;
 import sparse.PrismSparse;
 
 import java.io.File;
@@ -146,7 +146,7 @@ public class ProbModel extends ModelSymbolic
 	@Override
 	public void exportToFile(File file, ModelExportOptions exportOptions) throws FileNotFoundException, PrismException
 	{
-		int exportType = Prism.convertExportTypeTrans(exportOptions);
+		int exportType = PrismNative.getExportTypeTrans(exportOptions);
 		int precision = exportOptions.getModelPrecision();
 		String headerText = exportOptions.getPrintHeaders() ? "# Transitions (" + getModelType() + ")\n" : null;
 		if (exportOptions.getShowActions() && transPerAction != null) {
@@ -159,7 +159,7 @@ public class ProbModel extends ModelSymbolic
 	@Override
 	public void exportTransRewardsToFile(int r, File file, ModelExportOptions exportOptions) throws FileNotFoundException, PrismException
 	{
-		int exportType = Prism.convertExportTypeTrans(exportOptions);
+		int exportType = PrismNative.getExportTypeTrans(exportOptions);
 		int precision = exportOptions.getModelPrecision();
 		PrismSparse.ExportMatrix(transRewards[r], "C" + (r + 1), allDDRowVars, allDDColVars, odd, exportType, (file == null) ? null : file.getPath(), exportOptions.getAppendToFile(), precision,
 				rewardHeaderText(rewardStructNames[r], false, exportOptions.getPrintHeaders()));
