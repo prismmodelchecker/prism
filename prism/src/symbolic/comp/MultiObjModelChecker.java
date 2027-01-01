@@ -105,7 +105,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 
 		mainLog.println("\nConstructing MDP-DRA product...");
 		NondetModel modelNew = mcLtl.constructProductMDP(dra[i], model, labelDDs, draDDRowVars, draDDColVars,
-		                                                  (i == 0 ? ddStateIndex : model.getStart()).copy());
+		                                                  ddStateIndex.copy());
 		modelNew.printTransInfo(mainLog, prism.getExtraDDInfo());
 		for (JDDNode labelDD : labelDDs) {
 			JDD.Deref(labelDD);
@@ -212,7 +212,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 * @param rewardsPreProduct Transition reward DDs restricted to the pre-product model, one per reward objective
 	 * @param instance          Query and associated engine-specific data (moQuery, dra used here; rewards/targets not used)
 	 */
-	protected void removeNonZeroMecsForMax(NondetModel modelProduct, LTLModelChecker mcLtl, List<JDDNode> rewardsPreProduct,
+	protected void removeNonZeroMecsForMax(NondetModel modelProduct, LTLModelChecker mcLtl, JDDNode start, List<JDDNode> rewardsPreProduct,
 	                                        MultiObjQueryInstance<JDDNode, JDDNode> instance, JDDVars[] draDDRowVars, JDDVars[] draDDColVars)
 	        throws PrismException
 	{
@@ -243,7 +243,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		// TODO: check if the model satisfies the LTL constraints
 		if (!rmecs.equals(JDD.ZERO)) {
 			boolean constraintViolated = false;
-			if (JDD.AreIntersecting(modelProduct.getStart(), rmecs)) {
+			if (JDD.AreIntersecting(start, rmecs)) {
 				constraintViolated = true;
 				JDD.Deref(rmecs);
 			} else {
@@ -297,7 +297,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 					tmpInstance.combinations = tmpmultitargetDDs;
 					tmpInstance.combinationIDs = tmpmultitargetIDs;
 					tmpInstance.conflictCount = count;
-					double prob = (Double) computeMultiObjective(modelProduct, mcLtl, modelProduct.getStart(), tmpInstance);
+					double prob = (Double) computeMultiObjective(modelProduct, mcLtl, start, tmpInstance);
 					if (prob > 0.0) {
 						constraintViolated = true;
 					} else if (Double.isNaN(prob))
@@ -333,12 +333,13 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 	 * all such objectives have finite values, as value iteration needs in order to converge;
 	 * the states that do not are left with no choices.
 	 *
+	 * @param start The state to compute values for
 	 * @param rewards Transition reward DDs, one per reward objective
 	 * @param constraintsOnly Only consider upper-bounded (R_LE) objectives, not a minimised (R_MIN) one
-	 * @return True if the initial state has no strategy under which all such objectives are
+	 * @return True if {@code start} has no strategy under which all such objectives are
 	 *         finite (in which case all its choices have been removed)
 	 */
-	protected boolean removeInfiniteRewardChoicesForMin(NondetModel modelProduct, LTLModelChecker mcLtl, List<JDDNode> rewards, MultiObjQuery moQuery,
+	protected boolean removeInfiniteRewardChoicesForMin(NondetModel modelProduct, LTLModelChecker mcLtl, JDDNode start, List<JDDNode> rewards, MultiObjQuery moQuery,
 	                                                    boolean constraintsOnly) throws PrismException
 	{
 		boolean startInfinite = false;
@@ -350,7 +351,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 					continue;
 				}
 				JDDNode inf = computeInfiniteRewardStates(modelProduct, mcLtl, rewards.get(i));
-				if (JDD.AreIntersecting(modelProduct.getStart(), inf)) {
+				if (JDD.AreIntersecting(start, inf)) {
 					startInfinite = true;
 				}
 				// Choices with a successor in inf
@@ -656,7 +657,7 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 		if (prism.getExportTarget()) {
 			JDDNode labels2[] = new JDDNode[numTargets + 1];
 			String labelNames[] = new String[numTargets + 1];
-			labels2[0] = model.getStart();
+			labels2[0] = start;
 			labelNames[0] = "init";
 			for (int i = 0; i < numTargets; i++) {
 				labels2[i + 1] = labels[i];

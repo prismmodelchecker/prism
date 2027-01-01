@@ -1,0 +1,30 @@
+// Just rewards
+
+// RESULT: 1.5
+filter(state, multi(R{"r1"}max=? [ C ], R{"r2"}>=3.5 [ C ]), s=1);
+
+// RESULT: 3.5
+filter(state, multi(R{"r2"}min=? [ C ], R{"r1"}<=1.5 [ C ]), s=1);
+
+// RESULT: true
+filter(state, multi(R{"r1"}<=1.5 [ C ], R{"r2"}<=3.5 [ C ]), s=1);
+
+// RESULT: false
+filter(state, multi(R{"r1"}<=1.5 [ C ], R{"r2"}<=3.4 [ C ]), s=1);
+
+// RESULT: 0.5
+filter(state, multi(R{"r3"}min=? [ C ], R{"r1"}<=1.5 [ C ]), s=1);
+
+// RESULT: Infinity
+multi(R{"r3"}min=? [ C ], R{"r1"}<=100 [ C ]);
+
+// Rewards and probabilities, in either order
+
+// RESULT: 1.5
+filter(state, multi(R{"r1"}max=? [ C ], P<=0.5 [ F s=2 ]), s=1);
+
+// RESULT: 0.5
+filter(state, multi(Pmax=? [ F s=2 ], R{"r1"}<=1.5 [ C ]), s=1);
+
+// RESULT: 0.1
+filter(state, multi(R{"r3"}min=? [ C ], P>=0.5 [ F s=2 ], P>=0.1 [ F s=3 ]), s=1);

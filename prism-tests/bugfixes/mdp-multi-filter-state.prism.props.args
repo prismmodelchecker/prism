@@ -1,0 +1,6 @@
+-s
+-s -gs
+-s -lp
+-h
+-ex
+-ex -lp

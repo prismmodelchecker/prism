@@ -606,7 +606,7 @@ public class NondetModelChecker extends NonProbModelChecker
 				draDDRowVars[i] = new JDDVars();
 				draDDColVars[i] = new JDDVars();
 				NondetModel modelNew = mcMo.constructDRAandProductMulti(modelProduct, mcLtl, this, i, dra, moQuery.getOperator(i), moQuery.getPathFormula(i),
-						draDDRowVars[i], draDDColVars[i], statesOfInterest);
+						draDDRowVars[i], draDDColVars[i], originalmodel ? statesOfInterest : modelProduct.getStart());
 				if (i > 0 & !originalmodel) {
 					modelProduct.clear();
 				}
@@ -616,6 +616,10 @@ public class NondetModelChecker extends NonProbModelChecker
 		}
 		l = System.currentTimeMillis() - l;
 		mainLog.println("Total time for product construction: " + l / 1000.0 + " seconds.");
+
+		// Get the (single) state to compute values for. We construct the product MDP for only that state (unlike for
+		// normal LTL model checking), so it is the initial one there, but not if there is no product (just R objectives)
+		JDDNode start = originalmodel ? statesOfInterest : modelProduct.getStart();
 
 		// Minimising probabilistic objectives are negated and converted to maximising
 		// (this is already done in the product construction above)
@@ -640,7 +644,7 @@ public class NondetModelChecker extends NonProbModelChecker
 		// Removing actions with non-zero reward from the product for maximum cases
 		boolean hasMaxReward = moQuery.contains(Operator.R_GE) || moQuery.contains(Operator.R_MAX);
 		if (hasMaxReward) {
-			mcMo.removeNonZeroMecsForMax(modelProduct, mcLtl, transRewardsList, instance, draDDRowVars, draDDColVars);
+			mcMo.removeNonZeroMecsForMax(modelProduct, mcLtl, start, transRewardsList, instance, draDDRowVars, draDDColVars);
 		}
 
 		// Remove all non-zero reward from trans in order to search for zero reward end components
@@ -732,13 +736,11 @@ public class NondetModelChecker extends NonProbModelChecker
 					origTrans = model.getTrans().copy();
 					origTrans01 = model.getTrans01().copy();
 				}
-				constraintsInfinite = mcMo.removeInfiniteRewardChoicesForMin(modelProduct, mcLtl, transRewardsList, moQuery, true);
-				startInfinite = constraintsInfinite || mcMo.removeInfiniteRewardChoicesForMin(modelProduct, mcLtl, transRewardsList, moQuery, false);
+				constraintsInfinite = mcMo.removeInfiniteRewardChoicesForMin(modelProduct, mcLtl, start, transRewardsList, moQuery, true);
+				startInfinite = constraintsInfinite || mcMo.removeInfiniteRewardChoicesForMin(modelProduct, mcLtl, start, transRewardsList, moQuery, false);
 			}
 
 			// Do multi-objective computation
-			// Note: for multi-objective model checking, we construct the product MDP for only a single initial state
-			// (unlike for normal LTL model checking) so it is safe to use modelProduct.getStart() here to pass in the initial states.
 			if (startInfinite) {
 				// (computeMultiObjective would deref the rewards, but is skipped here)
 				try {
@@ -752,7 +754,7 @@ public class NondetModelChecker extends NonProbModelChecker
 					}
 				}
 			} else {
-				value = mcMo.computeMultiObjective(modelProduct, mcLtl, modelProduct.getStart(), instance);
+				value = mcMo.computeMultiObjective(modelProduct, mcLtl, start, instance);
 			}
 		} finally {
 			// Deref, clean up
