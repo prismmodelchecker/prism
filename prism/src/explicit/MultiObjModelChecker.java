@@ -1638,7 +1638,11 @@ public class MultiObjModelChecker extends prism.MultiObjModelChecker
 				double diffC = absolute ? Math.abs(d1 - oldCombined) : Math.abs(d1 - oldCombined) / Math.abs(d1);
 				if (!Double.isNaN(diffC)) maxDiffCombined = Math.max(maxDiffCombined, diffC);
 				for (int i = 0; i < dim; i++) {
-					double diffI = absolute ? Math.abs(pd1[i] - oldIndiv[i]) : Math.abs(pd1[i] - oldIndiv[i]) / Math.abs(pd1[i]);
+					double diffI = Math.abs(pd1[i] - oldIndiv[i]);
+					// Ignore changes below the smallest normal double: a value converging to 0 can end up alternating
+					// between 0 and the smallest (subnormal) double, for which the relative error is always infinite
+					if (diffI < Double.MIN_NORMAL) continue;
+					if (!absolute) diffI /= Math.abs(pd1[i]);
 					if (!Double.isNaN(diffI)) maxDiffIndiv[i] = Math.max(maxDiffIndiv[i], diffI);
 				}
 
