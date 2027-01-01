@@ -25,6 +25,9 @@ prism poll2.prism -ss -exportsteadystate poll2-ss.txt
 prism poll2.prism -tr 2.0 -exporttransient poll2-tr2.txt
 ```
 
+By default, the file contains just the probabilities, one on each line, for all states of the model, in order of their indices.
+In the log, only states whose probability is not zero are shown, with their indices and the values of their variables.
+
 <a id="export-options"></a>
 From the command-line, you can add options after the file name, e.g., to use Matlab format,
 or to only include states whose probability is not zero, showing the values of their variables:
@@ -40,16 +43,19 @@ The options are:
 - `states` (`true` or `false`): whether to show the values of variables for each state (plain text only)
 - `indices` (`true` or `false`): whether to show the index of each state (plain text only)
 - `zeros` (`true` or `false`): whether to include states whose value is zero
+  (for a plain text file without them, `indices` is then `true` by default, to identify the others)
 - `precision` (`<n>`): use `<n>` significant figures (by default, values are shown in full)
 
 The [`-exportmatlab`](../Reference/CommandLineSwitches.md#exportmatlab) switch selects Matlab format for all exports.
+
+See "[Explicit model files](../Reference/ExplicitModelFiles.md#vectors)" for details of the formats, with examples.
 
 ## Initial probability distributions
 
 By default, for both steady-state and transient probability computation,
 PRISM assumes that the initial probability distribution of the model is
 an equiprobable choice over the set of initial states.
-You can override this and provide a specific initial distribution. This is done using the `-importinitdist` switch. The format for this imported distribution is identical to the ones exported by PRISM, i.e. simply a list of probabilities for all states separated by new lines. For example, this:
+You can override this and provide a specific initial distribution. This is done using the `-importinitdist` switch. The format for this imported distribution is the same as the (plain text) one exported by PRISM by default, i.e. simply a list of probabilities for all states separated by new lines. Lines can also include the index of the state, as `i=x`, e.g., when exported with the option `zeros=false`, in which case omitted states have probability zero. For example, this:
 
 ```shell
 prism poll2.prism -tr 1.0 -exporttransient poll2-tr1.txt

@@ -138,6 +138,8 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="exportvector"></a>`-exportvector <file[:<options>]>`: Export results of model checking for all states to a file
 
   Exports the results of model checking for all states to \<file\> (or to the screen if \<file\>="stdout").
+  By default, files have one value per line, for every state, in plain text format,
+  and the screen shows non-zero values, with states and their indices.
   If provided, \<options\> is a comma-separated list of options taken from:
 
   - `format` (=explicit/matlab): export format
@@ -288,6 +290,7 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="exportsccs"></a>`-exportsccs <file[:<options>]>`: Compute and export all SCCs of the model
 
   Computes and exports the (non-trivial) strongly connected components of the model to \<file\> (or to the screen if \<file\>="stdout").
+  By default, each state is shown with its index, in plain text format.
   If provided, \<options\> is a comma-separated list of options taken from:
 
   - `format` (=explicit/matlab): export format
@@ -299,6 +302,7 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="exportbsccs"></a>`-exportbsccs <file[:<options>]>`: Compute and export all BSCCs of the model
 
   Computes and exports the bottom strongly connected components of the model to \<file\> (or to the screen if \<file\>="stdout").
+  By default, each state is shown with its index, in plain text format.
   If provided, \<options\> is a comma-separated list of options taken from:
 
   - `format` (=explicit/matlab): export format
@@ -310,6 +314,7 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="exportmecs"></a>`-exportmecs <file[:<options>]>`: Compute and export all maximal end components (MDPs only)
 
   Computes and exports the maximal end components of the model (MDPs only) to \<file\> (or to the screen if \<file\>="stdout").
+  By default, each state is shown with its index, in plain text format.
   If provided, \<options\> is a comma-separated list of options taken from:
 
   - `format` (=explicit/matlab): export format
@@ -321,6 +326,8 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="exportsteadystate"></a>`-exportsteadystate <file[:<options>]>`: Export steady-state probabilities to a file
 
   Exports steady-state probabilities to \<file\> (or to the screen if \<file\>="stdout").
+  By default, files have one value per line, for every state, in plain text format,
+  and the screen shows non-zero values, with states and their indices.
   If provided, \<options\> is a comma-separated list of options taken from:
 
   - `format` (=explicit/matlab): export format
@@ -333,6 +340,8 @@ Switches are typed with a single `-`, as shown, but `--` also works, e.g., `--ve
 - <a id="exporttransient"></a>`-exporttransient <file[:<options>]>`: Export transient probabilities to a file
 
   Exports transient probabilities to \<file\> (or to the screen if \<file\>="stdout").
+  By default, files have one value per line, for every state, in plain text format,
+  and the screen shows non-zero values, with states and their indices.
   If provided, \<options\> is a comma-separated list of options taken from:
 
   - `format` (=explicit/matlab): export format

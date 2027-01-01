@@ -4350,7 +4350,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	public void exportSteadyStateProbabilities(File file, StateExportOptions exportOptions, File initDistFile) throws PrismException
 	{
 		String description = "steady-state probabilities " + exportOptions.getFormat().description();
-		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file).apply(exportOptions);
+		StateExportOptions stateExportOptions = newVectorExportOptions(file, exportOptions);
 		stateExportOptions.checkFormatSupported("steady-state probabilities");
 		prism.StateVector probs = computeSteadyStateProbabilities(initDistFile);
 		try {
@@ -4458,7 +4458,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	public void exportTransientProbabilities(double time, File file, StateExportOptions exportOptions, File initDistFile) throws PrismException
 	{
 		String description = "transient probabilities " + exportOptions.getFormat().description();
-		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file).apply(exportOptions);
+		StateExportOptions stateExportOptions = newTransientExportOptions(file, exportOptions);
 		stateExportOptions.checkFormatSupported("transient probabilities");
 		prism.StateVector probs = computeTransientProbabilities(time, initDistFile);
 		try {
@@ -4558,13 +4558,8 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	{
 		checkDistributionsSupported("Transient");
 		String description = "transient probabilities " + exportOptions.getFormat().description();
-		// (for FAU, the full state space is not computed, so show states by default, and indices are not known)
-		boolean fau = useFastAdaptiveUniformisation();
-		StateExportOptions stateExportOptions = newProbabilitiesExportOptions(file).setShowStates(file == null || fau).setShowIndices(!fau).apply(exportOptions);
+		StateExportOptions stateExportOptions = newTransientExportOptions(file, exportOptions);
 		stateExportOptions.checkFormatSupported("transient probabilities");
-		if (fau && stateExportOptions.getFormat() == ModelExportFormat.EXPLICIT && stateExportOptions.getShowIndices()) {
-			throw new PrismNotSupportedException("Cannot show state indices for fast adaptive uniformisation, since the full state space is not computed");
-		}
 		// Step through required time points, each time starting from the probabilities for the previous one
 		prism.StateVector probs = null;
 		double prevTime = 0;
@@ -4622,21 +4617,44 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	/**
-	 * Get the default options to export steady-state or transient probabilities:
-	 * just the probabilities if exporting to a file, or non-zero ones, with states and their indices, for the log.
+	 * Get the options to export a vector of values for states: the ones provided, with defaults for any that are not set.
+	 * For a file, the default is to show just the values, for all states. For the log, it is to show non-zero ones,
+	 * with states and their indices. If only showing non-zero values in a file, indices are also shown by default.
 	 * @param file File to export to (null for the log)
+	 * @param exportOptions The options for export
 	 */
-	private static StateExportOptions newProbabilitiesExportOptions(File file)
+	private static StateExportOptions newVectorExportOptions(File file, StateExportOptions exportOptions)
 	{
 		boolean toLog = file == null;
-		return new StateExportOptions().setNonZeroOnly(toLog).setShowStates(toLog).setShowIndices(toLog);
+		StateExportOptions newExportOptions = new StateExportOptions().setNonZeroOnly(toLog).apply(exportOptions);
+		boolean nonZeroOnly = newExportOptions.getNonZeroOnly();
+		return newExportOptions.setShowStates(toLog).setShowIndices(toLog || nonZeroOnly).apply(exportOptions);
+	}
+
+	/**
+	 * Get the options to export transient probabilities: as for {@link #newVectorExportOptions},
+	 * except for fast adaptive uniformisation. This does not compute the full state space,
+	 * so states are shown by default, and their indices are not known.
+	 * @param file File to export to (null for the log)
+	 * @param exportOptions The options for export
+	 */
+	private StateExportOptions newTransientExportOptions(File file, StateExportOptions exportOptions) throws PrismException
+	{
+		if (!useFastAdaptiveUniformisation()) {
+			return newVectorExportOptions(file, exportOptions);
+		}
+		StateExportOptions newExportOptions = newVectorExportOptions(file, exportOptions).setShowStates(true).setShowIndices(false).apply(exportOptions);
+		if (newExportOptions.getFormat() == ModelExportFormat.EXPLICIT && newExportOptions.getShowIndices()) {
+			throw new PrismNotSupportedException("Cannot show state indices for fast adaptive uniformisation, since the full state space is not computed");
+		}
+		return newExportOptions;
 	}
 
 	/**
 	 * Export a vector of values for the states of a model, e.g. one from a {@link Result}
 	 * or from {@link #computeSteadyStateProbabilities(File)}.
-	 * There is one value on each line, for all states, in order of their index.
-	 * Unless specified in the options, states and their indices are only shown if exporting to the log.
+	 * There is one value on each line, in order of the index of its state. Unless specified in the options,
+	 * all values are exported to a file, without states or indices, and non-zero ones to the log, with both.
 	 * The vector is not cleared.
 	 * @param vector The vector
 	 * @param file File to export to (if null, print to the log instead)
@@ -4650,8 +4668,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		if (exportOptions.getFormat() != ModelExportFormat.EXPLICIT) {
 			description += " " + exportOptions.getFormat().description();
 		}
-		StateExportOptions newExportOptions = new StateExportOptions().setShowStates(file == null).setShowIndices(file == null);
-		doExportStateVector(vector, description, file, newExportOptions.apply(exportOptions));
+		doExportStateVector(vector, description, file, newVectorExportOptions(file, exportOptions));
 	}
 
 	/**

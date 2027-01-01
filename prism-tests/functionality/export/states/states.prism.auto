@@ -3,4 +3,5 @@
 -exportsteadystate states.prism.ss.txt:precision=3 -power
 -exportsteadystate states.prism.ss.m:matlab,zeros=false,precision=3 -power
 -exportsteadystate states.prism.ss.all.txt:states,indices,precision=3 -power
+-tr 1:1:2 -exporttransient states.prism.tr.txt
 -tr 1 -exporttransient states.prism.tr.nonzero.txt:zeros=false,states,indices=false

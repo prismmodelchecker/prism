@@ -1350,7 +1350,7 @@ public class PrismCL implements PrismModelListener
 		});
 		registry.addSwitch("exportvector", exportVectorSwitch,
 			"<file[:<options>]>", "Export results of model checking for all states to a file",
-			stateExportHelp("Exports the results of model checking for all states", exportVectorSwitch));
+			stateExportHelp("Exports the results of model checking for all states", VECTOR_EXPORT_DEFAULTS, exportVectorSwitch));
 		StringPlusOptionsSwitch exportModelSwitch = new StringPlusOptionsSwitch(
 			new OptionParser()
 				.choice("format",   "model export format", new OptionParser.Choice()
@@ -1562,27 +1562,27 @@ public class PrismCL implements PrismModelListener
 		StringPlusOptionsSwitch exportSCCsSwitch = stateExportSwitch(componentExportOptionsParser(), "exportsccs", e -> exportSCCs = e);
 		registry.addSwitch("exportsccs", exportSCCsSwitch,
 			"<file[:<options>]>", "Compute and export all SCCs of the model",
-			stateExportHelp("Computes and exports the (non-trivial) strongly connected components of the model", exportSCCsSwitch));
+			stateExportHelp("Computes and exports the (non-trivial) strongly connected components of the model", COMPONENT_EXPORT_DEFAULTS, exportSCCsSwitch));
 		StringPlusOptionsSwitch exportBSCCsSwitch = stateExportSwitch(componentExportOptionsParser(), "exportbsccs", e -> exportBSCCs = e);
 		registry.addSwitch("exportbsccs", exportBSCCsSwitch,
 			"<file[:<options>]>", "Compute and export all BSCCs of the model",
-			stateExportHelp("Computes and exports the bottom strongly connected components of the model", exportBSCCsSwitch));
+			stateExportHelp("Computes and exports the bottom strongly connected components of the model", COMPONENT_EXPORT_DEFAULTS, exportBSCCsSwitch));
 		StringPlusOptionsSwitch exportMECsSwitch = stateExportSwitch(componentExportOptionsParser(), "exportmecs", e -> exportMECs = e);
 		registry.addSwitch("exportmecs", exportMECsSwitch,
 			"<file[:<options>]>", "Compute and export all maximal end components (MDPs only)",
-			stateExportHelp("Computes and exports the maximal end components of the model (MDPs only)", exportMECsSwitch));
+			stateExportHelp("Computes and exports the maximal end components of the model (MDPs only)", COMPONENT_EXPORT_DEFAULTS, exportMECsSwitch));
 		StringPlusOptionsSwitch exportSteadyStateHandler = stateExportSwitch(vectorExportOptionsParser(), "exportsteadystate", e -> {
 			exportSteadyState = e;
 			steadystate = true;
 		});
 		registry.addSwitch("exportsteadystate", exportSteadyStateHandler,
 			"<file[:<options>]>", "Export steady-state probabilities to a file",
-			stateExportHelp("Exports steady-state probabilities", exportSteadyStateHandler));
+			stateExportHelp("Exports steady-state probabilities", VECTOR_EXPORT_DEFAULTS, exportSteadyStateHandler));
 		registry.addSwitch("exportss", exportSteadyStateHandler); // hidden alias
 		StringPlusOptionsSwitch exportTransientHandler = stateExportSwitch(vectorExportOptionsParser(), "exporttransient", e -> exportTransient = e);
 		registry.addSwitch("exporttransient", exportTransientHandler,
 			"<file[:<options>]>", "Export transient probabilities to a file",
-			stateExportHelp("Exports transient probabilities", exportTransientHandler));
+			stateExportHelp("Exports transient probabilities", VECTOR_EXPORT_DEFAULTS, exportTransientHandler));
 		registry.addSwitch("exporttr", exportTransientHandler); // hidden alias
 		registry.addSwitch("exportprism", new StringSwitch(s -> { exportprism = true; exportPrismFilename = s; }),
 			"<file>", "Export final PRISM model to a file");
@@ -1983,13 +1983,21 @@ public class PrismCL implements PrismModelListener
 		});
 	}
 
+	/** Description of what is shown by default, for switches that export SCCs, BSCCs or MECs */
+	private static final String COMPONENT_EXPORT_DEFAULTS = "By default, each state is shown with its index, in plain text format.";
+
+	/** Description of what is shown by default, for switches that export a vector */
+	private static final String VECTOR_EXPORT_DEFAULTS = "By default, files have one value per line, for every state, in plain text format,\n"
+			+ "and the screen shows non-zero values, with states and their indices.";
+
 	/**
 	 * Detailed help for a switch that exports sets of states or a vector.
 	 */
-	private static Consumer<PrismLog> stateExportHelp(String description, StringPlusOptionsSwitch sw)
+	private static Consumer<PrismLog> stateExportHelp(String description, String defaults, StringPlusOptionsSwitch sw)
 	{
 		return log -> {
 			log.println(description + " to <file> (or to the screen if <file>=\"stdout\").");
+			log.println(defaults);
 			log.println("If provided, <options> is a comma-separated list of options taken from:");
 			sw.printOptions(log);
 		};

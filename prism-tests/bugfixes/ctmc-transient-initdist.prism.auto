@@ -32,7 +32,7 @@
 -tr 0.5:0.5:1 -importinitdist ctmc-transient-initdist.prism.initdist.txt -ex
 
 # At time 0, the imported distribution should be exported unchanged
--tr 0 -importinitdist ctmc-transient-initdist.prism.initdist.txt -exporttr ctmc-transient-initdist.prism.initdist.txt -h
--tr 0 -importinitdist ctmc-transient-initdist.prism.initdist.txt -exporttr ctmc-transient-initdist.prism.initdist.txt -s
--tr 0 -importinitdist ctmc-transient-initdist.prism.initdist.txt -exporttr ctmc-transient-initdist.prism.initdist.txt -m
--tr 0 -importinitdist ctmc-transient-initdist.prism.initdist.txt -exporttr ctmc-transient-initdist.prism.initdist.txt -ex
+-tr 0 -importinitdist ctmc-transient-initdist.prism.initdist.txt -exporttr ctmc-transient-initdist.prism.initdist.txt:indices -h
+-tr 0 -importinitdist ctmc-transient-initdist.prism.initdist.txt -exporttr ctmc-transient-initdist.prism.initdist.txt:indices -s
+-tr 0 -importinitdist ctmc-transient-initdist.prism.initdist.txt -exporttr ctmc-transient-initdist.prism.initdist.txt:indices -m
+-tr 0 -importinitdist ctmc-transient-initdist.prism.initdist.txt -exporttr ctmc-transient-initdist.prism.initdist.txt:indices -ex

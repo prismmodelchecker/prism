@@ -312,16 +312,16 @@ public class ObjectExportTest
 		File file = dir.resolve("p.txt").toFile();
 		prism.exportSteadyStateProbabilities(file, options, null);
 		checkProbs("p.txt", false, 0, 0, 0, 0, 0.25, 0.25, 0.5);
-		// A single time as a double (no indices) or a string (indices)
+		// A single time as a double or a string
 		prism.exportTransientProbabilities(3, file, options, null);
 		checkProbs("p.txt", false, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
 		prism.exportTransientProbabilities("3", file, options, null);
-		checkProbs("p.txt", true, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
+		checkProbs("p.txt", false, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
 		// Several times, including 0
 		prism.exportTransientProbabilities("0:3", file, options, null);
-		checkProbs("p0.txt", true, 1, 0, 0, 0, 0, 0, 0);
-		checkProbs("p1.txt", true, 0, 0.5, 0, 0.25, 0, 0, 0.25);
-		checkProbs("p3.txt", true, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
+		checkProbs("p0.txt", false, 1, 0, 0, 0, 0, 0, 0);
+		checkProbs("p1.txt", false, 0, 0.5, 0, 0.25, 0, 0, 0.25);
+		checkProbs("p3.txt", false, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
 		// An initial distribution from a file (with or without indices, and maybe just non-zero values)
 		File init = dir.resolve("p1.txt").toFile();
 		File initIndices = dir.resolve("i.txt").toFile();
@@ -334,8 +334,8 @@ public class ObjectExportTest
 		prism.exportTransientProbabilities(2, file, options, init);
 		checkProbs("p.txt", false, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
 		prism.exportTransientProbabilities("0:2", dir.resolve("q.txt").toFile(), options, init);
-		checkProbs("q0.txt", true, 0, 0.5, 0, 0.25, 0, 0, 0.25);
-		checkProbs("q2.txt", true, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
+		checkProbs("q0.txt", false, 0, 0.5, 0, 0.25, 0, 0, 0.25);
+		checkProbs("q2.txt", false, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
 		// Matlab
 		prism.exportSteadyStateProbabilities(file, ModelExportFormat.MATLAB);
 		List<String> lines = Files.readAllLines(file.toPath());
@@ -357,7 +357,7 @@ public class ObjectExportTest
 			StateVector probs = prism.computeTransientProbabilities(time, null);
 			double[] expected = probs.getDoubleArray();
 			probs.clear();
-			checkProbs("p" + time + ".txt", true, expected);
+			checkProbs("p" + time + ".txt", false, expected);
 		}
 		// Similarly, from a file
 		prism.exportTransientProbabilities(0.5, dir.resolve("q.txt").toFile(), new StateExportOptions(), dir.resolve("p0.5.txt").toFile());
@@ -401,9 +401,10 @@ public class ObjectExportTest
 		assertEquals(List.of("1:(1,false)=0.5", "3:(3,false)=0.25", "6:(5,false)=0.25"), Files.readAllLines(file.toPath()));
 		prism.exportTransientProbabilities("1", file, nonZero.clone().setShowStates(true).setShowIndices(false), null);
 		assertEquals(List.of("(1,false)=0.5", "(3,false)=0.25", "(5,false)=0.25"), Files.readAllLines(file.toPath()));
-		prism.exportTransientProbabilities("1", file, nonZero.clone().setShowIndices(true).setPrecision(1), null);
+		// (indices are shown by default for non-zero values, but not otherwise)
+		prism.exportTransientProbabilities("1", file, nonZero.clone().setPrecision(1), null);
 		assertEquals(List.of("1=0.5", "3=0.3", "6=0.3"), Files.readAllLines(file.toPath()));
-		prism.exportSteadyStateProbabilities(file, new StateExportOptions().setShowIndices(false).setPrecision(3), null);
+		prism.exportSteadyStateProbabilities(file, new StateExportOptions().setPrecision(3), null);
 		assertEquals(List.of("0", "0", "0", "0", "0.25", "0.25", "0.5"), Files.readAllLines(file.toPath()));
 		prism.exportSteadyStateProbabilities(file, new StateExportOptions(ModelExportFormat.MATLAB).setNonZeroOnly(true).setPrecision(3), null);
 		assertEquals(List.of("v = sparse(7,1);", "v(5)=0.25;", "v(6)=0.25;", "v(7)=0.5;"), Files.readAllLines(file.toPath()));
@@ -422,6 +423,12 @@ public class ObjectExportTest
 			assertEquals("(0,false)", lines.get(0).substring(0, lines.get(0).indexOf('=')));
 			assertEquals(1.0, lines.stream().mapToDouble(s -> Double.parseDouble(s.substring(s.indexOf('=') + 1))).sum(), 1e-5);
 		}
+		// Indices are not known
+		File file = dir.resolve("q.txt").toFile();
+		prism.exportTransientProbabilities(1, file, new StateExportOptions(), null);
+		assertEquals("(0,false)", Files.readAllLines(file.toPath()).get(0).split("=")[0]);
+		assertThrows(PrismNotSupportedException.class, () -> prism.exportTransientProbabilities(1, file, new StateExportOptions().setShowIndices(true), null));
+		assertThrows(PrismNotSupportedException.class, () -> prism.exportTransientProbabilities("1", file, new StateExportOptions().setShowIndices(true), null));
 	}
 
 	/**
@@ -451,7 +458,7 @@ public class ObjectExportTest
 		load("dtmc\n" + CHAIN, Prism.EXPLICIT);
 		prism.getSettings().set(PrismSettings.PRISM_TRANSIENT_METHOD, "Fast adaptive uniformisation");
 		prism.exportTransientProbabilities("3", dir.resolve("p.txt").toFile(), new StateExportOptions(), null);
-		checkProbs("p.txt", true, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
+		checkProbs("p.txt", false, 0, 0.375, 0, 0.0625, 0.25, 0, 0.3125);
 	}
 
 	@Test
