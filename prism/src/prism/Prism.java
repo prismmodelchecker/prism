@@ -56,6 +56,7 @@ import io.ModelExportZipper;
 import io.ModelExportFormat;
 import jdd.JDD;
 import jdd.JDDLibrary;
+import jdd.JDDNode;
 import param.ParamMode;
 import param.ParamModelChecker;
 import parser.PrismParser;
@@ -73,6 +74,7 @@ import parser.visitor.RemoveStrategyOptimisation;
 import parser.visitor.ReplaceNestedOperatorsByLabels;
 import parser.visitor.ReplaceObservablesByLabels;
 import parser.visitor.ReplaceSubformulasByLabels;
+import parser.visitor.ResolveVars;
 import pta.DigitalClocks;
 import pta.PTAModelChecker;
 import simulator.GenerateSimulationPath;
@@ -1798,22 +1800,19 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void loadPRISMModel(ModulesFile modulesFile) throws PrismException
 	{
-		unapplyAllStrategies();
+		// Forget everything about the previous model
+		clearModel();
 		if (modulesFile == null) {
-			clearModel();
+			return;
 		}
-		// Update model info
+		// Store model info
 		setModelSource(ModelSource.PRISM_MODEL);
 		setModelType(modulesFile.getModelType());
 		setModelInfo(modulesFile);
 		setPRISMModel(modulesFile);
 		setRewardInfo(modulesFile);
-		// Reset model/reward generator (will be created properly when needed)
+		// Model/reward generator will be created properly when needed
 		resetGenerators();
-		// No constant definitions yet
-		setDefinedMFConstants(null);
-		// Clear any existing built model(s)
-		clearBuiltModel();
 		// Print basic model info
 		printModelInfo();
 	}
@@ -1826,24 +1825,21 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void loadModelGenerator(ModelGenerator<?> modelGen) throws PrismException
 	{
-		unapplyAllStrategies();
+		// Forget everything about the previous model
+		clearModel();
 		if (modelGen == null) {
-			clearModel();
+			return;
 		}
 		mainLog.println("Loading model generator " +  modelGen.getClass().getName() + "...");
-		// Update model info
+		// Store model info
 		setModelSource(ModelSource.MODEL_GENERATOR);
 		setModelType(modelGen.getModelType());
 		setModelInfo(modelGen);
-		setPRISMModel(null);
 		setModelGenerator(modelGen);
 		// Create a blank reward generator if not provided by the model generator
 		RewardGenerator<?> newRewardGen = (modelGen instanceof RewardGenerator) ? (RewardGenerator<?>) modelGen : new RewardGenerator<>() {};
 		setRewardInfo(newRewardGen);
 		setRewardGenerator(newRewardGen);
-		setDefinedMFConstants(null);
-		// Clear any existing built model(s)
-		clearBuiltModel();
 		// Print basic model info
 		printModelInfo();
 		mainLog.println();
@@ -1923,16 +1919,17 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void loadBuiltModel(Model model) throws PrismException
 	{
-		unapplyAllStrategies();
-		setModelSource(ModelSource.BUILT_MODEL);
-		// Clear any existing built model(s)
-		clearBuiltModel();
+		// Forget everything about the previous model
+		clearModel();
+		if (model == null) {
+			return;
+		}
 		// Store model info
-		setPRISMModel(null);
-		// Reset dependent info
-		setModelType(model == null ? null : model.getModelType());
-		setDefinedMFConstants(null);
-		// Store built model info
+		setModelSource(ModelSource.BUILT_MODEL);
+		setModelType(model.getModelType());
+		setModelInfo(createModelInfo(model));
+		setRewardInfo(createRewardInfo(model));
+		// Store built model
 		setBuiltModel(ModelBuildType.SYMBOLIC, model);
 	}
 
@@ -1979,19 +1976,19 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void loadModelFromExplicitFiles(ExplicitModelImporter importer) throws PrismException
 	{
-		unapplyAllStrategies();
 		mainLog.println("\nImporting model from " + importer.sourceString() + "...");
-		// Update model source info
+		// Get model/reward info from importer
+		// (first, so that the current model is kept if there is an error)
+		ModelInfo modelInfo = importer.getModelInfo();
+		RewardInfo rewardInfo = importer.getRewardInfo();
+		// Forget everything about the previous model
+		clearModel();
+		// Store model info
 		setModelSource(ModelSource.EXPLICIT_FILES);
-		setPRISMModel(null);
+		setModelType(modelInfo.getModelType());
+		setModelInfo(modelInfo);
+		setRewardInfo(rewardInfo);
 		modelImporter = importer;
-		// Clear any existing built model(s)
-		clearBuiltModel();
-		// Get/store model/reward info from importer
-		setModelInfo(importer.getModelInfo());
-		setModelType(getModelInfo().getModelType());
-		setRewardInfo(importer.getRewardInfo());
-		setDefinedMFConstants(null);
 		// Print basic model info
 		printModelInfo();
 	}
@@ -2781,6 +2778,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportPRISMModel(File file) throws FileNotFoundException, PrismException
 	{
+		if (getPRISMModel() == null) {
+			throw new PrismException("There is no PRISM model to export");
+		}
 		mainLog.print("\nExporting parsed PRISM file ");
 		mainLog.println(getDestinationStringForFile(file));
 		PrismLog tmpLog = getPrismLogForFile(file);
@@ -2797,6 +2797,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportPRISMModelWithExpandedConstants(File file) throws FileNotFoundException, PrismException
 	{
+		if (getPRISMModel() == null) {
+			throw new PrismException("There is no PRISM model to export");
+		}
 		mainLog.print("\nExporting parsed PRISM file (with constant expansion) ");
 		mainLog.println(getDestinationStringForFile(file));
 		PrismLog tmpLog = getPrismLogForFile(file);
@@ -3098,7 +3101,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	private void doExportBuiltModel(ModelExportTask exportTask) throws PrismException
 	{
 		// Get properties file, if labels from one are to be included in the export
-		PropertiesFile propertiesFile = exportTask.getExtraLabelsSource();
+		PropertiesFile propertiesFile = resolveVariables(exportTask.getExtraLabelsSource());
 		// Export via either symbolic/explicit model checker
 		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
 			// In some cases, we need to convert to an explicit model first
@@ -3248,7 +3251,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			new Range(ll.size()).map((int i) -> ll.getLabelName(i)).collect(labelNames);
 		}
 		// Export via either symbolic/explicit model checker
-		PropertiesFile propertiesFile = exportTask.getExtraLabelsSource();
+		PropertiesFile propertiesFile = resolveVariables(exportTask.getExtraLabelsSource());
 		File file = exportTask.getFile();
 		ModelExportOptions exportOptions = exportTask.getExportOptions();
 		if (getBuiltModelType() != ModelBuildType.SYMBOLIC) {
@@ -3384,6 +3387,12 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public Result modelCheck(PropertiesFile propertiesFile, Property prop) throws PrismException, PrismLangException
 	{
+		// Make sure variables match those of the current model
+		Expression expr = resolveVariables(prop.getExpression(), propertiesFile);
+		if (expr != prop.getExpression()) {
+			prop = new Property(expr, prop.getName(), prop.getComment());
+			propertiesFile = resolveVariables(propertiesFile);
+		}
 		// In strategy test mode, test the strategy too
 		// (but not when checking under a strategy, as is done for the test)
 		if (testStrat && getAppliedStrategy() == null) {
@@ -3685,19 +3694,14 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			if (applied.getOriginalModel().getModelType().partiallyObservable()) {
 				expr = replaceByLabels(expr, propertiesFile, applied, new ReplaceObservablesByLabels("_obs", labelUsed(propertiesFile, applied)));
 			}
-			// The induced model's variables can differ (e.g., memory), so re-resolve them
-			ModelInfo inducedModelInfo = getModelInfo();
-			PropertiesFile propertiesFileInduced = (PropertiesFile) propertiesFile.deepCopy();
-			propertiesFileInduced.findAllVars(inducedModelInfo.getVarNames(), inducedModelInfo.getVarTypes());
-			propertiesFileInduced.getCombinedLabelList().findAllVars(inducedModelInfo.getVarNames(), inducedModelInfo.getVarTypes());
-			expr = (Expression) expr.findAllVars(inducedModelInfo.getVarNames(), inducedModelInfo.getVarTypes());
 			// Remove optimisation over strategies, if none are left
 			if (!getModelType().nondeterministic()) {
 				expr = (Expression) expr.accept(new RemoveStrategyOptimisation(getModelType().uncertain()));
 			}
 			expr.typeCheck();
 			genStrat = false;
-			return modelCheck(propertiesFileInduced, new Property(expr, prop.getName(), prop.getComment()));
+			// (variables are matched to those of the induced model, which can differ, e.g. for memory)
+			return modelCheck(propertiesFile, new Property(expr, prop.getName(), prop.getComment()));
 		} finally {
 			genStrat = genStratOld;
 		}
@@ -3732,9 +3736,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			currentModelDetails = inducedDetails.parent;
 			BitSet sat;
 			try {
-				explicit.StateModelChecker mc = createModelCheckerExplicit(propertiesFile);
+				explicit.StateModelChecker mc = createModelCheckerExplicit(resolveVariables(propertiesFile));
 				mc.setGenStrat(false);
-				sat = mc.checkExpression(applied.getOriginalModel(), sub, null).getBitSet();
+				sat = mc.checkExpression(applied.getOriginalModel(), resolveVariables(sub, propertiesFile), null).getBitSet();
 			} finally {
 				currentModelDetails = inducedDetails;
 			}
@@ -3754,6 +3758,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		// Check that property is valid for this model type
 		// and create new model checker object
 		expr.checkValid(getModelType());
+		// Make sure variables match those of the current model
+		expr = resolveVariables(expr, propertiesFile);
+		propertiesFile = resolveVariables(propertiesFile);
 
 		// Remove old strategy if present
 		clearStrategy();
@@ -3910,6 +3917,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			SimulationMethod simMethod) throws PrismException
 	{
 		checkEngineForSimulation();
+		// Make sure variables match those of the current model
+		expr = resolveVariables(expr, propertiesFile);
+		propertiesFile = resolveVariables(propertiesFile);
 
 		// Print info
 		mainLog.printSeparator();
@@ -3954,6 +3964,12 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			long maxPathLength, SimulationMethod simMethod) throws PrismException
 	{
 		checkEngineForSimulation();
+		// Make sure variables match those of the current model
+		exprs = new ArrayList<>(exprs);
+		for (int i = 0; i < exprs.size(); i++) {
+			exprs.set(i, resolveVariables(exprs.get(i), propertiesFile));
+		}
+		propertiesFile = resolveVariables(propertiesFile);
 
 		// Print info
 		mainLog.printSeparator();
@@ -4012,6 +4028,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			State initialState, long maxPathLength, SimulationMethod simMethod) throws PrismException, InterruptedException
 	{
 		checkEngineForSimulation();
+		// Make sure variables match those of the current model
+		expr = resolveVariables(expr, propertiesFile);
+		propertiesFile = resolveVariables(propertiesFile);
 
 		// Print info
 		mainLog.printSeparator();
@@ -4898,6 +4917,62 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		return mc;
 	}
 
+	/**
+	 * Get the info about a built model that is needed to parse properties for it: variables and labels.
+	 */
+	private static ModelInfo createModelInfo(Model model)
+	{
+		BasicModelInfo modelInfo = new BasicModelInfo(model.getModelType());
+		modelInfo.setVarList(model.getVarList());
+		modelInfo.setLabelNameList(new ArrayList<>(model.getLabels()));
+		return modelInfo;
+	}
+
+	/**
+	 * Get info about the reward structures of a built model, including which kinds of rewards they have.
+	 */
+	private static RewardInfo createRewardInfo(Model model)
+	{
+		BasicRewardInfo rewardInfo = new BasicRewardInfo();
+		for (int i = 0; i < model.getNumRewardStructs(); i++) {
+			rewardInfo.addReward(model.getRewardStructName(i));
+			rewardInfo.setHasStateRewards(i, !model.getStateRewards(i).equals(JDD.ZERO));
+			rewardInfo.setHasTransitionRewards(i, !model.getTransRewards(i).equals(JDD.ZERO));
+			JDDNode transSuccRewards = (model instanceof NondetModel) ? ((NondetModel) model).getTransSuccRewards(i) : null;
+			rewardInfo.setHasTransitionSuccRewards(i, transSuccRewards != null && !transSuccRewards.equals(JDD.ZERO));
+		}
+		return rewardInfo;
+	}
+
+	/**
+	 * Get a version of a properties file for the current model. Variables are stored by index,
+	 * so can be wrong if it was parsed for a model with other variables, e.g. before a strategy with
+	 * memory was applied (see {@link #applyStrategy(Strategy)}), which adds one.
+	 * All methods that take properties from the user should use this, and
+	 * {@link #resolveVariables(Expression, PropertiesFile)}, before evaluating them.
+	 * @param propertiesFile The properties file (can be null)
+	 */
+	private PropertiesFile resolveVariables(PropertiesFile propertiesFile) throws PrismException
+	{
+		if (propertiesFile == null || getModelInfo() == null) {
+			return propertiesFile;
+		}
+		return propertiesFile.resolveVars(getModelInfo());
+	}
+
+	/**
+	 * Get a version of a property for the current model (see {@link #resolveVariables(PropertiesFile)}).
+	 * @param expr The property
+	 * @param propertiesFile The properties file that it is from (can be null)
+	 */
+	private Expression resolveVariables(Expression expr, PropertiesFile propertiesFile) throws PrismException
+	{
+		if (propertiesFile == null || getModelInfo() == null || propertiesFile.hasSameVars(getModelInfo())) {
+			return expr;
+		}
+		return (Expression) expr.deepCopy().accept(new ResolveVars(getModelInfo().getVarNames(), getModelInfo().getVarTypes()));
+	}
+
 	//------------------------------------------------------------------------------
 	// Old (deprecated) API constants and methods, supported via new one
 	//------------------------------------------------------------------------------
@@ -5301,18 +5376,19 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	@Deprecated
 	public void loadPRISMModelAndBuiltModel(ModulesFile modulesFile, Model model) throws PrismException
 	{
-		unapplyAllStrategies();
-		setModelSource(ModelSource.PRISM_MODEL);
-		// Clear any existing built model(s)
-		clearBuiltModel();
+		// Forget everything about the previous model
+		clearModel();
+		if (modulesFile == null && model == null) {
+			return;
+		}
 		// Store model info
+		setModelSource(ModelSource.PRISM_MODEL);
 		setPRISMModel(modulesFile);
-		// Reset dependent info
 		setModelType(modulesFile == null ? null : modulesFile.getModelType());
 		setModelInfo(modulesFile);
 		setRewardInfo(modulesFile);
-		setDefinedMFConstants(null);
-		// Store built model info
+		resetGenerators();
+		// Store built model
 		setBuiltModel(ModelBuildType.SYMBOLIC, model);
 	}
 }

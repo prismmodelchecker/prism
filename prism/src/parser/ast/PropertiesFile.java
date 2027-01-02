@@ -35,6 +35,7 @@ import parser.Values;
 import parser.visitor.ASTVisitor;
 import parser.visitor.DeepCopy;
 import parser.visitor.PropertiesSemanticCheck;
+import parser.visitor.ResolveVars;
 import prism.ModelInfo;
 import prism.PrismException;
 import prism.PrismLangException;
@@ -601,6 +602,34 @@ public class PropertiesFile extends ASTElement
 	public Values getConstantValues()
 	{
 		return constantValues;
+	}
+
+	/**
+	 * Does a model have the same variables (names and types, in the same order)
+	 * as the one that this properties file is for?
+	 */
+	public boolean hasSameVars(ModelInfo otherModelInfo)
+	{
+		return otherModelInfo.getVarNames().equals(modelInfo.getVarNames()) && otherModelInfo.getVarTypes().equals(modelInfo.getVarTypes());
+	}
+
+	/**
+	 * Get a version of this properties file for a model with different variables,
+	 * with all references to them updated (see {@link ResolveVars}).
+	 * This is a copy, unless the variables are the same (see {@link #hasSameVars(ModelInfo)}).
+	 */
+	public PropertiesFile resolveVars(ModelInfo newModelInfo) throws PrismLangException
+	{
+		if (hasSameVars(newModelInfo)) {
+			return this;
+		}
+		PropertiesFile copy = (PropertiesFile) deepCopy();
+		ResolveVars visitor = new ResolveVars(newModelInfo.getVarNames(), newModelInfo.getVarTypes());
+		copy.accept(visitor);
+		copy.combinedLabelList.accept(visitor);
+		// (but still refer to the original model for constants, etc.)
+		copy.modelInfo = newModelInfo;
+		return copy;
 	}
 
 	// Methods required for ASTElement:
