@@ -1,8 +1,18 @@
 This file contains details of the changes in each new version of PRISM.
 
 -----------------------------------------------------------------------------
-Latest changes (up to 6c7eb9f79)
+Latest changes (up to e788836dc)
 -----------------------------------------------------------------------------
+
+* Exports of results and sets of states
+  - options for -exportsccs, -exportbsccs, -exportmecs, -exportsteadystate,
+    -exporttransient and -exportvector (e.g. format, states, indices)
+  - -exporttransient files omit state indices by default (use :indices)
+  - -exportvector only shows non-zero values on screen by default (use :zeros)
+  - integer/Boolean results from symbolic engines are exported as such
+
+* API: common access to, and export of, state values and sets of states
+  for all engines (StateVector, StateSet, StateExportOptions)
 
 * Various bugfixes
 
