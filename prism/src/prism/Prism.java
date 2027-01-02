@@ -88,7 +88,6 @@ import strat.StrategyGenerator;
 import symbolic.build.ExplicitFiles2MTBDD;
 import io.PrismExplicitImporter;
 import io.StateExportOptions;
-import symbolic.build.ExplicitModel2MTBDD;
 import symbolic.build.MTBDD2ExplicitModel;
 import symbolic.build.ModelGenerator2MTBDD;
 import symbolic.build.Modules2MTBDD;
@@ -1917,29 +1916,6 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	}
 
 	/**
-	 * Load a (built) model, with an accompanying (parsed) PRISM model.
-	 * These will be stored and used for subsequent model checking etc.
-	 * Pass in nulls to clear storage of the current model.
-	 * @param modulesFile The PRISM model
-	 */
-	public void loadPRISMModelAndBuiltModel(ModulesFile modulesFile, Model model) throws PrismException
-	{
-		unapplyAllStrategies();
-		setModelSource(ModelSource.PRISM_MODEL);
-		// Clear any existing built model(s)
-		clearBuiltModel();
-		// Store model info
-		setPRISMModel(modulesFile);
-		// Reset dependent info
-		setModelType(modulesFile == null ? null : modulesFile.getModelType());
-		setModelInfo(modulesFile);
-		setRewardInfo(modulesFile);
-		setDefinedMFConstants(null);
-		// Store built model info
-		setBuiltModel(ModelBuildType.SYMBOLIC, model);
-	}
-
-	/**
 	 * Load a (built) model, without an accompanying (parsed) PRISM model.
 	 * The model will be stored and used for subsequent model checking etc.
 	 * Pass in null to clear storage of the current model.
@@ -2797,46 +2773,6 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			explicit.StateValues sv = mc.checkExpression(getBuiltModelExplicit(), pf.getProperty(0));
 			sv.print(mainLog, 1);
 		}*/
-	}
-
-	/**
-	 * Build a model from a PRISM modelling language description, storing it symbolically,
-	 * as MTBDDs) via explicit-state reachability and model construction.
-	 * It is assumed that all constants in the model file have been defined by now.  
-	 * @param modulesFile Model to build
-	 */
-	public Model buildModelExplicit(ModulesFile modulesFile) throws PrismException
-	{
-		long l; // timer
-		ConstructModel constructModel;
-		explicit.Model<?> modelExpl;
-		Model model;
-		List<State> statesList;
-
-		if (modulesFile.getModelType().realTime()) {
-			throw new PrismException("You cannot build a " + modulesFile.getModelType() + " model explicitly, only perform model checking");
-		}
-
-		mainLog.print("\nBuilding model...\n");
-		if (getUndefinedModelValues() != null && getUndefinedModelValues().getNumValues() > 0)
-			mainLog.println("Model constants: " + getUndefinedModelValues());
-
-		constructModel = new ConstructModel(this);
-		ModelGenerator<Double> modelGen = ModulesFileModelGenerator.createForDoubles(modulesFile, this);
-		modelExpl = constructModel.constructModel(modelGen);
-		statesList = constructModel.getStatesList();
-
-		// create Explicit2MTBDD object
-		ExplicitModel2MTBDD expm2mtbdd = new ExplicitModel2MTBDD(this);
-
-		// build model
-		l = System.currentTimeMillis();
-		model = expm2mtbdd.buildModel((explicit.Model<Double>) modelExpl, statesList, modulesFile, false);
-		l = System.currentTimeMillis() - l;
-
-		mainLog.println("\nTime for model construction: " + l / 1000.0 + " seconds.");
-
-		return model;
 	}
 
 	/**
@@ -5353,6 +5289,31 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			setParametricOff();
 		}
 		return result;
+	}
+
+	/**
+	 * Load a (built) model, with an accompanying (parsed) PRISM model.
+	 * These will be stored and used for subsequent model checking etc.
+	 * Pass in nulls to clear storage of the current model.
+	 * @param modulesFile The PRISM model
+	 * @deprecated Use {@link #loadPRISMModel(ModulesFile)}: the model is then built when needed.
+	 */
+	@Deprecated
+	public void loadPRISMModelAndBuiltModel(ModulesFile modulesFile, Model model) throws PrismException
+	{
+		unapplyAllStrategies();
+		setModelSource(ModelSource.PRISM_MODEL);
+		// Clear any existing built model(s)
+		clearBuiltModel();
+		// Store model info
+		setPRISMModel(modulesFile);
+		// Reset dependent info
+		setModelType(modulesFile == null ? null : modulesFile.getModelType());
+		setModelInfo(modulesFile);
+		setRewardInfo(modulesFile);
+		setDefinedMFConstants(null);
+		// Store built model info
+		setBuiltModel(ModelBuildType.SYMBOLIC, model);
 	}
 }
 
