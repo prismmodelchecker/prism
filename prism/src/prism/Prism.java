@@ -2778,6 +2778,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportPRISMModel(File file) throws FileNotFoundException, PrismException
 	{
+		if (getPRISMModel() == null) {
+			throw new PrismException("There is no PRISM model to export");
+		}
 		mainLog.print("\nExporting parsed PRISM file ");
 		mainLog.println(getDestinationStringForFile(file));
 		PrismLog tmpLog = getPrismLogForFile(file);
@@ -2794,6 +2797,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void exportPRISMModelWithExpandedConstants(File file) throws FileNotFoundException, PrismException
 	{
+		if (getPRISMModel() == null) {
+			throw new PrismException("There is no PRISM model to export");
+		}
 		mainLog.print("\nExporting parsed PRISM file (with constant expansion) ");
 		mainLog.println(getDestinationStringForFile(file));
 		PrismLog tmpLog = getPrismLogForFile(file);

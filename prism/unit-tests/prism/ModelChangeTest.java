@@ -291,4 +291,13 @@ public class ModelChangeTest
 			assertEquals(0.25, (Double) prism.modelCheckPTA(pf, pf.getProperty(0), null).getResult(), 1e-5);
 		}
 	}
+
+	@Test
+	public void testExportWithNoPRISMModel() throws PrismException
+	{
+		File file = new File("unused");
+		assertThrows(PrismException.class, () -> prism.exportPRISMModel(file));
+		assertThrows(PrismException.class, () -> prism.exportPRISMModelWithExpandedConstants(file));
+		assertFalse(file.exists());
+	}
 }
