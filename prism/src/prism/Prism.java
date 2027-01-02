@@ -56,6 +56,7 @@ import io.ModelExportZipper;
 import io.ModelExportFormat;
 import jdd.JDD;
 import jdd.JDDLibrary;
+import jdd.JDDNode;
 import param.ParamMode;
 import param.ParamModelChecker;
 import parser.PrismParser;
@@ -1798,22 +1799,19 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void loadPRISMModel(ModulesFile modulesFile) throws PrismException
 	{
-		unapplyAllStrategies();
+		// Forget everything about the previous model
+		clearModel();
 		if (modulesFile == null) {
-			clearModel();
+			return;
 		}
-		// Update model info
+		// Store model info
 		setModelSource(ModelSource.PRISM_MODEL);
 		setModelType(modulesFile.getModelType());
 		setModelInfo(modulesFile);
 		setPRISMModel(modulesFile);
 		setRewardInfo(modulesFile);
-		// Reset model/reward generator (will be created properly when needed)
+		// Model/reward generator will be created properly when needed
 		resetGenerators();
-		// No constant definitions yet
-		setDefinedMFConstants(null);
-		// Clear any existing built model(s)
-		clearBuiltModel();
 		// Print basic model info
 		printModelInfo();
 	}
@@ -1826,24 +1824,21 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void loadModelGenerator(ModelGenerator<?> modelGen) throws PrismException
 	{
-		unapplyAllStrategies();
+		// Forget everything about the previous model
+		clearModel();
 		if (modelGen == null) {
-			clearModel();
+			return;
 		}
 		mainLog.println("Loading model generator " +  modelGen.getClass().getName() + "...");
-		// Update model info
+		// Store model info
 		setModelSource(ModelSource.MODEL_GENERATOR);
 		setModelType(modelGen.getModelType());
 		setModelInfo(modelGen);
-		setPRISMModel(null);
 		setModelGenerator(modelGen);
 		// Create a blank reward generator if not provided by the model generator
 		RewardGenerator<?> newRewardGen = (modelGen instanceof RewardGenerator) ? (RewardGenerator<?>) modelGen : new RewardGenerator<>() {};
 		setRewardInfo(newRewardGen);
 		setRewardGenerator(newRewardGen);
-		setDefinedMFConstants(null);
-		// Clear any existing built model(s)
-		clearBuiltModel();
 		// Print basic model info
 		printModelInfo();
 		mainLog.println();
@@ -1923,16 +1918,17 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void loadBuiltModel(Model model) throws PrismException
 	{
-		unapplyAllStrategies();
-		setModelSource(ModelSource.BUILT_MODEL);
-		// Clear any existing built model(s)
-		clearBuiltModel();
+		// Forget everything about the previous model
+		clearModel();
+		if (model == null) {
+			return;
+		}
 		// Store model info
-		setPRISMModel(null);
-		// Reset dependent info
-		setModelType(model == null ? null : model.getModelType());
-		setDefinedMFConstants(null);
-		// Store built model info
+		setModelSource(ModelSource.BUILT_MODEL);
+		setModelType(model.getModelType());
+		setModelInfo(createModelInfo(model));
+		setRewardInfo(createRewardInfo(model));
+		// Store built model
 		setBuiltModel(ModelBuildType.SYMBOLIC, model);
 	}
 
@@ -1979,19 +1975,19 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public void loadModelFromExplicitFiles(ExplicitModelImporter importer) throws PrismException
 	{
-		unapplyAllStrategies();
 		mainLog.println("\nImporting model from " + importer.sourceString() + "...");
-		// Update model source info
+		// Get model/reward info from importer
+		// (first, so that the current model is kept if there is an error)
+		ModelInfo modelInfo = importer.getModelInfo();
+		RewardInfo rewardInfo = importer.getRewardInfo();
+		// Forget everything about the previous model
+		clearModel();
+		// Store model info
 		setModelSource(ModelSource.EXPLICIT_FILES);
-		setPRISMModel(null);
+		setModelType(modelInfo.getModelType());
+		setModelInfo(modelInfo);
+		setRewardInfo(rewardInfo);
 		modelImporter = importer;
-		// Clear any existing built model(s)
-		clearBuiltModel();
-		// Get/store model/reward info from importer
-		setModelInfo(importer.getModelInfo());
-		setModelType(getModelInfo().getModelType());
-		setRewardInfo(importer.getRewardInfo());
-		setDefinedMFConstants(null);
 		// Print basic model info
 		printModelInfo();
 	}
@@ -4898,6 +4894,33 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		return mc;
 	}
 
+	/**
+	 * Get the info about a built model that is needed to parse properties for it: variables and labels.
+	 */
+	private static ModelInfo createModelInfo(Model model)
+	{
+		BasicModelInfo modelInfo = new BasicModelInfo(model.getModelType());
+		modelInfo.setVarList(model.getVarList());
+		modelInfo.setLabelNameList(new ArrayList<>(model.getLabels()));
+		return modelInfo;
+	}
+
+	/**
+	 * Get info about the reward structures of a built model, including which kinds of rewards they have.
+	 */
+	private static RewardInfo createRewardInfo(Model model)
+	{
+		BasicRewardInfo rewardInfo = new BasicRewardInfo();
+		for (int i = 0; i < model.getNumRewardStructs(); i++) {
+			rewardInfo.addReward(model.getRewardStructName(i));
+			rewardInfo.setHasStateRewards(i, !model.getStateRewards(i).equals(JDD.ZERO));
+			rewardInfo.setHasTransitionRewards(i, !model.getTransRewards(i).equals(JDD.ZERO));
+			JDDNode transSuccRewards = (model instanceof NondetModel) ? ((NondetModel) model).getTransSuccRewards(i) : null;
+			rewardInfo.setHasTransitionSuccRewards(i, transSuccRewards != null && !transSuccRewards.equals(JDD.ZERO));
+		}
+		return rewardInfo;
+	}
+
 	//------------------------------------------------------------------------------
 	// Old (deprecated) API constants and methods, supported via new one
 	//------------------------------------------------------------------------------
@@ -5301,18 +5324,19 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	@Deprecated
 	public void loadPRISMModelAndBuiltModel(ModulesFile modulesFile, Model model) throws PrismException
 	{
-		unapplyAllStrategies();
-		setModelSource(ModelSource.PRISM_MODEL);
-		// Clear any existing built model(s)
-		clearBuiltModel();
+		// Forget everything about the previous model
+		clearModel();
+		if (modulesFile == null && model == null) {
+			return;
+		}
 		// Store model info
+		setModelSource(ModelSource.PRISM_MODEL);
 		setPRISMModel(modulesFile);
-		// Reset dependent info
 		setModelType(modulesFile == null ? null : modulesFile.getModelType());
 		setModelInfo(modulesFile);
 		setRewardInfo(modulesFile);
-		setDefinedMFConstants(null);
-		// Store built model info
+		resetGenerators();
+		// Store built model
 		setBuiltModel(ModelBuildType.SYMBOLIC, model);
 	}
 }
