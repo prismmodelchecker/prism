@@ -1,4 +1,5 @@
-//==============================================================================
+//=======================================================================	}
+
 //	
 //	Copyright (c) 2027-
 //	Authors:
@@ -22,7 +23,8 @@
 //	along with PRISM; if not, write to the Free Software Foundation,
 //	Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 //	
-//==============================================================================
+//=======================================================================	}
+
 
 package prism;
 
@@ -45,6 +47,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.ModelExportFormat;
+import io.ModelExportOptions;
 import parser.ast.PropertiesFile;
 import simulator.method.CIwidth;
 import symbolic.build.Modules2MTBDD;
@@ -181,6 +184,111 @@ public class ModelChangeTest
 			assertNull(prism.getModelInfo());
 			assertNull(prism.getPRISMModel());
 			assertFalse(prism.modelIsBuilt());
+		}
+	}
+
+	/** Under the optimal strategy for F&lt;=2 s=3 (memory needed), its probability is 0.5 */
+	private static String MDP = "mdp module m t:[0..3] init 3; s:[0..3] init 0; [a] s=0 -> 0.5:(s'=3)+0.5:(s'=2); [b] s=0 -> (s'=1);"
+			+ " [c] s=1 -> 0.3:(s'=3)+0.7:(s'=0); [e] s>1 -> true; endmodule";
+
+	@Test
+	public void testPropertiesParsedBeforeStrategyApplied(@TempDir Path dir) throws Exception
+	{
+		prism.loadPRISMModel(prism.parseModelString(MDP));
+		prism.setGenStrat(true);
+		PropertiesFile pf = prism.parsePropertiesString("label \"goal\" = s=3; Pmax=? [ F<=2 s=3 ]; Pmax=? [ F<=2 \"goal\" ]; \"x\": filter(count, s=3);");
+		assertEquals(0.5, check(pf, 0), 1e-10);
+		prism.applyStrategy();
+		// (the induced model has an extra variable for the memory)
+		assertEquals(3, prism.getModelInfo().getVarNames().size());
+		assertEquals(0.5, check(pf, 0), 1e-10);
+		assertEquals(0.5, check(pf, 1), 1e-10);
+		assertEquals(0.5, simulate(pf, 0), 0.1);
+		assertEquals(0.5, simulate(pf, 1), 0.1);
+		// Exported labels
+		File file = dir.resolve("out.lab").toFile();
+		File fileNew = dir.resolve("new.lab").toFile();
+		prism.exportBuiltModelPropLabels(pf, file, new ModelExportOptions());
+		prism.exportBuiltModelPropLabels(prism.parsePropertiesString("label \"goal\" = s=3;"), fileNew, new ModelExportOptions());
+		assertEquals(Files.readString(fileNew.toPath()), Files.readString(file.toPath()));
+		// The original properties still work for the original model
+		prism.unapplyStrategy();
+		assertEquals(0.5, check(pf, 0), 1e-10);
+	}
+
+	@Test
+	public void testPropertiesParsedWhileStrategyApplied(@TempDir Path dir) throws PrismException
+	{
+		prism.loadPRISMModel(prism.parseModelString(MDP));
+		prism.setGenStrat(true);
+		PropertiesFile pfOrig = prism.parsePropertiesString("Pmax=? [ F<=2 s=3 ]");
+		check(pfOrig, 0);
+		prism.applyStrategy();
+		String mem = prism.getModelInfo().getVarName(0);
+		PropertiesFile pf = prism.parsePropertiesString("Pmax=? [ F<=2 s=3 ]; label \"m\" = " + mem + "=0; Pmax=? [ F<=2 " + mem + "=0 ]; Pmax=? [ F<=2 \"m\" ]");
+		prism.unapplyStrategy();
+		assertEquals(0.5, check(pf, 0), 1e-10);
+		// There is no such variable in the original model
+		assertThrows(PrismException.class, () -> check(pf, 1));
+		assertThrows(PrismException.class, () -> check(pf, 2));
+		assertThrows(PrismException.class, () -> prism.exportBuiltModelPropLabels(pf, dir.resolve("m.lab").toFile(), new ModelExportOptions()));
+	}
+
+	/** Nested formulas that are checked on the original model use its variables, wherever the properties were parsed */
+	@Test
+	public void testNestedFormulasOnOriginalModel() throws PrismException
+	{
+		String props = "P=? [ F P>0.9 [ F<=2 s=3 ] ]";
+		prism.loadPRISMModel(prism.parseModelString(MDP));
+		prism.setGenStrat(true);
+		PropertiesFile pfBefore = prism.parsePropertiesString("Pmax=? [ F<=2 s=3 ]; " + props);
+		check(pfBefore, 0);
+		prism.applyStrategy();
+		PropertiesFile pfWhile = prism.parsePropertiesString("Pmax=? [ F<=2 s=3 ]; " + props);
+		for (PropertiesFile pf : List.of(pfBefore, pfWhile)) {
+			assertEquals(0.5, (Double) prism.modelCheckUnderAppliedStrategy(pf, pf.getPropertyObject(1), true).getResult(), 1e-10);
+		}
+	}
+
+	/** Properties parsed for one model can be used for another, with variables matched by name and type */
+	@Test
+	public void testPropertiesForModelWithOtherVariables(@TempDir Path dir) throws Exception
+	{
+		for (int engine : new int[] { Prism.EXPLICIT, Prism.HYBRID }) {
+			setEngine(engine);
+			prism.loadPRISMModel(prism.parseModelString("dtmc module m x:[0..1] init 1; y:[0..1] init 0; [] true -> true; endmodule label \"old\" = x=1;"));
+			PropertiesFile pf = prism.parsePropertiesString("label \"lx\" = x=1; P=? [ F x=1 ]; P=? [ F \"lx\" ]; P=? [ F \"old\" ]; P=? [ F y=1 ];");
+			assertEquals(1.0, check(pf, 0), 1e-10);
+			// Another order
+			prism.loadPRISMModel(prism.parseModelString("dtmc module m y:[0..1] init 0; x:[0..1] init 1; [] true -> true; endmodule"));
+			assertEquals(1.0, check(pf, 0), 1e-10);
+			assertEquals(1.0, check(pf, 1), 1e-10);
+			assertEquals(0.0, check(pf, 3), 1e-10);
+			// No variable x, or one with another type: an error, but only for properties that use it
+			for (String decl : List.of("z:[0..1] init 1;", "x:bool init true;")) {
+				prism.loadPRISMModel(prism.parseModelString("dtmc module m " + decl + " y:[0..1] init 0; [] true -> true; endmodule"));
+				for (int i = 0; i < 3; i++) {
+					int prop = i;
+					assertThrows(PrismException.class, () -> check(pf, prop));
+				}
+				assertEquals(0.0, check(pf, 3), 1e-10);
+				assertThrows(PrismException.class, () -> prism.exportBuiltModelPropLabels(pf, dir.resolve("x.lab").toFile(), new ModelExportOptions()));
+			}
+		}
+	}
+
+	@Test
+	public void testPropertiesForPTAWithOtherVariables() throws PrismException
+	{
+		String pta = "pta module m VARS invariant s=0 => c<=1 endinvariant [] s=0 & c>=1 -> 0.25:(s'=2)&(d'=1) + 0.75:(s'=2); [] s=2 -> true; endmodule";
+		for (String method : List.of("Stochastic games", "Backwards reachability", "Digital clocks")) {
+			prism.getSettings().set(PrismSettings.PRISM_PTA_METHOD, method);
+			prism.loadPRISMModel(prism.parseModelString(pta.replace("VARS", "s:[0..2]; d:[0..1]; c:clock;")));
+			PropertiesFile pf = prism.parsePropertiesString("label \"end\" = s=2; Pmax=? [ F \"end\" & d=1 ]");
+			assertEquals(0.25, check(pf, 0), 1e-5);
+			prism.loadPRISMModel(prism.parseModelString(pta.replace("VARS", "d:[0..1]; c:clock; s:[0..2];")));
+			assertEquals(0.25, check(pf, 0), 1e-5);
+			assertEquals(0.25, (Double) prism.modelCheckPTA(pf, pf.getProperty(0), null).getResult(), 1e-5);
 		}
 	}
 }

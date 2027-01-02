@@ -74,6 +74,7 @@ import parser.visitor.RemoveStrategyOptimisation;
 import parser.visitor.ReplaceNestedOperatorsByLabels;
 import parser.visitor.ReplaceObservablesByLabels;
 import parser.visitor.ReplaceSubformulasByLabels;
+import parser.visitor.ResolveVars;
 import pta.DigitalClocks;
 import pta.PTAModelChecker;
 import simulator.GenerateSimulationPath;
@@ -3094,7 +3095,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	private void doExportBuiltModel(ModelExportTask exportTask) throws PrismException
 	{
 		// Get properties file, if labels from one are to be included in the export
-		PropertiesFile propertiesFile = exportTask.getExtraLabelsSource();
+		PropertiesFile propertiesFile = resolveVariables(exportTask.getExtraLabelsSource());
 		// Export via either symbolic/explicit model checker
 		if (getBuiltModelType() == ModelBuildType.SYMBOLIC) {
 			// In some cases, we need to convert to an explicit model first
@@ -3244,7 +3245,7 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			new Range(ll.size()).map((int i) -> ll.getLabelName(i)).collect(labelNames);
 		}
 		// Export via either symbolic/explicit model checker
-		PropertiesFile propertiesFile = exportTask.getExtraLabelsSource();
+		PropertiesFile propertiesFile = resolveVariables(exportTask.getExtraLabelsSource());
 		File file = exportTask.getFile();
 		ModelExportOptions exportOptions = exportTask.getExportOptions();
 		if (getBuiltModelType() != ModelBuildType.SYMBOLIC) {
@@ -3380,6 +3381,12 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	 */
 	public Result modelCheck(PropertiesFile propertiesFile, Property prop) throws PrismException, PrismLangException
 	{
+		// Make sure variables match those of the current model
+		Expression expr = resolveVariables(prop.getExpression(), propertiesFile);
+		if (expr != prop.getExpression()) {
+			prop = new Property(expr, prop.getName(), prop.getComment());
+			propertiesFile = resolveVariables(propertiesFile);
+		}
 		// In strategy test mode, test the strategy too
 		// (but not when checking under a strategy, as is done for the test)
 		if (testStrat && getAppliedStrategy() == null) {
@@ -3681,19 +3688,14 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			if (applied.getOriginalModel().getModelType().partiallyObservable()) {
 				expr = replaceByLabels(expr, propertiesFile, applied, new ReplaceObservablesByLabels("_obs", labelUsed(propertiesFile, applied)));
 			}
-			// The induced model's variables can differ (e.g., memory), so re-resolve them
-			ModelInfo inducedModelInfo = getModelInfo();
-			PropertiesFile propertiesFileInduced = (PropertiesFile) propertiesFile.deepCopy();
-			propertiesFileInduced.findAllVars(inducedModelInfo.getVarNames(), inducedModelInfo.getVarTypes());
-			propertiesFileInduced.getCombinedLabelList().findAllVars(inducedModelInfo.getVarNames(), inducedModelInfo.getVarTypes());
-			expr = (Expression) expr.findAllVars(inducedModelInfo.getVarNames(), inducedModelInfo.getVarTypes());
 			// Remove optimisation over strategies, if none are left
 			if (!getModelType().nondeterministic()) {
 				expr = (Expression) expr.accept(new RemoveStrategyOptimisation(getModelType().uncertain()));
 			}
 			expr.typeCheck();
 			genStrat = false;
-			return modelCheck(propertiesFileInduced, new Property(expr, prop.getName(), prop.getComment()));
+			// (variables are matched to those of the induced model, which can differ, e.g. for memory)
+			return modelCheck(propertiesFile, new Property(expr, prop.getName(), prop.getComment()));
 		} finally {
 			genStrat = genStratOld;
 		}
@@ -3728,9 +3730,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			currentModelDetails = inducedDetails.parent;
 			BitSet sat;
 			try {
-				explicit.StateModelChecker mc = createModelCheckerExplicit(propertiesFile);
+				explicit.StateModelChecker mc = createModelCheckerExplicit(resolveVariables(propertiesFile));
 				mc.setGenStrat(false);
-				sat = mc.checkExpression(applied.getOriginalModel(), sub, null).getBitSet();
+				sat = mc.checkExpression(applied.getOriginalModel(), resolveVariables(sub, propertiesFile), null).getBitSet();
 			} finally {
 				currentModelDetails = inducedDetails;
 			}
@@ -3750,6 +3752,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		// Check that property is valid for this model type
 		// and create new model checker object
 		expr.checkValid(getModelType());
+		// Make sure variables match those of the current model
+		expr = resolveVariables(expr, propertiesFile);
+		propertiesFile = resolveVariables(propertiesFile);
 
 		// Remove old strategy if present
 		clearStrategy();
@@ -3906,6 +3911,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			SimulationMethod simMethod) throws PrismException
 	{
 		checkEngineForSimulation();
+		// Make sure variables match those of the current model
+		expr = resolveVariables(expr, propertiesFile);
+		propertiesFile = resolveVariables(propertiesFile);
 
 		// Print info
 		mainLog.printSeparator();
@@ -3950,6 +3958,12 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			long maxPathLength, SimulationMethod simMethod) throws PrismException
 	{
 		checkEngineForSimulation();
+		// Make sure variables match those of the current model
+		exprs = new ArrayList<>(exprs);
+		for (int i = 0; i < exprs.size(); i++) {
+			exprs.set(i, resolveVariables(exprs.get(i), propertiesFile));
+		}
+		propertiesFile = resolveVariables(propertiesFile);
 
 		// Print info
 		mainLog.printSeparator();
@@ -4008,6 +4022,9 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			State initialState, long maxPathLength, SimulationMethod simMethod) throws PrismException, InterruptedException
 	{
 		checkEngineForSimulation();
+		// Make sure variables match those of the current model
+		expr = resolveVariables(expr, propertiesFile);
+		propertiesFile = resolveVariables(propertiesFile);
 
 		// Print info
 		mainLog.printSeparator();
@@ -4919,6 +4936,35 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 			rewardInfo.setHasTransitionSuccRewards(i, transSuccRewards != null && !transSuccRewards.equals(JDD.ZERO));
 		}
 		return rewardInfo;
+	}
+
+	/**
+	 * Get a version of a properties file for the current model. Variables are stored by index,
+	 * so can be wrong if it was parsed for a model with other variables, e.g. before a strategy with
+	 * memory was applied (see {@link #applyStrategy(Strategy)}), which adds one.
+	 * All methods that take properties from the user should use this, and
+	 * {@link #resolveVariables(Expression, PropertiesFile)}, before evaluating them.
+	 * @param propertiesFile The properties file (can be null)
+	 */
+	private PropertiesFile resolveVariables(PropertiesFile propertiesFile) throws PrismException
+	{
+		if (propertiesFile == null || getModelInfo() == null) {
+			return propertiesFile;
+		}
+		return propertiesFile.resolveVars(getModelInfo());
+	}
+
+	/**
+	 * Get a version of a property for the current model (see {@link #resolveVariables(PropertiesFile)}).
+	 * @param expr The property
+	 * @param propertiesFile The properties file that it is from (can be null)
+	 */
+	private Expression resolveVariables(Expression expr, PropertiesFile propertiesFile) throws PrismException
+	{
+		if (propertiesFile == null || getModelInfo() == null || propertiesFile.hasSameVars(getModelInfo())) {
+			return expr;
+		}
+		return (Expression) expr.deepCopy().accept(new ResolveVars(getModelInfo().getVarNames(), getModelInfo().getVarTypes()));
 	}
 
 	//------------------------------------------------------------------------------
